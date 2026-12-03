@@ -66,6 +66,21 @@ the source iterates all accessible GitLab projects and, for each project, option
 When `accesstoken` is mapped, the source also independently iterates all accessible groups and
 fetches their group-level access tokens.
 
+A failure while reading a part of GitLab is logged and does not stop the other parts; the failures
+are reported when the sync ends, and `ibdm sync` exits with a non-zero code. What a failure skips
+depends on the call:
+
+- a page of a listing (projects, groups, pipelines, access tokens) that cannot be read is skipped,
+  and the listing goes on with the next page; a failure on the first page ends that listing;
+- a project whose languages cannot be read is still written, without languages, and its access
+  tokens and pipelines are still fetched; until the next successful sync the Catalog shows no
+  languages for that project;
+- a pipeline whose details cannot be read is skipped, and the next pipeline is read;
+- access tokens that answer `401` or `403` are skipped with an error log, and do not count as a
+  failure.
+
+A request that exceeds the 30-second HTTP timeout counts as a failure.
+
 ### Webhook Mode
 
 In webhook mode, the source currently handles two GitLab event types:

@@ -109,6 +109,7 @@ func TestGitLabSync(t *testing.T) {
 				assert.True(t, result.hasLog(levelInfo, "gitlab: using 1 internal mappings and 0 external mappings"),
 					"the run starts normally, with no warning that the selection produces nothing")
 				assert.Zero(t, countLogsAtLevel(result.logs, levelWarn), "no warning that the selection produces nothing")
+				assert.Zero(t, countLogsAtLevel(result.logs, levelError))
 			},
 		},
 		"the documented projects and pipelines selection": {
@@ -129,15 +130,17 @@ func TestGitLabSync(t *testing.T) {
 		"access tokens alone walk the groups only": {
 			args:   []string{"--include-internal-mappings=accesstokens"},
 			golden: "gitlab/accesstokens-only",
-			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, result result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{gitlabAPIVersion + " accesstokens": 1}, countItems(items),
 					"project tokens are fetched only during the project walk")
 				assert.Equal(t, []string{"group"}, gitlabResourceTypes(t, items))
 				assert.Zero(t, upstream.calls(http.MethodGet, gitlabProjectsPath), "no project walk")
+				assert.Equal(t, 1, countLogs(result.logs, levelError, gitlabSkippedGroupTokensLog), "the 403 group is skipped")
+				assert.Equal(t, 1, countLogsAtLevel(result.logs, levelError), "and that is the only error")
 			},
 		},
-		"a failing languages call aborts the sync, documentsCurrentBehaviour": {
+		"a failing languages call sends the project without languages and fails the sync": {
 			args: []string{"--include-internal-mappings=projects"},
 			routes: func(t *testing.T) []route {
 				t.Helper()
@@ -148,10 +151,42 @@ func TestGitLabSync(t *testing.T) {
 			golden:           "gitlab/languages-failure",
 			check: func(t *testing.T, result result, items []map[string]any, _ *fakeUpstream) {
 				t.Helper()
-				assert.Equal(t, map[string]int{gitlabAPIVersion + " projects": 1}, countItems(items),
-					"the project of page 1 was sent before the failure; the ones of page 2 are lost")
-				assert.Equal(t, 1, countLogs(result.logs, levelError, "error fetching project languages, proceeding with empty languages"),
-					"the message says the sync proceeds, but it stops")
+				projects := itemsOf(items, gitlabAPIVersion, "projects")
+				languages := make(map[any]any, len(projects))
+				for i, id := range specValues(t, projects, "id") {
+					languages[id] = specValues(t, projects[i:i+1], "languages")[0]
+				}
+				assert.Equal(t, map[any]any{
+					float64(101): map[string]any{"Go": 81.5, "Shell": 18.5},
+					float64(102): map[string]any{},
+					float64(103): map[string]any{},
+				}, languages, "every project is written, 102 without languages, and the ones after it too")
+				assert.Equal(t, 1, countLogs(result.logs, levelError, "error fetching project languages, sending the project without languages"))
+				assert.Equal(t, 1, countLogsAtLevel(result.logs, levelError), "and that is the only error")
+			},
+		},
+		"a failing pipeline is skipped and fails the sync": {
+			args: []string{"--include-internal-mappings=all"},
+			routes: func(t *testing.T) []route {
+				t.Helper()
+				failing := route{Method: http.MethodGet, Path: gitlabPipeline5001Path, Status: http.StatusInternalServerError}
+				return append([]route{failing}, loadRoutes(t, gitlabUpstreamDir)...)
+			},
+			expectedExitCode: 1,
+			golden:           "gitlab/pipeline-failure",
+			check: func(t *testing.T, result result, items []map[string]any, _ *fakeUpstream) {
+				t.Helper()
+				assert.Equal(t, map[string]int{
+					gitlabAPIVersion + " projects":             3,
+					gitlabAPIVersion + " pipelines":            1,
+					gitlabAPIVersion + " accesstokens":         2,
+					relationshipsAPIVersion + " relationships": 1 + 1,
+				}, countItems(items), "only pipeline 5001 and its relationship are missing")
+				assert.Equal(t, []string{"group", "project"}, gitlabResourceTypes(t, items), "the group walk still runs")
+				assert.Equal(t, 1, countLogs(result.logs, levelError, "error fetching pipeline, skipping it"))
+				assert.Equal(t, 1, countLogs(result.logs, levelError, gitlabSkippedGroupTokensLog))
+				assert.Equal(t, 2, countLogsAtLevel(result.logs, levelError), "the failure and the 403 group are the only errors")
+				assertRelationshipsResolve(t, items)
 			},
 		},
 	}

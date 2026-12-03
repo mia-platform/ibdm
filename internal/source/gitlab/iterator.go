@@ -6,6 +6,7 @@ package gitlab
 import (
 	"context"
 	"errors"
+	"fmt"
 )
 
 var (
@@ -31,7 +32,10 @@ type pageIterator struct {
 }
 
 // next fetches the next page of items. Returns ErrIteratorDone when all pages
-// have been consumed. The caller never receives an empty slice.
+// have been consumed. The caller never receives an empty slice. A failed page
+// returns its error, naming the page; the next call moves on to the following
+// page while the total number of pages is known and the failed page was not
+// the last one, and returns ErrIteratorDone otherwise.
 func (it *pageIterator) next(ctx context.Context) ([]map[string]any, error) {
 	if it.done {
 		return nil, ErrIteratorDone
@@ -44,7 +48,7 @@ func (it *pageIterator) next(ctx context.Context) ([]map[string]any, error) {
 		if it.currPage >= it.totalPages {
 			it.done = true
 		}
-		return nil, err
+		return nil, fmt.Errorf("page %d: %w", it.currPage, err)
 	}
 
 	it.totalPages = totalPages
