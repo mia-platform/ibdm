@@ -53,6 +53,9 @@ type Source struct {
 	client        *http.Client
 	vulnClient    *vulnerabilityClient
 
+	// queries maps every data type the sync can emit to its SysQL query.
+	queries map[string]string
+
 	syncLock sync.Mutex
 }
 
@@ -85,6 +88,7 @@ func NewSource() (*Source, error) {
 				Timeout: httpTimeout,
 			},
 		},
+		queries: knownTypes,
 	}, nil
 }
 
@@ -92,6 +96,11 @@ func NewSource() (*Source, error) {
 // types by querying the Sysdig SysQL API and sending results to results.
 // Only known data types are processed; unknown types are skipped with a debug
 // log message.
+//
+// A data type that fails is logged and does not stop the others; a failed page
+// ends that data type, keeping what was read before it. The failures are
+// returned together, wrapped in [ErrSysdigSource], when every data type has
+// been read. A cancelled sync stops and returns nil.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]source.MappingExtras, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 	if !s.syncLock.TryLock() {
@@ -100,12 +109,13 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 	}
 	defer s.syncLock.Unlock()
 
+	var errs []error
 	for dataType := range typesToSync {
-		if err := ctx.Err(); err != nil {
+		if ctx.Err() != nil {
 			return nil
 		}
 
-		query, ok := knownTypes[dataType]
+		query, ok := s.queries[dataType]
 		if !ok {
 			log.Debug("skipping unknown data type", "type", dataType)
 			continue
@@ -114,16 +124,21 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 		log.Trace("starting sync for data type", "type", dataType)
 
 		if err := s.syncType(ctx, dataType, query, results); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if ctx.Err() != nil {
 				return nil
 			}
 			log.Error("error syncing data type", "type", dataType, "error", err.Error())
+			errs = append(errs, fmt.Errorf("data type %s: %w", dataType, err))
 			continue
 		}
 
 		log.Trace("completed sync for data type", "type", dataType)
 	}
 
+	if len(errs) > 0 {
+		log.Trace("sync completed", "failedDataTypes", len(errs))
+		return fmt.Errorf("%w: %w", ErrSysdigSource, errors.Join(errs...))
+	}
 	return nil
 }
 
