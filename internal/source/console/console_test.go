@@ -1462,14 +1462,9 @@ func TestSource_StartSyncProcess_streaming(t *testing.T) {
 	})
 
 	t.Run("returns nil when the context is cancelled while a send is blocked", func(t *testing.T) {
-		projectsServed := make(chan struct{}, 1)
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !projectsHandler(w, r) {
 				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-			if r.URL.Path == "/backend/projects/" {
-				projectsServed <- struct{}{}
 			}
 		})
 		s := newSyncTestSource(t, handler)
@@ -1483,11 +1478,19 @@ func TestSource_StartSyncProcess_streaming(t *testing.T) {
 			syncErr <- s.StartSyncProcess(ctx, map[string]source.MappingExtras{projectResource: {}}, results)
 		}()
 
+		// Receiving the first project proves the project list was fetched.
+		// With only projects selected the walk makes no further Console call,
+		// so its next step is sending the second project, which nobody reads.
 		select {
-		case <-projectsServed:
+		case data := <-results:
+			assert.Equal(t, "p1", data.Values[projectResource].(map[string]any)["_id"])
 		case <-time.After(2 * time.Second):
-			t.Fatal("timeout waiting for the projects request")
+			t.Fatal("timeout waiting for the first project")
 		}
+
+		// Moving from one send to the next takes no I/O; the margin only lets
+		// the walk reach the blocked send before the context is cancelled.
+		time.Sleep(100 * time.Millisecond)
 		cancel()
 
 		select {
