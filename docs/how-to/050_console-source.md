@@ -42,11 +42,17 @@ ibdm sync console --include-internal-mappings=all
 
 The sync runs two independent walks:
 
-- the **project walk** reads every project, its revisions and their configurations. It runs as soon as
-  one of `projects`, `revisions`, `services` or `custom-resources` is selected, and each of them works
-  on its own: selecting `services` alone still walks the projects and revisions, without writing them.
+- the **project walk** reads every project. It runs as soon as one of `projects`, `revisions`,
+  `services` or `custom-resources` is selected. It reads the revisions of a project only when
+  `revisions`, `services` or `custom-resources` is selected, and only the configuration of the
+  project's default branch, only when `services` or `custom-resources` is selected. Each type works on
+  its own: selecting `services` alone still walks the projects and revisions, without writing them.
 - the **cluster walk** reads the clusters of every tenant. It runs when `clusters` or
   `cluster-project-relationships` is selected, and `cluster-project-relationships` alone still works.
+
+A failure while reading the project list, a project's revisions, a configuration, the tenant list or a
+tenant's clusters is logged and skips only that part: the other parts are still written, and the
+failures are reported when the sync ends, with a non-zero exit code.
 
 The webhook only receives project and configuration events, so `clusters` and
 `cluster-project-relationships` are only produced by `ibdm sync console`. Configuration events are
