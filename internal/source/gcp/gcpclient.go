@@ -265,14 +265,28 @@ func (g *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 			}
 		}
 
-		results <- source.Data{
+		data := source.Data{
 			Type:      asset.GetAssetType(),
 			Operation: source.DataOperationUpsert,
 			Values:    assetToMap(asset),
 			Time:      asset.GetUpdateTime().AsTime(),
 		}
+		if err := send(ctx, results, data); err != nil {
+			return handleError(err)
+		}
 	}
 	return nil
+}
+
+// send writes data on results, or returns the context error when ctx is done before anybody
+// reads it.
+func send(ctx context.Context, results chan<- source.Data, data source.Data) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case results <- data:
+		return nil
+	}
 }
 
 // StartEventStream subscribes to Pub/Sub updates and forwards them as source.Data.

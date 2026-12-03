@@ -317,3 +317,47 @@ func TestStartSyncProcessClient_NoAssets_LoadJson_Network(t *testing.T) {
 	close(results)
 	assert.Empty(t, results, 0)
 }
+
+func TestStartSyncProcessClient_StopsWhenNobodyReads(t *testing.T) {
+	t.Parallel()
+
+	typesToSync := map[string]source.MappingExtras{
+		"storage.googleapis.com/Bucket": nil,
+	}
+	fakeAssets := []*assetpb.Asset{
+		{Name: "//storage.googleapis.com/first-bucket", AssetType: "storage.googleapis.com/Bucket"},
+		{Name: "//storage.googleapis.com/second-bucket", AssetType: "storage.googleapis.com/Bucket"},
+	}
+
+	fakeClient, cleanup := newFakeAssetClient(t, fakeAssets)
+	defer cleanup()
+
+	gcpInstance := setupGCPInstance(fakeClient)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	results := make(chan source.Data)
+	done := make(chan error, 1)
+	go func() {
+		done <- gcpInstance.StartSyncProcess(ctx, typesToSync, results)
+	}()
+
+	// Receiving the first asset proves the listing was read: both assets come in the same page,
+	// so the next step is sending the second asset, and nobody reads it.
+	select {
+	case data := <-results:
+		require.Equal(t, "//storage.googleapis.com/first-bucket", data.Values["name"])
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the first asset never arrived")
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, ErrGCPSource, "a cancelled sync still returns an error")
+		assert.ErrorContains(t, err, "context canceled")
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the sync did not stop")
+	}
+}
