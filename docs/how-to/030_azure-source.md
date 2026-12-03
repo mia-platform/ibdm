@@ -26,6 +26,16 @@ if you want to start a resource graph sync process run this instead:
 ibdm sync azure --include-internal-mappings=all
 ```
 
+### Failures During a Sync
+
+The sync reads every resource type with its own resource graph query, one page after the other.
+A failure while reading a resource type is logged and does not stop the other resource types; the
+failures are reported when the sync ends, and `ibdm sync` exits with a non-zero code.
+
+A page that cannot be read ends its resource type: the resources of the earlier pages are kept,
+the later pages are not read, and the next resource type is read. A query that times out counts as
+a failure.
+
 ## Configurations
 
 In addition to other environment variables the Microsoft Azure source can require additional ones:

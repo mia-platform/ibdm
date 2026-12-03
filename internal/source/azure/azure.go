@@ -87,6 +87,12 @@ func NewSource() (*Source, error) {
 }
 
 // StartSyncProcess implement source.SyncableSource.
+//
+// Every requested resource type is read with its own Resource Graph query, in lexical order. A
+// failing query skips only its type: the pages read before the failure are kept, the remaining
+// pages are not read, and the next type runs. Every failure is logged and the failures are
+// returned together, wrapped in [ErrAzureSource], when the sync ends. A cancelled sync stops and
+// returns nil.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToFilter map[string]source.MappingExtras, dataChannel chan<- source.Data) error {
 	logger := logger.FromContext(ctx).WithName(logName)
 	if !s.syncLock.TryLock() {
@@ -110,8 +116,10 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToFilter map[string]
 	s.syncContext.Store(&processContext{
 		cancel: cancel,
 	})
+	defer s.syncContext.Swap(nil)
 
-	for resType := range typesToFilter {
+	var errs []error
+	for _, resType := range slices.Sorted(maps.Keys(typesToFilter)) {
 		// a sub-type is emitted while handling its parent resource, and its type key is an internal
 		// dispatch key: querying Azure for it would only ask for a type that does not exist.
 		if isSubTypeKey(resType) {
@@ -120,17 +128,38 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToFilter map[string]
 		}
 
 		if err := s.syncResourceType(ctx, client, resType, typesToFilter, dataChannel); err != nil {
-			// handleError swallows the cancellation, so a stopped sync process is not a failure
-			return handleError(err)
+			err = fmt.Errorf("resource type %s: %w", resType, err)
+			logger.Error("error querying resource type, skipping its remaining resources", "type", resType, "error", err.Error())
+			errs = append(errs, err)
+		}
+		if ctx.Err() != nil {
+			logger.Debug("stopping sync process due to context cancellation")
+			return nil
 		}
 	}
 
-	s.syncContext.Swap(nil)
+	if len(errs) > 0 {
+		logger.Trace("sync completed", "failures", len(errs))
+		return fmt.Errorf("%w: %w", ErrAzureSource, errors.Join(errs...))
+	}
 	return nil
+}
+
+// send writes data on dataChannel, or returns the context error when ctx is done before anyone
+// reads it.
+func send(ctx context.Context, dataChannel chan<- source.Data, data source.Data) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case dataChannel <- data:
+		return nil
+	}
 }
 
 // syncResourceType pages through every resource of resType the Resource Graph returns and emits
 // the item of each one of them, together with the ones of the sub-types they additionally produce.
+// A failed page ends the type and is returned; the items of the earlier pages are kept. It returns
+// nil when ctx is done.
 func (s *Source) syncResourceType(ctx context.Context, client *armresourcegraph.Client, resType string, typesToFilter map[string]source.MappingExtras, dataChannel chan<- source.Data) error {
 	logger := logger.FromContext(ctx).WithName(logName)
 	queryRequest := armresourcegraph.QueryRequest{
@@ -141,12 +170,10 @@ func (s *Source) syncResourceType(ctx context.Context, client *armresourcegraph.
 	for {
 		timestamp := timeProvider()
 		response, err := client.Resources(ctx, queryRequest, nil)
-
-		switch {
-		case errors.Is(err, context.Canceled):
-			logger.Debug("stopping sync process due to context cancellation")
-			return nil
-		case err != nil:
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
 			return err
 		}
 
@@ -155,7 +182,9 @@ func (s *Source) syncResourceType(ctx context.Context, client *armresourcegraph.
 				if values, ok := item.(map[string]any); ok {
 					normalizeResourceValues(logger, values, resType)
 					for _, resourceData := range resourceDataToEmit(resType, values, typesToFilter, source.DataOperationUpsert, timestamp) {
-						dataChannel <- resourceData
+						if err := send(ctx, dataChannel, resourceData); err != nil {
+							return nil
+						}
 					}
 				} else {
 					// something very wrong is going on, print an error and continue
@@ -168,16 +197,13 @@ func (s *Source) syncResourceType(ctx context.Context, client *armresourcegraph.
 		}
 
 		if response.ResultTruncated == nil || *response.ResultTruncated == armresourcegraph.ResultTruncatedFalse {
-			break
+			return nil
 		}
 
 		queryRequest.Options = &armresourcegraph.QueryRequestOptions{
 			SkipToken: response.SkipToken,
 		}
 	}
-
-	s.syncContext.Swap(nil)
-	return nil
 }
 
 // resourceGraphQuery returns the Resource Graph query retrieving every resource of resType, taken
