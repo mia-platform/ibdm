@@ -26,6 +26,17 @@ if you want to start a REST API sync process run this instead:
 ibdm sync azure-devops --include-internal-mappings=all
 ```
 
+### Failures During a Sync
+
+The sync reads every selected type, repositories and teams, with its own paged request.
+A failure while reading a type is logged and does not stop the other type; the failures are
+reported when the sync ends, and `ibdm sync` exits with a non-zero code.
+
+An error answer of the API, for example the `401` of an expired personal access token, is such a
+failure: the log and the error carry its status and the message of the API.
+A page that cannot be read ends its type: the items of the earlier pages are kept, and the later
+pages are not read.
+
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list azure-devops` prints the internal mappings of this integration. Select them with

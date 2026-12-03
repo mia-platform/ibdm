@@ -73,6 +73,12 @@ func NewSource() (*Source, error) {
 }
 
 // StartSyncProcess implement source.SyncableSource interface.
+//
+// Every requested type is listed with its own paged request, in lexical order. A failing request
+// skips only its type, including an answer with a status other than 2xx such as an expired token:
+// the pages read before the failure are kept, the remaining pages are not read, and the next type
+// runs. Every failure is logged and the failures are returned together, wrapped in
+// [ErrDevOpsSource], when the sync ends. A cancelled sync stops and returns nil.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToFilter map[string]source.MappingExtras, dataChannel chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(logName)
 	if !s.syncLock.TryLock() {
@@ -96,10 +102,17 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToFilter map[string]
 	s.syncContext.Store(&processContext{
 		cancel: cancel,
 	})
+	defer s.syncContext.Store(nil)
 
-	err = syncResources(ctx, client, typesToFilter, dataChannel)
-	s.syncContext.Store(nil)
-	return handleErr(err)
+	errs := syncResources(ctx, log, client, typesToFilter, dataChannel)
+	if ctx.Err() != nil {
+		return nil
+	}
+	if len(errs) > 0 {
+		log.Trace("sync completed", "failures", len(errs))
+		return fmt.Errorf("%w: %w", ErrDevOpsSource, errors.Join(errs...))
+	}
+	return nil
 }
 
 // GetWebhook implement source.WebhookSource interface.
