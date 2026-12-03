@@ -157,6 +157,7 @@ func TestGetRepositoryLanguages(t *testing.T) {
 	testCases := map[string]struct {
 		handler    func(w http.ResponseWriter, r *http.Request)
 		wantErr    bool
+		wantErrIs  error
 		wantResult map[string]float64
 	}{
 		"valid path returns percentages": {
@@ -173,6 +174,23 @@ func TestGetRepositoryLanguages(t *testing.T) {
 		"non-2xx status returns error": {
 			handler: func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNotFound)
+			},
+			wantErr: true,
+		},
+		"exhausted rate limit returns the rate limit error": {
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("X-Ratelimit-Remaining", "0")
+				w.Header().Set("X-Ratelimit-Reset", "1767225600")
+				w.WriteHeader(http.StatusForbidden)
+			},
+			wantErr:   true,
+			wantErrIs: ErrRateLimitExhausted,
+		},
+		"secondary rate limit returns an ordinary error": {
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("X-Ratelimit-Remaining", "10")
+				w.Header().Set("Retry-After", "60")
+				w.WriteHeader(http.StatusTooManyRequests)
 			},
 			wantErr: true,
 		},
@@ -210,6 +228,12 @@ func TestGetRepositoryLanguages(t *testing.T) {
 			result, err := c.getRepositoryLanguages(t.Context(), "my-org/my-repo", "2026-03-10")
 			if tc.wantErr {
 				require.Error(t, err)
+				if tc.wantErrIs != nil {
+					require.ErrorIs(t, err, tc.wantErrIs)
+					assert.ErrorContains(t, err, "resets at 2026-01-01T00:00:00Z")
+					return
+				}
+				require.NotErrorIs(t, err, ErrRateLimitExhausted)
 				return
 			}
 

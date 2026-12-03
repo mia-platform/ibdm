@@ -358,6 +358,35 @@ func TestGitHubSync(t *testing.T) {
 				assert.Contains(t, run.result.stderr, "rate limit exhausted (resets at 2026-01-01T00:00:00Z)")
 			},
 		},
+		"an exhausted rate limit on a languages call stops the sync before that repository": {
+			args: []string{"--include-internal-mappings=repositories"},
+			overrides: []route{{
+				Method:  http.MethodGet,
+				Path:    githubSprocketLangsPath,
+				Status:  http.StatusForbidden,
+				Headers: map[string]string{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": "1767225600"},
+			}},
+			expectedExitCode: 1,
+			golden:           "github/languages-rate-limit",
+			check: func(t *testing.T, run githubRun) {
+				t.Helper()
+				items := run.catalog.received()
+				assert.Equal(t, []string{"gizmo-service"}, sortedSpecValues(t, itemsOf(items, githubAPIVersion, "repositories"), "name"),
+					"the refused repository and the later ones are not written")
+				received := run.upstream.received()
+				require.NotEmpty(t, received)
+				assert.Equal(t, githubSprocketLangsPath, received[len(received)-1].Path, "no request follows the exhausted rate limit")
+				assert.Equal(t, 1, run.upstream.calls(http.MethodGet, githubReposPath), "the second page is not listed")
+				assert.Equal(t, 1, countLogs(run.result.logs, levelError, "rate limit exhausted, stopping the sync"))
+				assert.Equal(t, 1, countLogsAtLevel(run.result.logs, levelError), "and that is the only error")
+				for _, record := range run.result.logs {
+					if record[logMessageKey] == "rate limit exhausted, stopping the sync" {
+						assert.Equal(t, "2026-01-01T00:00:00Z", record["resetsAt"])
+					}
+				}
+				assert.Contains(t, run.result.stderr, "rate limit exhausted (resets at 2026-01-01T00:00:00Z)")
+			},
+		},
 		"workflow runs alone list the repositories without writing them": {
 			args:   []string{"--include-internal-mappings=workflowruns"},
 			golden: "github/workflowruns-only",

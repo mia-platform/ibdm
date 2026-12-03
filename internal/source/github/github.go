@@ -92,8 +92,10 @@ func NewSource() (*Source, error) {
 // ends the runs of that repository and the next repository is read, a repository whose languages
 // cannot be read is sent without languages. Every failure is logged and the failures are returned
 // together, wrapped in [ErrGitHubSource] and [ErrRetrievingAssets], when the sync ends. An
-// exhausted rate limit stops the whole sync at once and is returned with the failures met before
-// it, as an error matching [ErrRateLimitExhausted]. A cancelled sync stops and returns nil.
+// exhausted rate limit, met on a listing or on a languages call, stops the whole sync at once and
+// is returned with the failures met before it, as an error matching [ErrRateLimitExhausted]; a
+// repository whose languages were refused that way is not sent. A cancelled sync stops and
+// returns nil.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]source.MappingExtras, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 	if !s.syncLock.TryLock() {
@@ -215,10 +217,9 @@ func (s *Source) syncRepositoryAssets(ctx context.Context, log logger.Logger, ty
 		passErrs, stop := s.syncRepositoryPass(ctx, log, pass, results)
 		errs = append(errs, passErrs...)
 		if stop != nil {
-			resetsAt := "unknown"
-			var rateLimit *rateLimitError
-			if errors.As(stop, &rateLimit) {
-				resetsAt = rateLimit.resetsAt
+			resetsAt, ok := rateLimitResetsAt(stop)
+			if !ok {
+				resetsAt = "unknown"
 			}
 			log.Error("rate limit exhausted, stopping the sync", "resetsAt", resetsAt, "error", stop.Error())
 			return append(errs, stop)
@@ -266,8 +267,9 @@ func (s *Source) syncRepositoryPass(ctx context.Context, log logger.Logger, pass
 
 // syncRepository sends one listed repository with its languages when the pass emits
 // repositories, then fetches its workflow runs, returning the failures it met. A repository whose
-// languages cannot be read is sent without languages. When the rate limit is exhausted it returns
-// at once with that error as stop.
+// languages cannot be read is sent without languages. When the rate limit is exhausted, on the
+// languages call too, it returns at once with that error as stop: a repository whose languages
+// were refused that way is not sent.
 func (s *Source) syncRepository(ctx context.Context, log logger.Logger, pass repositoryPass, item map[string]any, results chan<- source.Data) ([]error, error) {
 	var errs []error
 	if pass.emitRepositories {
@@ -280,6 +282,8 @@ func (s *Source) syncRepository(ctx context.Context, log logger.Logger, pass rep
 				values["repositoryLanguages"] = langs
 			case ctx.Err() != nil:
 				return nil, nil
+			case errors.Is(err, ErrRateLimitExhausted):
+				return nil, fmt.Errorf("languages of repository %s: %w", fullName, err)
 			default:
 				log.Error("error fetching repository languages, sending the repository without languages",
 					"repository", fullName, "apiVersion", pass.apiVersion, "error", err.Error())
@@ -330,7 +334,8 @@ func apiVersionGroups(extras source.MappingExtras) []source.MappingGroup {
 // repositoryEmissions builds the data a repository webhook event emits for repoObject. When the
 // languages of the repository can be fetched, they are fetched once per API version the mappings
 // in extras declare, and each emission targets the mappings of its version; a version whose
-// languages cannot be fetched is logged and emits the repository without languages. Otherwise
+// languages cannot be fetched, an exhausted rate limit included, is logged and emits the
+// repository without languages, the log giving the reset time of an exhausted rate limit. Otherwise
 // nothing is fetched, every mapping receives the same payload, and a single untargeted emission is
 // built.
 func repositoryEmissions(ctx context.Context, c *client, extras source.MappingExtras, repoObject map[string]any, operation source.DataOperation) []source.Data {
@@ -354,8 +359,11 @@ func repositoryEmissions(ctx context.Context, c *client, extras source.MappingEx
 		case err == nil:
 			values["repositoryLanguages"] = langs
 		case ctx.Err() == nil:
-			logger.FromContext(ctx).WithName(loggerName).Error("error fetching repository languages, sending the repository without languages",
-				"repository", fullName, "apiVersion", group.Key, "error", err.Error())
+			fields := []any{"repository", fullName, "apiVersion", group.Key, "error", err.Error()}
+			if resetsAt, ok := rateLimitResetsAt(err); ok {
+				fields = append(fields, "resetsAt", resetsAt)
+			}
+			logger.FromContext(ctx).WithName(loggerName).Error("error fetching repository languages, sending the repository without languages", fields...)
 		}
 		data = append(data, source.Data{
 			Type:      repositoryType,

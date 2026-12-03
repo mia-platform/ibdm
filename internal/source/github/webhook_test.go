@@ -335,3 +335,42 @@ func TestWebhookHandlerLanguagesFailure(t *testing.T) {
 	}
 	assert.Equal(t, []string{languagesLog}, errorMessages(t, logs))
 }
+
+func TestWebhookHandlerLanguagesRateLimitExhausted(t *testing.T) {
+	t.Parallel()
+
+	secret := "mysecret"
+	body := []byte(`{"action":"created","repository":{"name":"alpha","full_name":"test-org/alpha","owner":{"login":"test-org"}}}`)
+
+	s := newFakeGitHubSource(t, &fakeGitHub{failures: map[string]fakeFailure{
+		"/repos/test-org/alpha/languages": {
+			status:  http.StatusForbidden,
+			headers: map[string]string{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": "1767225600"},
+		},
+	}})
+	s.config = config{WebhookSecret: secret, WebhookPath: "/webhook/github"}
+
+	results := make(chan source.Data, 10)
+	webhook, err := s.GetWebhook(t.Context(), map[string]source.MappingExtras{repositoryType: {}}, results)
+	require.NoError(t, err)
+
+	headers := http.Header{}
+	headers.Set("X-Hub-Signature-256", computeSignature(body, secret))
+	headers.Set(githubEventHeader, repositoryEventHeaderValue)
+	headers.Set("Content-Type", "application/json")
+
+	ctx, logs := withCapturedLogs(t.Context())
+	require.NoError(t, webhook.Handler(ctx, headers, body))
+
+	select {
+	case data := <-results:
+		assert.Equal(t, map[string]any{repositoryType: fakeRepository("alpha")}, data.Values, "the repository is emitted without languages")
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for webhook result")
+	}
+	records := errorRecords(t, logs)
+	require.Len(t, records, 1)
+	assert.Equal(t, languagesLog, records[0]["@message"])
+	assert.Contains(t, records[0]["error"], "rate limit exhausted (resets at 2026-01-01T00:00:00Z)")
+	assert.Equal(t, "2026-01-01T00:00:00Z", records[0]["resetsAt"])
+}
