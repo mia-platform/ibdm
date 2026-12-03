@@ -33,6 +33,7 @@ const (
 	clusterResource                    = "cluster"
 	clusterProjectRelationshipResource = "clusterProjectRelationship"
 	linkedProjectsField                = "linkedProjects"
+	skippedCallMessage                 = "error retrieving console assets, skipping"
 )
 
 var (
@@ -90,8 +91,10 @@ func NewSource() (*Source, error) {
 // StartSyncProcess performs a full synchronisation of the requested resource
 // types. It walks the projects (with their revisions and configurations) and
 // the tenants (with their clusters) of the Console API, and sends every item to
-// results as soon as it is built. It returns nil when ctx is cancelled, and the
-// first Console API failure wrapped in [ErrRetrievingAssets] otherwise.
+// results as soon as it is built. A failing Console API call is logged and
+// skips only the items that depend on it; the walks go on, and the failures
+// are returned joined and wrapped in [ErrRetrievingAssets] when they end. It
+// returns nil when ctx is cancelled.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]source.MappingExtras, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 	if !s.syncLock.TryLock() {
@@ -106,23 +109,23 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 		return nil
 	}
 
-	var err error
+	var errs []error
 	if wanted.projectWalk() {
 		log.Trace("project walk started")
-		err = s.syncProjects(ctx, wanted, results)
+		errs = append(errs, s.syncProjects(ctx, wanted, results)...)
 		log.Trace("project walk done")
 	}
-	if err == nil && wanted.clusterWalk() && ctx.Err() == nil {
+	if wanted.clusterWalk() && ctx.Err() == nil {
 		log.Trace("cluster walk started")
-		err = s.syncClusters(ctx, wanted, results)
+		errs = append(errs, s.syncClusters(ctx, wanted, results)...)
 		log.Trace("cluster walk done")
 	}
 
 	if ctx.Err() != nil {
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
+	if len(errs) > 0 {
+		return fmt.Errorf("%w: %w", ErrRetrievingAssets, errors.Join(errs...))
 	}
 	return nil
 }
@@ -192,60 +195,92 @@ func filterTypes(candidates []string, types map[string]source.MappingExtras) []s
 	return result
 }
 
+// logSkippedCall logs a failed Console API call whose dependent items are
+// skipped. step names the call; fields identify what it was reading.
+func logSkippedCall(log logger.Logger, step string, err error, fields ...any) {
+	log.Error(skippedCallMessage, append([]any{"step", step, "error", err.Error()}, fields...)...)
+}
+
 // syncProjects fetches all projects from the Console API and, for each project,
 // its revisions and their configurations, sending the selected project,
 // revision, service and custom-resource items to results as they are built.
 // Services and custom resources are only emitted for the project's default
 // branch. A project without an _id or a revision without a name is skipped
-// with a warning. It stops at the first failing Console API call or when a
-// send fails.
-func (s *Source) syncProjects(ctx context.Context, wanted syncSelection, results chan<- source.Data) error {
+// with a warning. A failing Console API call is logged and skips what depends
+// on it; the walk goes on and returns the failures. A failed send ends the walk.
+func (s *Source) syncProjects(ctx context.Context, wanted syncSelection, results chan<- source.Data) []error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
 	projects, err := s.cs.GetProjects(ctx)
 	if err != nil {
-		return fmt.Errorf("projects: %w", err)
+		if ctx.Err() != nil {
+			return nil
+		}
+		logSkippedCall(log, "projects", err)
+		return []error{fmt.Errorf("projects: %w", err)}
 	}
 	log.Trace("fetched projects", "count", len(projects))
 
+	var errs []error
 	for _, project := range projects {
-		projectID, ok := stringField(project, "_id")
-		if !ok {
-			log.Warn("skipping console project without a string _id", projectLogFields(project)...)
-			continue
-		}
-
-		if wanted.projects {
-			if err := send(ctx, results, createProjectData(project, timeSource(), source.DataOperationUpsert)); err != nil {
-				return err
-			}
-		}
-
-		log.Trace("fetching revisions for project", projectLogFields(project)...)
-		revisions, err := s.cs.GetRevisions(ctx, projectID)
-		if err != nil {
-			return fmt.Errorf("revisions of project %s: %w", projectID, err)
-		}
-		log.Trace("fetched revisions", append(projectLogFields(project), "count", len(revisions))...)
-
-		if _, hasDefaultBranch := defaultBranchOf(project); wanted.configurationItems() && !hasDefaultBranch {
-			log.Warn("console project without a default branch, skipping its services and custom resources", projectLogFields(project)...)
-		}
-
-		for _, revision := range revisions {
-			if err := s.syncRevision(ctx, log, wanted, project, projectID, revision, results); err != nil {
-				return err
-			}
+		errs = append(errs, s.syncProject(ctx, log, wanted, project, results)...)
+		if ctx.Err() != nil {
+			return errs
 		}
 	}
 
-	return nil
+	return errs
+}
+
+// syncProject sends the project item of project when it is selected, fetches
+// its revisions and syncs each of them. It returns the failures of the Console
+// API calls it skipped, and returns early when a send fails.
+func (s *Source) syncProject(ctx context.Context, log logger.Logger, wanted syncSelection, project map[string]any, results chan<- source.Data) []error {
+	projectID, ok := stringField(project, "_id")
+	if !ok {
+		log.Warn("skipping console project without a string _id", projectLogFields(project)...)
+		return nil
+	}
+
+	if wanted.projects {
+		if err := send(ctx, results, createProjectData(project, timeSource(), source.DataOperationUpsert)); err != nil {
+			return nil
+		}
+	}
+
+	log.Trace("fetching revisions for project", projectLogFields(project)...)
+	revisions, err := s.cs.GetRevisions(ctx, projectID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		logSkippedCall(log, "revisions", err, projectLogFields(project)...)
+		return []error{fmt.Errorf("revisions of project %s: %w", projectID, err)}
+	}
+	log.Trace("fetched revisions", append(projectLogFields(project), "count", len(revisions))...)
+
+	if _, hasDefaultBranch := defaultBranchOf(project); wanted.configurationItems() && !hasDefaultBranch {
+		log.Warn("console project without a default branch, skipping its services and custom resources", projectLogFields(project)...)
+	}
+
+	var errs []error
+	for _, revision := range revisions {
+		if err := s.syncRevision(ctx, log, wanted, project, projectID, revision, results); err != nil {
+			if ctx.Err() != nil {
+				return errs
+			}
+			errs = append(errs, err)
+		}
+	}
+	return errs
 }
 
 // syncRevision sends the revision item of one revision of project when it is
 // selected, fetches the revision's configuration, and sends its service and
 // custom-resource items when the revision is the project's default branch. A
-// revision without a name is skipped with a warning.
+// revision without a name is skipped with a warning. A failing configuration
+// call is logged and returned; the revision item has already been sent. It
+// also returns the error of a failed send, which happens only when ctx is done.
 func (s *Source) syncRevision(ctx context.Context, log logger.Logger, wanted syncSelection, project map[string]any, projectID string, revision map[string]any, results chan<- source.Data) error {
 	revName, ok := stringField(revision, "name")
 	if !ok {
@@ -262,6 +297,9 @@ func (s *Source) syncRevision(ctx context.Context, log logger.Logger, wanted syn
 	log.Trace("fetching configuration for project", append(projectLogFields(project), "revisionName", revName)...)
 	configuration, err := s.cs.GetConfiguration(ctx, projectID, revName)
 	if err != nil {
+		if ctx.Err() == nil {
+			logSkippedCall(log, "configuration", err, append(projectLogFields(project), "revisionName", revName)...)
+		}
 		return fmt.Errorf("configuration of revision %s of project %s: %w", revName, projectID, err)
 	}
 	customRemoveFields(configuration)
@@ -474,17 +512,23 @@ func createCustomResourceData(project map[string]any, revisionName string, svc m
 
 // syncClusters fetches all tenants from the Console API and, for each tenant,
 // its clusters, sending the selected cluster and cluster-project relationship
-// items to results as they are built. It stops at the first failing Console
-// API call or when a send fails.
-func (s *Source) syncClusters(ctx context.Context, wanted syncSelection, results chan<- source.Data) error {
+// items to results as they are built. A failing Console API call is logged and
+// skips what depends on it; the walk goes on and returns the failures. A failed
+// send ends the walk.
+func (s *Source) syncClusters(ctx context.Context, wanted syncSelection, results chan<- source.Data) []error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
 	tenants, err := s.cs.GetTenants(ctx)
 	if err != nil {
-		return fmt.Errorf("tenants: %w", err)
+		if ctx.Err() != nil {
+			return nil
+		}
+		logSkippedCall(log, "tenants", err)
+		return []error{fmt.Errorf("tenants: %w", err)}
 	}
 	log.Trace("fetched tenants", "count", len(tenants))
 
+	var errs []error
 	for _, tenant := range tenants {
 		tenantID, ok := stringField(tenant, "companyId")
 		if !ok {
@@ -494,18 +538,23 @@ func (s *Source) syncClusters(ctx context.Context, wanted syncSelection, results
 
 		clusters, err := s.cs.GetClusters(ctx, tenantID)
 		if err != nil {
-			return fmt.Errorf("clusters of tenant %s: %w", tenantID, err)
+			if ctx.Err() != nil {
+				return errs
+			}
+			logSkippedCall(log, "clusters", err, "tenantId", tenantID)
+			errs = append(errs, fmt.Errorf("clusters of tenant %s: %w", tenantID, err))
+			continue
 		}
 		log.Trace("fetched clusters", "count", len(clusters), "tenantId", tenantID)
 
 		for _, cluster := range clusters {
 			if err := sendClusterItems(ctx, wanted, cluster, results); err != nil {
-				return err
+				return errs
 			}
 		}
 	}
 
-	return nil
+	return errs
 }
 
 // sendClusterItems sends the selected cluster item and one relationship item

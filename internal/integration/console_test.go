@@ -7,6 +7,8 @@ package integration
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,6 +28,8 @@ const (
 	consoleCompaniesPath = "/api/user/companies"
 
 	storefrontID = "64f1a0c0e1b2c3d4e5f60001"
+
+	consoleStorefrontMainConfigurationPath = consoleProjectsPath + storefrontID + "/revisions/main/configuration"
 
 	projectURNPrefix  = "urn:mia-platform-catalog:console.mia-platform.eu:v1:Project:"
 	revisionURNPrefix = "urn:mia-platform-catalog:console.mia-platform.eu:v1:Revision:"
@@ -72,6 +76,24 @@ func relationshipTargets(t *testing.T, items []map[string]any) map[string]int {
 	return counts
 }
 
+// consoleRoutes returns overrides followed by the fixture routes: the first matching route wins,
+// so an override replaces the fixture answer of its path.
+func consoleRoutes(t *testing.T, overrides ...route) []route {
+	t.Helper()
+
+	return append(overrides, loadRoutes(t, consoleUpstreamDir)...)
+}
+
+// consoleRoute builds a route answering path with status and a fixture body of the console
+// directory.
+func consoleRoute(t *testing.T, path string, status int, bodyFile string) route {
+	t.Helper()
+
+	body, err := os.ReadFile(filepath.Join(consoleUpstreamDir, bodyFile))
+	require.NoError(t, err)
+	return route{Method: http.MethodGet, Path: path, Status: status, body: body}
+}
+
 // projectWalkCalls counts the requests of the project walk: projects, revisions, configurations.
 func projectWalkCalls(upstream *fakeUpstream) int {
 	count := 0
@@ -89,14 +111,16 @@ func TestConsoleSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args   []string
-		golden string
-		check  func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
+		args             []string
+		overrides        func(t *testing.T) []route
+		expectedExitCode int
+		golden           string
+		check            func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings": {
 			args:   []string{"--include-internal-mappings=all"},
 			golden: "console/all",
-			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
 					consoleAPIVersion + " projects":            2,
@@ -115,7 +139,7 @@ func TestConsoleSync(t *testing.T) {
 		"projects alone still walk revisions and configurations": {
 			args:   []string{"--include-internal-mappings=projects"},
 			golden: "console/projects-only",
-			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{consoleAPIVersion + " projects": 2}, countItems(items))
 				assert.Equal(t, 1+2+3, projectWalkCalls(upstream), "the project walk reads the revisions and configurations even when only projects are written")
@@ -125,7 +149,7 @@ func TestConsoleSync(t *testing.T) {
 		"excluding projects leaves relationships towards missing project items": {
 			args:   []string{"--include-internal-mappings=all", "--exclude-internal-mappings=projects"},
 			golden: "console/all-but-projects",
-			check: func(t *testing.T, items []map[string]any, _ *fakeUpstream) {
+			check: func(t *testing.T, _ result, items []map[string]any, _ *fakeUpstream) {
 				t.Helper()
 				assert.Empty(t, itemsOf(items, consoleAPIVersion, "projects"))
 				assert.Equal(t, 3+1+1, relationshipTargets(t, items)[projectURNPrefix],
@@ -135,7 +159,7 @@ func TestConsoleSync(t *testing.T) {
 		"the cluster walk alone": {
 			args:   []string{"--include-internal-mappings=clusters,cluster-project-relationships"},
 			golden: "console/clusters",
-			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
 					consoleAPIVersion + " clusters":            1,
@@ -147,7 +171,7 @@ func TestConsoleSync(t *testing.T) {
 		"services alone walk projects and revisions without writing them": {
 			args:   []string{"--include-internal-mappings=services"},
 			golden: "console/services-only",
-			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
 					consoleAPIVersion + " services":            1,
@@ -162,9 +186,28 @@ func TestConsoleSync(t *testing.T) {
 		"cluster-project-relationships alone still work": {
 			args:   []string{"--include-internal-mappings=cluster-project-relationships"},
 			golden: "console/cluster-relationships-only",
-			check: func(t *testing.T, items []map[string]any, _ *fakeUpstream) {
+			check: func(t *testing.T, _ result, items []map[string]any, _ *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{relationshipsAPIVersion + " relationships": 2}, countItems(items))
+			},
+		},
+		"a failing configuration is logged, the rest is written, and the sync fails at the end": {
+			args: []string{"--include-internal-mappings=all"},
+			overrides: func(t *testing.T) []route {
+				t.Helper()
+				return []route{consoleRoute(t, consoleStorefrontMainConfigurationPath, http.StatusInternalServerError, "error-internal.json")}
+			},
+			expectedExitCode: 1,
+			golden:           "console/configuration-failure",
+			check: func(t *testing.T, run result, items []map[string]any, _ *fakeUpstream) {
+				t.Helper()
+				assert.Equal(t, 1, countLogs(run.logs, levelError, "error retrieving console assets, skipping"), "stderr:\n%s", run.stderr)
+				assert.Equal(t, map[string]int{
+					consoleAPIVersion + " projects":            2,
+					consoleAPIVersion + " revisions":           3,
+					consoleAPIVersion + " clusters":            1,
+					relationshipsAPIVersion + " relationships": 3 + 2,
+				}, countItems(items), "storefront main holds the only service and custom resource; 3 revision→project, 2 cluster↔project relationships")
 			},
 		},
 	}
@@ -173,14 +216,20 @@ func TestConsoleSync(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			upstream := newFakeUpstream(t, loadRoutes(t, consoleUpstreamDir))
+			var overrides []route
+			if test.overrides != nil {
+				overrides = test.overrides(t)
+			}
+			upstream := newFakeUpstream(t, consoleRoutes(t, overrides...))
 			catalog := newFakeCatalog(t)
 
-			result := runIBDM(t, consoleEnv(upstream, catalog), append([]string{"sync", "console"}, test.args...)...)
-			require.Equal(t, 0, result.exitCode, "stderr:\n%s", result.stderr)
-			assert.Zero(t, countLogsAtLevel(result.logs, levelError), "stderr:\n%s", result.stderr)
+			run := runIBDM(t, consoleEnv(upstream, catalog), append([]string{"sync", "console"}, test.args...)...)
+			require.Equal(t, test.expectedExitCode, run.exitCode, "stderr:\n%s", run.stderr)
+			if test.expectedExitCode == 0 {
+				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
+			}
 
-			test.check(t, catalog.received(), upstream)
+			test.check(t, run, catalog.received(), upstream)
 			assertGolden(t, test.golden, catalog, upstream)
 		})
 	}

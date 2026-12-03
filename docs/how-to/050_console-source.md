@@ -48,6 +48,10 @@ The sync runs two independent walks:
 - the **cluster walk** reads the clusters of every tenant. It runs when `clusters` or
   `cluster-project-relationships` is selected, and `cluster-project-relationships` alone still works.
 
+A failure while reading the project list, a project's revisions, a configuration, the tenant list or a
+tenant's clusters is logged and skips only that part: the other parts are still written, and the
+failures are reported when the sync ends, with a non-zero exit code.
+
 The webhook only receives project and configuration events, so `clusters` and
 `cluster-project-relationships` are only produced by `ibdm sync console`. Configuration events are
 only handled when `revisions`, `services` or `custom-resources` is selected.
