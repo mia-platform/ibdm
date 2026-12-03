@@ -136,13 +136,13 @@ func TestConsoleSync(t *testing.T) {
 				assertRelationshipsResolve(t, items, nexusURNGroup)
 			},
 		},
-		"projects alone still walk revisions and configurations": {
+		"projects alone read only the project list": {
 			args:   []string{"--include-internal-mappings=projects"},
 			golden: "console/projects-only",
 			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{consoleAPIVersion + " projects": 2}, countItems(items))
-				assert.Equal(t, 1+2+3, projectWalkCalls(upstream), "the project walk reads the revisions and configurations even when only projects are written")
+				assert.Equal(t, 1, projectWalkCalls(upstream), "neither revisions nor configurations are read when only projects are written")
 				assert.Zero(t, upstream.calls(http.MethodGet, consoleCompaniesPath), "the cluster walk does not run")
 			},
 		},
@@ -177,7 +177,7 @@ func TestConsoleSync(t *testing.T) {
 					consoleAPIVersion + " services":            1,
 					relationshipsAPIVersion + " relationships": 3,
 				}, countItems(items))
-				assert.Equal(t, 1+2+3, projectWalkCalls(upstream))
+				assert.Equal(t, 1+2+2, projectWalkCalls(upstream), "the project list, the revisions of both projects and only their default branch configurations")
 				targets := relationshipTargets(t, items)
 				assert.Equal(t, 1, targets[projectURNPrefix], "towards a project item nothing creates")
 				assert.Equal(t, 1, targets[revisionURNPrefix], "towards a revision item nothing creates")

@@ -202,10 +202,10 @@ func logSkippedCall(log logger.Logger, step string, err error, fields ...any) {
 }
 
 // syncProjects fetches all projects from the Console API and, for each project,
-// its revisions and their configurations, sending the selected project,
-// revision, service and custom-resource items to results as they are built.
-// Services and custom resources are only emitted for the project's default
-// branch. A project without an _id or a revision without a name is skipped
+// the revisions and configurations the selected types need, sending the
+// selected project, revision, service and custom-resource items to results as
+// they are built. Services and custom resources are only emitted for the
+// project's default branch, so only its configuration is read. A project without an _id or a revision without a name is skipped
 // with a warning. A failing Console API call is logged and skips what depends
 // on it; the walk goes on and returns the failures. A failed send ends the walk.
 func (s *Source) syncProjects(ctx context.Context, wanted syncSelection, results chan<- source.Data) []error {
@@ -232,8 +232,9 @@ func (s *Source) syncProjects(ctx context.Context, wanted syncSelection, results
 	return errs
 }
 
-// syncProject sends the project item of project when it is selected, fetches
-// its revisions and syncs each of them. It returns the failures of the Console
+// syncProject sends the project item of project when it is selected and, when
+// revisions, services or custom resources are selected, fetches its revisions
+// and syncs each of them. It returns the failures of the Console
 // API calls it skipped, and returns early when a send fails.
 func (s *Source) syncProject(ctx context.Context, log logger.Logger, wanted syncSelection, project map[string]any, results chan<- source.Data) []error {
 	projectID, ok := stringField(project, "_id")
@@ -246,6 +247,10 @@ func (s *Source) syncProject(ctx context.Context, log logger.Logger, wanted sync
 		if err := send(ctx, results, createProjectData(project, timeSource(), source.DataOperationUpsert)); err != nil {
 			return nil
 		}
+	}
+
+	if !wanted.revisions && !wanted.configurationItems() {
+		return nil
 	}
 
 	log.Trace("fetching revisions for project", projectLogFields(project)...)
@@ -276,8 +281,9 @@ func (s *Source) syncProject(ctx context.Context, log logger.Logger, wanted sync
 }
 
 // syncRevision sends the revision item of one revision of project when it is
-// selected, fetches the revision's configuration, and sends its service and
-// custom-resource items when the revision is the project's default branch. A
+// selected and, when services or custom resources are selected and the
+// revision is the project's default branch, fetches the revision's
+// configuration and sends its service and custom-resource items. A
 // revision without a name is skipped with a warning. A failing configuration
 // call is logged and returned; the revision item has already been sent. It
 // also returns the error of a failed send, which happens only when ctx is done.
@@ -294,6 +300,11 @@ func (s *Source) syncRevision(ctx context.Context, log logger.Logger, wanted syn
 		}
 	}
 
+	defaultBranch, hasDefaultBranch := defaultBranchOf(project)
+	if !wanted.configurationItems() || !hasDefaultBranch || revName != defaultBranch {
+		return nil
+	}
+
 	log.Trace("fetching configuration for project", append(projectLogFields(project), "revisionName", revName)...)
 	configuration, err := s.cs.GetConfiguration(ctx, projectID, revName)
 	if err != nil {
@@ -304,10 +315,6 @@ func (s *Source) syncRevision(ctx context.Context, log logger.Logger, wanted syn
 	}
 	customRemoveFields(configuration)
 
-	defaultBranch, hasDefaultBranch := defaultBranchOf(project)
-	if !wanted.configurationItems() || !hasDefaultBranch || revName != defaultBranch {
-		return nil
-	}
 	return emitConfigurationItems(ctx, log, project, revName, configuration, wanted.services, wanted.customResources, timeSource(), source.DataOperationUpsert, results)
 }
 

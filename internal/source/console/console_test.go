@@ -2092,3 +2092,110 @@ func TestSource_StartSyncProcess_failures(t *testing.T) {
 		assert.Empty(t, logs.records(t, "error"))
 	})
 }
+
+func TestSource_StartSyncProcess_requestsPerSelection(t *testing.T) {
+	// Three projects with two revisions each: two default to main, one has no
+	// default branch.
+	const projectCount = 3
+
+	newCountingSource := func(t *testing.T) (*Source, *sync.Map) {
+		t.Helper()
+
+		var requests sync.Map
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			counter, _ := requests.LoadOrStore(r.URL.Path, new(atomic.Int32))
+			counter.(*atomic.Int32).Add(1)
+
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/backend/projects/":
+				json.NewEncoder(w).Encode([]map[string]any{
+					{"_id": "p1", "projectId": "project-1", "defaultBranch": "main"},
+					{"_id": "p2", "projectId": "project-2", "defaultBranch": "main"},
+					{"_id": "p3", "projectId": "project-3"},
+				})
+			case "/backend/projects/p1/revisions", "/backend/projects/p2/revisions", "/backend/projects/p3/revisions":
+				json.NewEncoder(w).Encode([]map[string]any{{"name": "main"}, {"name": "feature"}})
+			case "/backend/projects/p1/revisions/main/configuration", "/backend/projects/p2/revisions/main/configuration":
+				json.NewEncoder(w).Encode(map[string]any{"services": map[string]any{
+					"svc-1": map[string]any{"name": "svc-1", "type": "custom", "advanced": false},
+					"cr-1":  map[string]any{"name": "cr-1", "type": "custom-resource"},
+				}})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		return newSyncTestSource(t, handler), &requests
+	}
+
+	countPaths := func(requests *sync.Map) map[string]int32 {
+		counts := make(map[string]int32)
+		requests.Range(func(key, value any) bool {
+			counts[key.(string)] = value.(*atomic.Int32).Load()
+			return true
+		})
+		return counts
+	}
+
+	revisionPaths := map[string]int32{
+		"/backend/projects/p1/revisions": 1,
+		"/backend/projects/p2/revisions": 1,
+		"/backend/projects/p3/revisions": 1,
+	}
+	defaultBranchConfigurationPaths := map[string]int32{
+		"/backend/projects/p1/revisions/main/configuration": 1,
+		"/backend/projects/p2/revisions/main/configuration": 1,
+	}
+	merge := func(maps ...map[string]int32) map[string]int32 {
+		result := map[string]int32{"/backend/projects/": 1}
+		for _, m := range maps {
+			for path, count := range m {
+				result[path] = count
+			}
+		}
+		return result
+	}
+
+	tests := map[string]struct {
+		typesToSync      map[string]source.MappingExtras
+		expectedRequests map[string]int32
+		expectedItems    int
+	}{
+		"projects read only the project list": {
+			typesToSync:      map[string]source.MappingExtras{projectResource: {}},
+			expectedRequests: merge(),
+			expectedItems:    projectCount,
+		},
+		"revisions read the revisions of every project and no configuration": {
+			typesToSync:      map[string]source.MappingExtras{revisionResource: {}},
+			expectedRequests: merge(revisionPaths),
+			expectedItems:    projectCount * 2,
+		},
+		"services read only the default branch configurations": {
+			typesToSync:      map[string]source.MappingExtras{serviceResource: {}},
+			expectedRequests: merge(revisionPaths, defaultBranchConfigurationPaths),
+			expectedItems:    2,
+		},
+		"custom resources read only the default branch configurations": {
+			typesToSync:      map[string]source.MappingExtras{customResourceResource: {}},
+			expectedRequests: merge(revisionPaths, defaultBranchConfigurationPaths),
+			expectedItems:    2,
+		},
+		"every project walk type reads each default branch configuration once": {
+			typesToSync:      allProjectWalkTypes,
+			expectedRequests: merge(revisionPaths, defaultBranchConfigurationPaths),
+			expectedItems:    projectCount + projectCount*2 + 2 + 2,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			s, requests := newCountingSource(t)
+
+			data, err := syncItems(t.Context(), t, s, tc.typesToSync)
+			require.NoError(t, err)
+			assert.Len(t, data, tc.expectedItems)
+			assert.Equal(t, tc.expectedRequests, countPaths(requests))
+		})
+	}
+}
