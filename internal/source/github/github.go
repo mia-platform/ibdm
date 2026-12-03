@@ -86,6 +86,14 @@ func NewSource() (*Source, error) {
 // types by querying the GitHub REST API and sending results to results.
 // Only known data types are processed; unknown types are skipped with a debug
 // log message.
+//
+// A failing call skips only what depends on it and the sync goes on: a failed page of
+// repositories ends that listing and the next listing still runs, a failed page of workflow runs
+// ends the runs of that repository and the next repository is read, a repository whose languages
+// cannot be read is sent without languages. Every failure is logged and the failures are returned
+// together, wrapped in [ErrGitHubSource] and [ErrRetrievingAssets], when the sync ends. An
+// exhausted rate limit stops the whole sync at once and is returned with the failures met before
+// it, as an error matching [ErrRateLimitExhausted]. A cancelled sync stops and returns nil.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]source.MappingExtras, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 	if !s.syncLock.TryLock() {
@@ -95,18 +103,6 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 	defer s.syncLock.Unlock()
 
 	warnUnusableAPIVersions(log, typesToSync, repositoryType, workflowRunType)
-
-	_, wantsRepo := typesToSync[repositoryType]
-	_, wantsRuns := typesToSync[workflowRunType]
-	if wantsRepo || wantsRuns {
-		if err := s.syncRepositoryAssets(ctx, typesToSync, results); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return nil
-			}
-			log.Error("error syncing repository assets", "error", err.Error())
-			return fmt.Errorf("%w: %w", ErrGitHubSource, err)
-		}
-	}
 
 	knownTypes := map[string]bool{
 		repositoryType:  true,
@@ -118,7 +114,32 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 		}
 	}
 
+	var errs []error
+	_, wantsRepo := typesToSync[repositoryType]
+	_, wantsRuns := typesToSync[workflowRunType]
+	if wantsRepo || wantsRuns {
+		errs = s.syncRepositoryAssets(ctx, log, typesToSync, results)
+	}
+
+	if ctx.Err() != nil {
+		return nil
+	}
+	if len(errs) > 0 {
+		log.Trace("sync completed", "failures", len(errs))
+		return fmt.Errorf("%w: %w: %w", ErrGitHubSource, ErrRetrievingAssets, errors.Join(errs...))
+	}
 	return nil
+}
+
+// send writes data on results, or returns the context error when ctx is done
+// before anyone reads it.
+func send(ctx context.Context, results chan<- source.Data, data source.Data) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case results <- data:
+		return nil
+	}
 }
 
 // repositoryPass describes one listing of the organization repositories made by a sync.
@@ -186,63 +207,110 @@ func repositoryPasses(typesToSync map[string]source.MappingExtras) []repositoryP
 
 // syncRepositoryAssets lists the repositories of the configured organization once per planned
 // pass and, for each repository, emits a repository entry and/or fetches workflow runs
-// depending on which types are present in typesToSync. See repositoryPasses.
-func (s *Source) syncRepositoryAssets(ctx context.Context, typesToSync map[string]source.MappingExtras, results chan<- source.Data) error {
+// depending on which types are present in typesToSync, returning the failures it met. See
+// repositoryPasses. An exhausted rate limit stops every pass and is the last failure returned.
+func (s *Source) syncRepositoryAssets(ctx context.Context, log logger.Logger, typesToSync map[string]source.MappingExtras, results chan<- source.Data) []error {
+	var errs []error
 	for _, pass := range repositoryPasses(typesToSync) {
-		if err := s.syncRepositoryPass(ctx, pass, results); err != nil {
-			return err
+		passErrs, stop := s.syncRepositoryPass(ctx, log, pass, results)
+		errs = append(errs, passErrs...)
+		if stop != nil {
+			resetsAt := "unknown"
+			var rateLimit *rateLimitError
+			if errors.As(stop, &rateLimit) {
+				resetsAt = rateLimit.resetsAt
+			}
+			log.Error("rate limit exhausted, stopping the sync", "resetsAt", resetsAt, "error", stop.Error())
+			return append(errs, stop)
+		}
+		if ctx.Err() != nil {
+			return errs
 		}
 	}
 
-	return nil
+	return errs
 }
 
-// syncRepositoryPass makes the repository listing pass describes.
-func (s *Source) syncRepositoryPass(ctx context.Context, pass repositoryPass, results chan<- source.Data) error {
+// syncRepositoryPass makes the repository listing pass describes, returning the failures it met.
+// A failed page ends the listing. When the rate limit is exhausted it returns at once with that
+// error as stop.
+func (s *Source) syncRepositoryPass(ctx context.Context, log logger.Logger, pass repositoryPass, results chan<- source.Data) ([]error, error) {
+	var errs []error
 	it := s.client.listRepositories(pass.apiVersion)
 	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-
 		items, err := it.next(ctx)
 		if errors.Is(err, ErrIteratorDone) {
-			break
+			return errs, nil
 		}
 		if err != nil {
-			return fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
+			if ctx.Err() != nil {
+				return errs, nil
+			}
+			err = fmt.Errorf("repositories listed with API version %s: %w", pass.apiVersion, err)
+			if errors.Is(err, ErrRateLimitExhausted) {
+				return errs, err
+			}
+			log.Error("error listing repositories, ending the listing", "apiVersion", pass.apiVersion, "error", err.Error())
+			return append(errs, err), nil
 		}
 
 		for _, item := range items {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-
-			if pass.emitRepositories {
-				fullName, _ := item["full_name"].(string)
-				values := map[string]any{repositoryType: item}
-				if fullName != "" {
-					if langs, err := s.client.getRepositoryLanguages(ctx, fullName, pass.apiVersion); err == nil {
-						values["repositoryLanguages"] = langs
-					}
-				}
-				results <- source.Data{
-					Type:      repositoryType,
-					Operation: source.DataOperationUpsert,
-					Values:    values,
-					Time:      timeSource(),
-					Mappings:  pass.repositoryTargets,
-				}
-			}
-
-			for _, runs := range pass.runs {
-				if err := s.syncRepositoryWorkflowRuns(ctx, item, runs.apiVersion, runs.targets, results); err != nil {
-					return err
-				}
+			itemErrs, stop := s.syncRepository(ctx, log, pass, item, results)
+			errs = append(errs, itemErrs...)
+			if stop != nil || ctx.Err() != nil {
+				return errs, stop
 			}
 		}
 	}
-	return nil
+}
+
+// syncRepository sends one listed repository with its languages when the pass emits
+// repositories, then fetches its workflow runs, returning the failures it met. A repository whose
+// languages cannot be read is sent without languages. When the rate limit is exhausted it returns
+// at once with that error as stop.
+func (s *Source) syncRepository(ctx context.Context, log logger.Logger, pass repositoryPass, item map[string]any, results chan<- source.Data) ([]error, error) {
+	var errs []error
+	if pass.emitRepositories {
+		fullName, _ := item["full_name"].(string)
+		values := map[string]any{repositoryType: item}
+		if fullName != "" {
+			langs, err := s.client.getRepositoryLanguages(ctx, fullName, pass.apiVersion)
+			switch {
+			case err == nil:
+				values["repositoryLanguages"] = langs
+			case ctx.Err() != nil:
+				return nil, nil
+			default:
+				log.Error("error fetching repository languages, sending the repository without languages",
+					"repository", fullName, "apiVersion", pass.apiVersion, "error", err.Error())
+				errs = append(errs, fmt.Errorf("languages of repository %s: %w", fullName, err))
+			}
+		}
+		if err := send(ctx, results, source.Data{
+			Type:      repositoryType,
+			Operation: source.DataOperationUpsert,
+			Values:    values,
+			Time:      timeSource(),
+			Mappings:  pass.repositoryTargets,
+		}); err != nil {
+			return errs, nil
+		}
+	}
+
+	for _, runs := range pass.runs {
+		err := s.syncRepositoryWorkflowRuns(ctx, log, item, runs.apiVersion, runs.targets, results)
+		if errors.Is(err, ErrRateLimitExhausted) {
+			return errs, err
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+		if ctx.Err() != nil {
+			return errs, nil
+		}
+	}
+
+	return errs, nil
 }
 
 // apiVersionGroups groups the mappings of a data type by the API version they fetch with, as
@@ -261,8 +329,10 @@ func apiVersionGroups(extras source.MappingExtras) []source.MappingGroup {
 
 // repositoryEmissions builds the data a repository webhook event emits for repoObject. When the
 // languages of the repository can be fetched, they are fetched once per API version the mappings
-// in extras declare, and each emission targets the mappings of its version. Otherwise nothing is
-// fetched, every mapping receives the same payload, and a single untargeted emission is built.
+// in extras declare, and each emission targets the mappings of its version; a version whose
+// languages cannot be fetched is logged and emits the repository without languages. Otherwise
+// nothing is fetched, every mapping receives the same payload, and a single untargeted emission is
+// built.
 func repositoryEmissions(ctx context.Context, c *client, extras source.MappingExtras, repoObject map[string]any, operation source.DataOperation) []source.Data {
 	timestamp := timeSource()
 	fullName, _ := repoObject["full_name"].(string)
@@ -279,8 +349,13 @@ func repositoryEmissions(ctx context.Context, c *client, extras source.MappingEx
 	data := make([]source.Data, 0, len(groups))
 	for _, group := range groups {
 		values := map[string]any{repositoryType: repoObject}
-		if langs, err := c.getRepositoryLanguages(ctx, fullName, group.Key); err == nil {
+		langs, err := c.getRepositoryLanguages(ctx, fullName, group.Key)
+		switch {
+		case err == nil:
 			values["repositoryLanguages"] = langs
+		case ctx.Err() == nil:
+			logger.FromContext(ctx).WithName(loggerName).Error("error fetching repository languages, sending the repository without languages",
+				"repository", fullName, "apiVersion", group.Key, "error", err.Error())
 		}
 		data = append(data, source.Data{
 			Type:      repositoryType,
@@ -321,7 +396,11 @@ func apiVersionFromExtra(extra source.Extra) string {
 // syncRepositoryWorkflowRuns fetches all workflow runs for the given repository
 // and pushes each as a source.Data entry onto the results channel.
 // targets is the Data.Mappings value of the emitted runs.
-func (s *Source) syncRepositoryWorkflowRuns(ctx context.Context, repo map[string]any, apiVersion string, targets []string, results chan<- source.Data) error {
+//
+// A failed page ends the runs of the repository: the failure is logged and returned. An exhausted
+// rate limit is returned without a log, for the caller to stop the sync. It returns nil when ctx
+// is done.
+func (s *Source) syncRepositoryWorkflowRuns(ctx context.Context, log logger.Logger, repo map[string]any, apiVersion string, targets []string, results chan<- source.Data) error {
 	owner, repoName := extractOwnerRepo(repo)
 	if owner == "" || repoName == "" {
 		return nil
@@ -329,29 +408,35 @@ func (s *Source) syncRepositoryWorkflowRuns(ctx context.Context, repo map[string
 
 	runIt := s.client.listWorkflowRuns(owner, repoName, apiVersion)
 	for {
-		if err := ctx.Err(); err != nil {
+		items, err := runIt.next(ctx)
+		if errors.Is(err, ErrIteratorDone) {
+			return nil
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			repository := owner + "/" + repoName
+			err = fmt.Errorf("workflow runs of repository %s: %w", repository, err)
+			if !errors.Is(err, ErrRateLimitExhausted) {
+				log.Error("error listing workflow runs, skipping the remaining runs of the repository",
+					"repository", repository, "apiVersion", apiVersion, "error", err.Error())
+			}
 			return err
 		}
 
-		items, err := runIt.next(ctx)
-		if errors.Is(err, ErrIteratorDone) {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
-		}
-
 		for _, item := range items {
-			results <- source.Data{
+			if err := send(ctx, results, source.Data{
 				Type:      workflowRunType,
 				Operation: source.DataOperationUpsert,
 				Values:    map[string]any{workflowRunType: item},
 				Time:      timeSource(),
 				Mappings:  targets,
+			}); err != nil {
+				return nil
 			}
 		}
 	}
-	return nil
 }
 
 // extractOwnerRepo extracts the owner login and repository name from a

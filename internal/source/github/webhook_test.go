@@ -303,3 +303,35 @@ func TestExtractJSONBody(t *testing.T) {
 		})
 	}
 }
+
+func TestWebhookHandlerLanguagesFailure(t *testing.T) {
+	t.Parallel()
+
+	secret := "mysecret"
+	body := []byte(`{"action":"created","repository":{"name":"alpha","full_name":"test-org/alpha","owner":{"login":"test-org"}}}`)
+
+	s := newFakeGitHubSource(t, &fakeGitHub{failures: map[string]fakeFailure{
+		"/repos/test-org/alpha/languages": {status: http.StatusInternalServerError},
+	}})
+	s.config = config{WebhookSecret: secret, WebhookPath: "/webhook/github"}
+
+	results := make(chan source.Data, 10)
+	webhook, err := s.GetWebhook(t.Context(), map[string]source.MappingExtras{repositoryType: {}}, results)
+	require.NoError(t, err)
+
+	headers := http.Header{}
+	headers.Set("X-Hub-Signature-256", computeSignature(body, secret))
+	headers.Set(githubEventHeader, repositoryEventHeaderValue)
+	headers.Set("Content-Type", "application/json")
+
+	ctx, logs := withCapturedLogs(t.Context())
+	require.NoError(t, webhook.Handler(ctx, headers, body))
+
+	select {
+	case data := <-results:
+		assert.Equal(t, map[string]any{repositoryType: fakeRepository("alpha")}, data.Values, "the repository is emitted without languages")
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for webhook result")
+	}
+	assert.Equal(t, []string{languagesLog}, errorMessages(t, logs))
+}

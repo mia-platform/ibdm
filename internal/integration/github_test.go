@@ -31,6 +31,9 @@ const (
 	githubGizmoRunsPath  = "/repos/acme-widgets/gizmo-service/actions/runs"
 	githubGizmoLangsPath = "/repos/acme-widgets/gizmo-service/languages"
 
+	githubSprocketRunsPath  = "/repos/acme-widgets/sprocket-ui/actions/runs"
+	githubSprocketLangsPath = "/repos/acme-widgets/sprocket-ui/languages"
+
 	levelError = "error"
 )
 
@@ -44,12 +47,13 @@ type githubRun struct {
 	upstream *fakeUpstream
 }
 
-// syncGitHub runs ibdm sync github with args against fresh fakes. prepare, when set, configures
-// the fake Catalog before the run.
-func syncGitHub(t *testing.T, prepare func(*fakeCatalog), args ...string) githubRun {
+// syncGitHub runs ibdm sync github with args against fresh fakes and checks its exit code.
+// prepare, when set, configures the fake Catalog before the run. overrides, when set, answer
+// before the routes of the fixtures.
+func syncGitHub(t *testing.T, prepare func(*fakeCatalog), overrides []route, expectedExitCode int, args ...string) githubRun {
 	t.Helper()
 
-	upstream := newFakeUpstream(t, loadRoutes(t, githubUpstreamDir), githubAPIVersionHeader)
+	upstream := newFakeUpstream(t, append(overrides, loadRoutes(t, githubUpstreamDir)...), githubAPIVersionHeader)
 	catalog := newFakeCatalog(t)
 	if prepare != nil {
 		prepare(catalog)
@@ -60,7 +64,7 @@ func syncGitHub(t *testing.T, prepare func(*fakeCatalog), args ...string) github
 		catalog:  catalog,
 		upstream: upstream,
 	}
-	require.Equal(t, 0, run.result.exitCode, "stderr:\n%s", run.result.stderr)
+	require.Equal(t, expectedExitCode, run.result.exitCode, "stderr:\n%s", run.result.stderr)
 	return run
 }
 
@@ -133,10 +137,12 @@ func TestGitHubSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args    []string
-		prepare func(*fakeCatalog)
-		golden  string
-		check   func(t *testing.T, run githubRun)
+		args             []string
+		prepare          func(*fakeCatalog)
+		overrides        []route
+		expectedExitCode int
+		golden           string
+		check            func(t *testing.T, run githubRun)
 	}{
 		"all internal mappings, over two pages": {
 			args:   []string{"--include-internal-mappings=all"},
@@ -285,6 +291,73 @@ func TestGitHubSync(t *testing.T) {
 					"the failure is logged, and the sync still exits 0: documents the current behaviour")
 			},
 		},
+		"a failing languages call writes the repository without languages and fails the sync": {
+			args:             []string{"--include-internal-mappings=all"},
+			overrides:        []route{{Method: http.MethodGet, Path: githubSprocketLangsPath, Status: http.StatusInternalServerError}},
+			expectedExitCode: 1,
+			golden:           "github/languages-failure",
+			check: func(t *testing.T, run githubRun) {
+				t.Helper()
+				items := run.catalog.received()
+				assert.Len(t, items, 7, "every item is still written")
+				repositories := itemsOf(items, githubAPIVersion, "repositories")
+				languages := make(map[any]any, len(repositories))
+				for i, name := range specValues(t, repositories, "name") {
+					languages[name] = specValues(t, repositories[i:i+1], "languages")[0]
+				}
+				assert.Equal(t, map[string]any{}, languages["sprocket-ui"], "sprocket-ui is written without languages")
+				assert.NotEmpty(t, languages["gizmo-service"])
+				assert.Equal(t, 1, countLogs(run.result.logs, levelError, "error fetching repository languages, sending the repository without languages"))
+				assert.Equal(t, 1, countLogsAtLevel(run.result.logs, levelError), "and that is the only error")
+				assertRelationshipsResolve(t, items)
+			},
+		},
+		"a failing workflow runs page skips the runs of that repository and fails the sync": {
+			args:             []string{"--include-internal-mappings=all"},
+			overrides:        []route{{Method: http.MethodGet, Path: githubGizmoRunsPath, Status: http.StatusInternalServerError}},
+			expectedExitCode: 1,
+			golden:           "github/workflowruns-failure",
+			check: func(t *testing.T, run githubRun) {
+				t.Helper()
+				items := run.catalog.received()
+				assert.Equal(t, githubRepositoryNames, sortedSpecValues(t, itemsOf(items, githubAPIVersion, "repositories"), "name"),
+					"every repository is written, the one after the failure too")
+				assert.Empty(t, itemsOf(items, githubAPIVersion, "workflowruns"), "gizmo-service holds the only runs")
+				assert.Equal(t, 1, run.upstream.calls(http.MethodGet, githubSprocketRunsPath), "the next repository's runs are read")
+				assert.Equal(t, 1, countLogs(run.result.logs, levelError, "error listing workflow runs, skipping the remaining runs of the repository"))
+				assert.Equal(t, 1, countLogsAtLevel(run.result.logs, levelError), "and that is the only error")
+			},
+		},
+		"an exhausted rate limit stops the sync at once": {
+			args: []string{"--include-internal-mappings=all"},
+			overrides: []route{{
+				Method:  http.MethodGet,
+				Path:    githubSprocketRunsPath,
+				Status:  http.StatusForbidden,
+				Headers: map[string]string{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": "1767225600"},
+			}},
+			expectedExitCode: 1,
+			golden:           "github/rate-limit",
+			check: func(t *testing.T, run githubRun) {
+				t.Helper()
+				items := run.catalog.received()
+				assert.Equal(t, []string{"gizmo-service", "sprocket-ui"}, sortedSpecValues(t, itemsOf(items, githubAPIVersion, "repositories"), "name"),
+					"the repositories read before the limit are written")
+				assert.Len(t, itemsOf(items, githubAPIVersion, "workflowruns"), 2)
+				received := run.upstream.received()
+				require.NotEmpty(t, received)
+				assert.Equal(t, githubSprocketRunsPath, received[len(received)-1].Path, "no request follows the exhausted rate limit")
+				assert.Equal(t, 1, run.upstream.calls(http.MethodGet, githubReposPath), "the second page is not listed")
+				assert.Equal(t, 1, countLogs(run.result.logs, levelError, "rate limit exhausted, stopping the sync"))
+				assert.Equal(t, 1, countLogsAtLevel(run.result.logs, levelError), "and that is the only error")
+				for _, record := range run.result.logs {
+					if record[logMessageKey] == "rate limit exhausted, stopping the sync" {
+						assert.Equal(t, "2026-01-01T00:00:00Z", record["resetsAt"])
+					}
+				}
+				assert.Contains(t, run.result.stderr, "rate limit exhausted (resets at 2026-01-01T00:00:00Z)")
+			},
+		},
 		"workflow runs alone list the repositories without writing them": {
 			args:   []string{"--include-internal-mappings=workflowruns"},
 			golden: "github/workflowruns-only",
@@ -304,7 +377,7 @@ func TestGitHubSync(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			run := syncGitHub(t, test.prepare, test.args...)
+			run := syncGitHub(t, test.prepare, test.overrides, test.expectedExitCode, test.args...)
 			if test.check != nil {
 				test.check(t, run)
 			}

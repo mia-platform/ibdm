@@ -115,8 +115,33 @@ percentage of the repository's total code (rounded to two decimal places):
 }
 ```
 
-If the languages API call fails the repository entry is still emitted without the
-`repositoryLanguages` field — the error is silently skipped.
+If the languages API call fails, the repository entry is still emitted without the
+`repositoryLanguages` field, so the internal mapping writes it with empty `languages`, and the
+failure is logged at error level. A sync then ends with a non-zero exit code; until the next
+successful sync the Catalog shows no languages for that repository. An answer with no languages is
+a repository without languages, not a failure.
+
+### Failures during a sync
+
+A failure while reading a part of GitHub is logged and does not stop the other parts; the failures
+are reported when the sync ends, and `ibdm sync` exits with a non-zero code. What a failure skips
+depends on the call:
+
+- a page of repositories that cannot be read ends that listing: the repositories of the earlier
+  pages are kept, the later ones are not read, and the listings made for other API versions still
+  run;
+- a page of workflow runs that cannot be read ends the workflow runs of that repository, and the
+  next repository is read;
+- a repository whose languages cannot be read is still written, without languages.
+
+When GitHub answers that the rate limit of the token is exhausted (`403` or `429` with
+`X-RateLimit-Remaining: 0`), the sync stops at once: no later request could succeed before the
+limit resets. The items already written stay, the error log and the reported error give the reset
+time, and `ibdm sync` exits with a non-zero code. A secondary rate limit (an answer with
+`Retry-After` while requests remain) is an ordinary failure of that call; `ibdm` does not wait or
+retry.
+
+A request that exceeds `GITHUB_HTTP_TIMEOUT` counts as a failure.
 
 ## Setting Up a GitHub Webhook
 

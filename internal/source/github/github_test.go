@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -88,6 +89,8 @@ func TestStartSyncProcess(t *testing.T) {
 		handler      http.HandlerFunc
 		expectedData []source.Data
 		expectErr    error
+		errMessage   string
+		errorLogs    []string
 	}{
 		"single repository type with data": {
 			typesToSync: map[string]source.MappingExtras{
@@ -164,6 +167,8 @@ func TestStartSyncProcess(t *testing.T) {
 			},
 			expectedData: nil,
 			expectErr:    ErrGitHubSource,
+			errMessage:   "repositories listed with API version 2026-03-10: unexpected status 500",
+			errorLogs:    []string{"error listing repositories, ending the listing"},
 		},
 		"repository with full_name fetches languages": {
 			typesToSync: map[string]source.MappingExtras{
@@ -194,7 +199,7 @@ func TestStartSyncProcess(t *testing.T) {
 				},
 			},
 		},
-		"languages API error is silently skipped": {
+		"a failed languages call sends the repository without languages and fails the sync": {
 			typesToSync: map[string]source.MappingExtras{
 				repositoryType: {testMappingName: {"apiVersion": "2026-03-10"}},
 			},
@@ -215,6 +220,38 @@ func TestStartSyncProcess(t *testing.T) {
 					Operation: source.DataOperationUpsert,
 					Values:    map[string]any{repositoryType: map[string]any{"id": float64(1), "name": "repo1", "full_name": "test-org/repo1"}},
 					Time:      fixedTime,
+				},
+			},
+			expectErr:  ErrGitHubSource,
+			errorLogs:  []string{"error fetching repository languages, sending the repository without languages"},
+			errMessage: "languages of repository test-org/repo1: unexpected status code 500",
+		},
+		"an empty languages answer is a repository without languages, not a failure": {
+			typesToSync: map[string]source.MappingExtras{
+				repositoryType: {testMappingName: {"apiVersion": "2026-03-10"}},
+			},
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/orgs/test-org/repos":
+					json.NewEncoder(w).Encode([]map[string]any{
+						{"id": float64(1), "name": "repo1", "full_name": "test-org/repo1"},
+					})
+				case "/repos/test-org/repo1/languages":
+					json.NewEncoder(w).Encode(map[string]float64{})
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			},
+			expectedData: []source.Data{
+				{
+					Type:      repositoryType,
+					Operation: source.DataOperationUpsert,
+					Values: map[string]any{
+						repositoryType:        map[string]any{"id": float64(1), "name": "repo1", "full_name": "test-org/repo1"},
+						"repositoryLanguages": map[string]float64{},
+					},
+					Time: fixedTime,
 				},
 			},
 		},
@@ -240,24 +277,29 @@ func TestStartSyncProcess(t *testing.T) {
 				},
 			}
 
+			ctx, logs := withCapturedLogs(t.Context())
 			results := make(chan source.Data, 100)
 
-			err := s.StartSyncProcess(t.Context(), tc.typesToSync, results)
+			err := s.StartSyncProcess(ctx, tc.typesToSync, results)
 			close(results)
-
-			if tc.expectErr != nil {
-				require.ErrorIs(t, err, tc.expectErr)
-				return
-			}
-
-			require.NoError(t, err)
 
 			var got []source.Data
 			for d := range results {
 				got = append(got, d)
 			}
-
 			assert.Equal(t, tc.expectedData, got)
+
+			if tc.expectErr != nil {
+				require.ErrorIs(t, err, tc.expectErr)
+				assert.ErrorContains(t, err, tc.errMessage)
+				if tc.errorLogs != nil {
+					assert.Equal(t, tc.errorLogs, errorMessages(t, logs))
+				}
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Empty(t, errorMessages(t, logs))
 		})
 	}
 }
@@ -424,7 +466,7 @@ func TestSyncRepositoryWorkflowRuns(t *testing.T) {
 		repo         map[string]any
 		handler      http.HandlerFunc
 		expectedData []source.Data
-		expectErr    error
+		expectErr    string
 	}{
 		"valid path with runs": {
 			repo: map[string]any{"name": "repo1", "owner": map[string]any{"login": "test-org"}},
@@ -463,7 +505,7 @@ func TestSyncRepositoryWorkflowRuns(t *testing.T) {
 			handler: func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusInternalServerError)
 			},
-			expectErr: ErrRetrievingAssets,
+			expectErr: "workflow runs of repository test-org/repo1: unexpected status 500",
 		},
 		"missing owner skips silently": {
 			repo: map[string]any{"name": "repo1"},
@@ -497,11 +539,11 @@ func TestSyncRepositoryWorkflowRuns(t *testing.T) {
 			}
 
 			results := make(chan source.Data, 100)
-			err := s.syncRepositoryWorkflowRuns(t.Context(), tc.repo, "2026-03-10", nil, results)
+			err := s.syncRepositoryWorkflowRuns(t.Context(), logger.NewLogger(io.Discard), tc.repo, "2026-03-10", nil, results)
 			close(results)
 
-			if tc.expectErr != nil {
-				require.ErrorIs(t, err, tc.expectErr)
+			if tc.expectErr != "" {
+				require.ErrorContains(t, err, tc.expectErr)
 				return
 			}
 
@@ -543,9 +585,10 @@ func TestSyncRepositoryWorkflowRunsContextCancellation(t *testing.T) {
 
 	repo := map[string]any{"name": "repo1", "owner": map[string]any{"login": "test-org"}}
 	results := make(chan source.Data, 100)
-	err := s.syncRepositoryWorkflowRuns(ctx, repo, "2026-03-10", nil, results)
+	err := s.syncRepositoryWorkflowRuns(ctx, logger.NewLogger(io.Discard), repo, "2026-03-10", nil, results)
 
-	require.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, err, "a cancelled listing is not a failure")
+	assert.Empty(t, results)
 }
 
 func TestStartSyncProcessWithWorkflowRunType(t *testing.T) {
