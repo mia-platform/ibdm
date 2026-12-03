@@ -17,6 +17,21 @@ ibdm sync bitbucket --include-internal-mappings=all
 
 Performs a one-off synchronisation: fetches all configured data from the Bitbucket REST API and exits.
 
+#### Failures During a Sync
+
+A failure while reading a part of Bitbucket is logged and does not stop the other parts; the
+failures are reported when the sync ends, and `ibdm sync` exits with a non-zero code. What a failure
+skips depends on the call:
+
+- a page of workspaces that cannot be read ends the workspace discovery: the workspaces of the
+  earlier pages are synced, the later ones are not read;
+- a page of repositories that cannot be read ends that workspace: the repositories of the earlier
+  pages are kept, the later ones are not read, and the next workspace is read;
+- a page of pipelines that cannot be read ends the pipelines of that repository, and the next
+  repository is read.
+
+A request that exceeds `BITBUCKET_HTTP_TIMEOUT` counts as a failure.
+
 ### Run (Webhook Listener)
 
 ```bash

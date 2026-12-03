@@ -238,7 +238,7 @@ func TestStartSyncProcessRepositoryAPIError(t *testing.T) {
 	require.ErrorIs(t, err, ErrBitbucketSource)
 }
 
-func TestStartSyncProcessPipelineAPIErrorContinues(t *testing.T) {
+func TestStartSyncProcessPipelineAPIErrorContinuesAndFails(t *testing.T) {
 	setupFixedTime(t)
 
 	var pipelineCallCount atomic.Int32
@@ -284,7 +284,9 @@ func TestStartSyncProcessPipelineAPIErrorContinues(t *testing.T) {
 	}
 
 	err := s.StartSyncProcess(t.Context(), typesToSync, results)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrBitbucketSource)
+	require.ErrorIs(t, err, ErrRetrievingAssets)
+	assert.ErrorContains(t, err, "pipelines of repository ws/repo1: unexpected status 500")
 	close(results)
 
 	var items []source.Data
@@ -605,9 +607,8 @@ func TestSyncRepositoryPipelinesEmptyRepoSlug(t *testing.T) {
 }
 
 func TestStartSyncProcessContextCanceledDuringRequest(t *testing.T) {
-	// Use a pre-cancelled context so doRequest returns context.Canceled,
-	// which travels through the iterator and syncWorkspaceAssets wrapping.
-	// StartSyncProcess detects errors.Is(err, context.Canceled) and returns nil.
+	// Use a pre-cancelled context so doRequest returns context.Canceled: a call cut by the
+	// cancellation is not a failure and StartSyncProcess returns nil.
 	cancelledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 
