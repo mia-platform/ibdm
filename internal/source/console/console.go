@@ -159,6 +159,12 @@ func (w syncSelection) projectWalk() bool {
 	return w.projects || w.revisions || w.services || w.customResources
 }
 
+// configurationItems reports whether any type read from a project
+// configuration is selected.
+func (w syncSelection) configurationItems() bool {
+	return w.services || w.customResources
+}
+
 // clusterWalk reports whether any type emitted by the cluster walk is selected.
 func (w syncSelection) clusterWalk() bool {
 	return w.clusters || w.clusterRelationships
@@ -190,7 +196,9 @@ func filterTypes(candidates []string, types map[string]source.MappingExtras) []s
 // its revisions and their configurations, sending the selected project,
 // revision, service and custom-resource items to results as they are built.
 // Services and custom resources are only emitted for the project's default
-// branch. It stops at the first failing Console API call or when a send fails.
+// branch. A project without an _id or a revision without a name is skipped
+// with a warning. It stops at the first failing Console API call or when a
+// send fails.
 func (s *Source) syncProjects(ctx context.Context, wanted syncSelection, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
@@ -201,48 +209,31 @@ func (s *Source) syncProjects(ctx context.Context, wanted syncSelection, results
 	log.Trace("fetched projects", "count", len(projects))
 
 	for _, project := range projects {
+		projectID, ok := stringField(project, "_id")
+		if !ok {
+			log.Warn("skipping console project without a string _id", projectLogFields(project)...)
+			continue
+		}
+
 		if wanted.projects {
 			if err := send(ctx, results, createProjectData(project, timeSource(), source.DataOperationUpsert)); err != nil {
 				return err
 			}
 		}
 
-		projectID := project["_id"].(string)
-		log.Trace("fetching revisions for project", "_id", projectID, "projectId", project["projectId"])
+		log.Trace("fetching revisions for project", projectLogFields(project)...)
 		revisions, err := s.cs.GetRevisions(ctx, projectID)
 		if err != nil {
 			return fmt.Errorf("revisions of project %s: %w", projectID, err)
 		}
-		log.Trace("fetched revisions", "count", len(revisions), "_id", projectID, "projectId", project["projectId"])
+		log.Trace("fetched revisions", append(projectLogFields(project), "count", len(revisions))...)
+
+		if _, hasDefaultBranch := defaultBranchOf(project); wanted.configurationItems() && !hasDefaultBranch {
+			log.Warn("console project without a default branch, skipping its services and custom resources", projectLogFields(project)...)
+		}
 
 		for _, revision := range revisions {
-			revName := revision["name"].(string)
-			if wanted.revisions {
-				if err := send(ctx, results, createRevisionData(project, revName, timeSource(), source.DataOperationUpsert)); err != nil {
-					return err
-				}
-			}
-
-			log.Trace("fetching configuration for project", "_id", projectID, "projectId", project["projectId"], "revisionName", revName)
-			configuration, err := s.cs.GetConfiguration(ctx, projectID, revName)
-			if err != nil {
-				return fmt.Errorf("configuration of revision %s of project %s: %w", revName, projectID, err)
-			}
-			customRemoveFields(configuration)
-
-			if !wanted.services && !wanted.customResources {
-				continue
-			}
-			defaultBranch, ok := project["defaultBranch"].(string)
-			if !ok {
-				log.Trace("nil defaultBranch for project", "_id", projectID, "projectId", project["projectId"], "revisionName", revName)
-				continue
-			}
-			if revName != defaultBranch {
-				continue
-			}
-
-			if err := emitConfigurationItems(ctx, project, revName, configuration, wanted.services, wanted.customResources, timeSource(), source.DataOperationUpsert, results); err != nil {
+			if err := s.syncRevision(ctx, log, wanted, project, projectID, revision, results); err != nil {
 				return err
 			}
 		}
@@ -251,14 +242,57 @@ func (s *Source) syncProjects(ctx context.Context, wanted syncSelection, results
 	return nil
 }
 
+// syncRevision sends the revision item of one revision of project when it is
+// selected, fetches the revision's configuration, and sends its service and
+// custom-resource items when the revision is the project's default branch. A
+// revision without a name is skipped with a warning.
+func (s *Source) syncRevision(ctx context.Context, log logger.Logger, wanted syncSelection, project map[string]any, projectID string, revision map[string]any, results chan<- source.Data) error {
+	revName, ok := stringField(revision, "name")
+	if !ok {
+		log.Warn("skipping console revision without a string name", projectLogFields(project)...)
+		return nil
+	}
+
+	if wanted.revisions {
+		if err := send(ctx, results, createRevisionData(project, revName, timeSource(), source.DataOperationUpsert)); err != nil {
+			return err
+		}
+	}
+
+	log.Trace("fetching configuration for project", append(projectLogFields(project), "revisionName", revName)...)
+	configuration, err := s.cs.GetConfiguration(ctx, projectID, revName)
+	if err != nil {
+		return fmt.Errorf("configuration of revision %s of project %s: %w", revName, projectID, err)
+	}
+	customRemoveFields(configuration)
+
+	defaultBranch, hasDefaultBranch := defaultBranchOf(project)
+	if !wanted.configurationItems() || !hasDefaultBranch || revName != defaultBranch {
+		return nil
+	}
+	return emitConfigurationItems(ctx, log, project, revName, configuration, wanted.services, wanted.customResources, timeSource(), source.DataOperationUpsert, results)
+}
+
 // emitConfigurationItems sends to results a service item for every entry of
 // the configuration's services that passes isServiceValid, when wantServices
 // is set, and a custom-resource item for every entry that passes
-// isCustomResourceValid, when wantCustomResources is set.
-func emitConfigurationItems(ctx context.Context, project map[string]any, revisionName string, configuration map[string]any,
+// isCustomResourceValid, when wantCustomResources is set. A configuration that
+// is empty or has no services object yields nothing; an entry of services that
+// is not an object is skipped with a warning.
+func emitConfigurationItems(ctx context.Context, log logger.Logger, project map[string]any, revisionName string, configuration map[string]any,
 	wantServices, wantCustomResources bool, t time.Time, operation source.DataOperation, results chan<- source.Data) error {
-	for _, svc := range configuration["services"].(map[string]any) {
-		svcMap := svc.(map[string]any)
+	services, ok := configuration["services"].(map[string]any)
+	if !ok {
+		log.Debug("console configuration without services, nothing to emit", append(projectLogFields(project), "revisionName", revisionName)...)
+		return nil
+	}
+
+	for key, svc := range services {
+		svcMap, ok := svc.(map[string]any)
+		if !ok {
+			log.Warn("skipping console service entry that is not an object", append(projectLogFields(project), "revisionName", revisionName, "serviceKey", key)...)
+			continue
+		}
 		if wantServices && isServiceValid(svcMap) {
 			if err := send(ctx, results, createServiceData(project, revisionName, svcMap, t, operation)); err != nil {
 				return err
@@ -271,6 +305,33 @@ func emitConfigurationItems(ctx context.Context, project map[string]any, revisio
 		}
 	}
 	return nil
+}
+
+// stringField returns the value of key in m when it is a non-empty string.
+func stringField(m map[string]any, key string) (string, bool) {
+	value, ok := m[key].(string)
+	if !ok || value == "" {
+		return "", false
+	}
+	return value, true
+}
+
+// defaultBranchOf returns the default branch of a Console project, when set.
+func defaultBranchOf(project map[string]any) (string, bool) {
+	return stringField(project, "defaultBranch")
+}
+
+// projectLogFields returns the identifiers of a Console project that are
+// present as strings, as key-value pairs for a log record. It never includes
+// the rest of the project payload.
+func projectLogFields(project map[string]any) []any {
+	fields := make([]any, 0, 6)
+	for _, key := range []string{"_id", "projectId", "name"} {
+		if value, ok := stringField(project, key); ok {
+			fields = append(fields, key, value)
+		}
+	}
+	return fields
 }
 
 // customRemoveFields strips heavy or irrelevant fields from a raw
@@ -342,16 +403,16 @@ func ensureDockerImageTag(image string) string {
 // isServiceValid reports whether svc qualifies for synchronisation. A service
 // is valid when its type is "custom" and it is not marked as advanced.
 func isServiceValid(svc map[string]any) bool {
-	svcType, typeFound := svc["type"]
-	advanced, advancedFound := svc["advanced"]
-	return typeFound && advancedFound && svcType.(string) == "custom" && !advanced.(bool)
+	svcType, _ := svc["type"].(string)
+	advanced, advancedFound := svc["advanced"].(bool)
+	return advancedFound && svcType == "custom" && !advanced
 }
 
 // isCustomResourceValid reports whether svc qualifies as a custom resource for
 // synchronisation. A service is a custom resource when its type is "custom-resource".
 func isCustomResourceValid(svc map[string]any) bool {
-	svcType, typeFound := svc["type"]
-	return typeFound && svcType.(string) == customResourceResource
+	svcType, _ := svc["type"].(string)
+	return svcType == customResourceResource
 }
 
 // createProjectData assembles a [source.Data] upsert entry for a project,
@@ -425,9 +486,9 @@ func (s *Source) syncClusters(ctx context.Context, wanted syncSelection, results
 	log.Trace("fetched tenants", "count", len(tenants))
 
 	for _, tenant := range tenants {
-		tenantID, ok := tenant["companyId"].(string)
-		if !ok || tenantID == "" {
-			log.Debug("tenant missing companyId, skipping", "tenant", tenant)
+		tenantID, ok := stringField(tenant, "companyId")
+		if !ok {
+			log.Debug("tenant missing companyId, skipping", "name", tenant["name"])
 			continue
 		}
 
@@ -562,14 +623,21 @@ func (s *Source) handleEvent(ctx context.Context, ev event, types map[string]sou
 	case configurationResource:
 		subtypes := filterTypes(configurationChainTypes, types)
 		if err := s.configurationEventChain(ctx, ev, subtypes, channel); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
 			return fmt.Errorf("%w: %w", ErrEventChainProcessing, err)
 		}
 	default:
-		channel <- source.Data{
+		data := source.Data{
 			Type:      ev.GetResource(),
 			Operation: ev.Operation(),
 			Values:    ev.Payload,
 			Time:      ev.UnixEventTimestamp(),
+		}
+		// send fails only when ctx is done, which ends the event without a failure.
+		if err := send(ctx, channel, data); err != nil && ctx.Err() == nil {
+			return err
 		}
 	}
 	return nil
@@ -602,9 +670,13 @@ func (s *Source) configurationEventChain(ctx context.Context, ev event, types []
 	for _, t := range types {
 		switch t {
 		case projectResource:
-			channel <- createProjectData(project, ev.UnixEventTimestamp(), ev.Operation())
+			if err := send(ctx, channel, createProjectData(project, ev.UnixEventTimestamp(), ev.Operation())); err != nil {
+				return err
+			}
 		case revisionResource:
-			channel <- createRevisionData(project, revisionName, ev.UnixEventTimestamp(), ev.Operation())
+			if err := send(ctx, channel, createRevisionData(project, revisionName, ev.UnixEventTimestamp(), ev.Operation())); err != nil {
+				return err
+			}
 		case serviceResource, customResourceResource:
 			// processed together after the loop to share one GetConfiguration call
 		}
@@ -615,14 +687,22 @@ func (s *Source) configurationEventChain(ctx context.Context, ev event, types []
 
 // processConfigurationServices fetches the project configuration once and emits
 // service and custom-resource items for the given event to channel. Only the
-// project's default branch is processed; non-default revisions are skipped.
+// project's default branch is processed; non-default revisions are skipped, and
+// a project without a default branch is skipped with a warning.
 func (s *Source) processConfigurationServices(ctx context.Context, project map[string]any, projectID, revisionName string, ev event, types []string, channel chan<- source.Data) error {
+	log := logger.FromContext(ctx).WithName(loggerName)
+
 	syncServices := slices.Contains(types, serviceResource)
 	syncCustomResources := slices.Contains(types, customResourceResource)
 	if !syncServices && !syncCustomResources {
 		return nil
 	}
-	if revisionName != project["defaultBranch"].(string) {
+	defaultBranch, ok := defaultBranchOf(project)
+	if !ok {
+		log.Warn("console project without a default branch, skipping its services and custom resources", "_id", projectID, "revisionName", revisionName)
+		return nil
+	}
+	if revisionName != defaultBranch {
 		return nil
 	}
 
@@ -631,16 +711,7 @@ func (s *Source) processConfigurationServices(ctx context.Context, project map[s
 		return fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
 	}
 
-	for _, svc := range configuration["services"].(map[string]any) {
-		svcMap := svc.(map[string]any)
-		if syncServices && isServiceValid(svcMap) {
-			channel <- createServiceData(project, revisionName, svcMap, ev.UnixEventTimestamp(), ev.Operation())
-		}
-		if syncCustomResources && isCustomResourceValid(svcMap) {
-			channel <- createCustomResourceData(project, revisionName, svcMap, ev.UnixEventTimestamp(), ev.Operation())
-		}
-	}
-	return nil
+	return emitConfigurationItems(ctx, log, project, revisionName, configuration, syncServices, syncCustomResources, ev.UnixEventTimestamp(), ev.Operation(), channel)
 }
 
 // validateSignature verifies a Console webhook request by computing
