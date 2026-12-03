@@ -133,6 +133,12 @@ through webhooks.
 The token needs _Browse_ on the projects. Projects are listed with `/api/components/search`, so
 only those the token can see are synced.
 
+A failure while reading one project is logged and does not stop the other projects; the failures
+are reported when the sync ends, and `ibdm sync` exits with a non-zero code. A project whose issues
+cannot be read still has its run written, without counts. A failure while listing the projects stops
+the sync at once. A configured project (`SONARQUBE_PROJECT_KEYS`) that cannot be looked up is still
+synced, without its name, and only logs a warning.
+
 A run written by a webhook and then by a sync keeps the sync's view: the task id, which only a
 webhook knows, becomes null, and the analysis key, which only a sync knows, is set.
 

@@ -10,6 +10,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -41,6 +43,24 @@ func sonarqubeEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]strin
 	return env
 }
 
+// sonarqubeRoutes returns overrides followed by the fixture routes, so that an override answers
+// first.
+func sonarqubeRoutes(t *testing.T, overrides ...route) []route {
+	t.Helper()
+
+	return append(overrides, loadRoutes(t, sonarqubeUpstreamDir)...)
+}
+
+// sonarqubeRoute builds a route answering path and query with status and a fixture body of the
+// sonarqube directory.
+func sonarqubeRoute(t *testing.T, path string, query map[string]string, status int, bodyFile string) route {
+	t.Helper()
+
+	body, err := os.ReadFile(filepath.Join(sonarqubeUpstreamDir, bodyFile))
+	require.NoError(t, err)
+	return route{Method: http.MethodGet, Path: path, Query: query, Status: status, body: body}
+}
+
 // sonarqubeSignature signs body as SonarQube does: bare hex of HMAC-SHA256 with the secret.
 func sonarqubeSignature(body []byte, secret string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -60,15 +80,18 @@ func TestSonarQubeSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args   []string
-		golden string
-		check  func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
+		args             []string
+		overrides        func(t *testing.T) []route
+		expectedExitCode int
+		golden           string
+		check            func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings": {
 			args:   []string{"--include-internal-mappings=all"},
 			golden: "sonarqube/all",
-			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
+				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
 				assert.Equal(t, map[string]int{
 					sonarqubeAPIVersion + " " + sonarqubeRunsFamily:   2,
 					sonarqubeAPIVersion + " " + sonarqubeIssuesFamily: 2,
@@ -85,8 +108,9 @@ func TestSonarQubeSync(t *testing.T) {
 		"runs alone read no issue": {
 			args:   []string{"--include-internal-mappings=runs"},
 			golden: "sonarqube/runs-only",
-			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
+				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
 				assert.Equal(t, map[string]int{sonarqubeAPIVersion + " " + sonarqubeRunsFamily: 2}, countItems(items))
 				assert.Zero(t, upstream.calls(http.MethodGet, sonarqubeIssuesPath), "no issue is read")
 				for _, key := range []string{"issuesRead", "truncated", "issueCounts"} {
@@ -97,11 +121,32 @@ func TestSonarQubeSync(t *testing.T) {
 		"issues alone have no relationship to a run": {
 			args:   []string{"--include-internal-mappings=issues"},
 			golden: "sonarqube/issues-only",
-			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
+				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
 				assert.Equal(t, map[string]int{sonarqubeAPIVersion + " " + sonarqubeIssuesFamily: 2}, countItems(items),
 					"the part-of relationship is not created: the run key is only computed when runs are selected")
 				assert.Equal(t, 2, upstream.calls(http.MethodGet, sonarqubeIssuesPath))
+			},
+		},
+		"a failing project is logged, the others are written, and the sync fails at the end": {
+			args: []string{"--include-internal-mappings=all"},
+			overrides: func(t *testing.T) []route {
+				t.Helper()
+				return []route{sonarqubeRoute(t, sonarqubeIssuesPath, map[string]string{"components": sonarqubeStorefrontKey},
+					http.StatusInternalServerError, "error-server.json")}
+			},
+			expectedExitCode: 1,
+			golden:           "sonarqube/project-failure",
+			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
+				t.Helper()
+				assert.Equal(t, 1, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
+				assert.Equal(t, 1, countLogs(run.logs, levelError, "error syncing project"))
+				assert.Equal(t, map[string]int{sonarqubeAPIVersion + " " + sonarqubeRunsFamily: 2}, countItems(items),
+					"both runs are written; the storefront issues could not be read, the backoffice has none")
+				assert.ElementsMatch(t, []any{nil, float64(0)}, sonarqubeRunField(t, items, "issuesRead"),
+					"the storefront run is written without counts")
+				assert.Equal(t, 2, upstream.calls(http.MethodGet, sonarqubeIssuesPath), "the backoffice is read after the storefront failed")
 			},
 		},
 	}
@@ -110,14 +155,17 @@ func TestSonarQubeSync(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			upstream := newFakeUpstream(t, loadRoutes(t, sonarqubeUpstreamDir))
+			var overrides []route
+			if test.overrides != nil {
+				overrides = test.overrides(t)
+			}
+			upstream := newFakeUpstream(t, sonarqubeRoutes(t, overrides...))
 			catalog := newFakeCatalog(t)
 
-			result := runIBDM(t, sonarqubeEnv(upstream, catalog), append([]string{"sync", "sonarqube"}, test.args...)...)
-			require.Equal(t, 0, result.exitCode, "stderr:\n%s", result.stderr)
-			assert.Zero(t, countLogsAtLevel(result.logs, levelError), "stderr:\n%s", result.stderr)
+			run := runIBDM(t, sonarqubeEnv(upstream, catalog), append([]string{"sync", "sonarqube"}, test.args...)...)
+			require.Equal(t, test.expectedExitCode, run.exitCode, "stderr:\n%s", run.stderr)
 
-			test.check(t, catalog.received(), upstream)
+			test.check(t, run, catalog.received(), upstream)
 			assertGolden(t, test.golden, catalog, upstream)
 		})
 	}

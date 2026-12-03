@@ -6,6 +6,7 @@ package sonarqube
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
@@ -15,6 +16,11 @@ import (
 // every project the token can browse, or of the projects listed in
 // SONARQUBE_PROJECT_KEYS, it emits the run of the latest analysis and one
 // upsert per current issue.
+//
+// A project that fails is logged and does not stop the others; the failures
+// are returned together, wrapped in [ErrSonarQubeSource], when every project
+// has been read. Failing to list the projects stops the sync at once. A
+// cancelled sync stops and returns nil.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]source.MappingExtras, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 	if !s.syncLock.TryLock() {
@@ -39,20 +45,25 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 	}
 	log.Trace("resolved projects", "count", len(projects))
 
+	var errs []error
 	for _, p := range projects {
 		if ctx.Err() != nil {
 			return nil
 		}
 
 		if err := s.syncProject(ctx, p, typesToSync, results); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if ctx.Err() != nil {
 				return nil
 			}
 			log.Error("error syncing project", "project", p.Key, "error", err.Error())
-			continue
+			errs = append(errs, fmt.Errorf("project %s: %w", p.Key, err))
 		}
 	}
 
+	if len(errs) > 0 {
+		log.Trace("sync completed", "failedProjects", len(errs))
+		return fmt.Errorf("%w: %w", ErrSonarQubeSource, errors.Join(errs...))
+	}
 	return nil
 }
 

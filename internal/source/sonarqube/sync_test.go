@@ -6,6 +6,7 @@ package sonarqube
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -72,7 +73,10 @@ func TestStartSyncProcessAllProjects(t *testing.T) {
 	}))
 
 	results := make(chan source.Data, 10)
-	require.NoError(t, s.StartSyncProcess(t.Context(), map[string]source.MappingExtras{issueType: {}, runType: {}}, results))
+	err := s.StartSyncProcess(t.Context(), map[string]source.MappingExtras{issueType: {}, runType: {}}, results)
+	require.ErrorIs(t, err, ErrSonarQubeSource, "a failed project fails the sync once every project has been read")
+	assert.ErrorContains(t, err, "project broken")
+	assert.NotContains(t, err.Error(), "project first")
 	data := collect(results)
 
 	// A project that fails does not cost the others: its run is written, its
@@ -199,4 +203,118 @@ func TestStartSyncProcessStopsOnCancellation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		require.FailNow(t, "the sync did not stop")
 	}
+}
+
+// failingProjectsHandler lists keys as projects and answers each issue search
+// with an issue page, or with 500 for the keys in failing.
+func failingProjectsHandler(t *testing.T, keys []string, failing ...string) http.Handler {
+	t.Helper()
+
+	components := make([]any, 0, len(keys))
+	for _, key := range keys {
+		components = append(components, map[string]any{"key": key, "name": key})
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		switch r.URL.Path {
+		case componentsSearchPath:
+			writeJSON(t, w, map[string]any{"paging": map[string]any{"total": len(keys)}, "components": components})
+		case issuesSearchPath:
+			if slices.Contains(failing, query.Get("components")) {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			issuePage(t, w, []string{"AZa-" + query.Get("components")}, 1)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+}
+
+// projectKeys returns the project key of every emitted item, in order.
+func projectKeys(data []source.Data) []string {
+	keys := make([]string, 0, len(data))
+	for _, d := range data {
+		keys = append(keys, d.Values["analysis"].(map[string]any)["projectKey"].(string))
+	}
+	return keys
+}
+
+func TestStartSyncProcessFailedProjects(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		failing      []string
+		expectedKeys []string
+		expectedErrs []string
+	}{
+		"no failure": {
+			expectedKeys: []string{"alpha", "bravo", "charlie"},
+		},
+		"the first project fails and the others are synced": {
+			failing:      []string{"alpha"},
+			expectedKeys: []string{"bravo", "charlie"},
+			expectedErrs: []string{"project alpha"},
+		},
+		"every failure is reported": {
+			failing:      []string{"alpha", "charlie"},
+			expectedKeys: []string{"bravo"},
+			expectedErrs: []string{"project alpha", "project charlie"},
+		},
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newTestSource(t, failingProjectsHandler(t, []string{"alpha", "bravo", "charlie"}, test.failing...))
+			s.scm.provider = providerNone
+
+			results := make(chan source.Data, 10)
+			err := s.StartSyncProcess(t.Context(), issueTypes, results)
+			assert.Equal(t, test.expectedKeys, projectKeys(collect(results)))
+
+			if len(test.expectedErrs) == 0 {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, ErrSonarQubeSource)
+			for _, expected := range test.expectedErrs {
+				assert.ErrorContains(t, err, expected)
+			}
+			assert.NotContains(t, err.Error(), "project bravo")
+		})
+	}
+}
+
+func TestStartSyncProcessReportsTimedOutProject(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case componentsSearchPath:
+			writeJSON(t, w, map[string]any{"paging": map[string]any{"total": 2}, "components": []any{
+				map[string]any{"key": "slow"},
+				map[string]any{"key": "fast"},
+			}})
+		case issuesSearchPath:
+			if r.URL.Query().Get("components") == "slow" {
+				// Held until the client gives up on the request.
+				<-r.Context().Done()
+				return
+			}
+			issuePage(t, w, []string{"AZa1"}, 1)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	s.config.HTTPTimeout = 50 * time.Millisecond
+	s.client = newClient(s.config)
+	s.scm.provider = providerNone
+
+	results := make(chan source.Data, 10)
+	err := s.StartSyncProcess(t.Context(), issueTypes, results)
+	require.ErrorIs(t, err, ErrSonarQubeSource, "an API that is too slow is a failure, not a cancellation")
+	assert.ErrorContains(t, err, "project slow")
+	assert.Equal(t, []string{"fast"}, projectKeys(collect(results)), "the sync goes on after the timeout")
 }
