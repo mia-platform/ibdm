@@ -44,7 +44,6 @@ var (
 	ErrWebhookSecretMissing = errors.New("webhook secret not configured")
 
 	configurationChainTypes = []string{projectResource, revisionResource, serviceResource, customResourceResource}
-	clusterChainTypes       = []string{clusterResource, clusterProjectRelationshipResource}
 	timeSource              = time.Now
 )
 
@@ -89,25 +88,90 @@ func NewSource() (*Source, error) {
 }
 
 // StartSyncProcess performs a full synchronisation of the requested resource
-// types by listing all matching assets from the Console API and sending them to
-// results. It blocks until every item has been written to the channel.
+// types. It walks the projects (with their revisions and configurations) and
+// the tenants (with their clusters) of the Console API, and sends every item to
+// results as soon as it is built. It returns nil when ctx is cancelled, and the
+// first Console API failure wrapped in [ErrRetrievingAssets] otherwise.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]source.MappingExtras, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 	if !s.syncLock.TryLock() {
 		log.Debug("sync process already running")
 		return nil
 	}
+	defer s.syncLock.Unlock()
 
-	dataToSync, err := s.listAssets(ctx, typesToSync)
+	wanted := selectedTypes(typesToSync)
+	if !wanted.projectWalk() && !wanted.clusterWalk() {
+		log.Debug("no known types found, end early")
+		return nil
+	}
+
+	var err error
+	if wanted.projectWalk() {
+		log.Trace("project walk started")
+		err = s.syncProjects(ctx, wanted, results)
+		log.Trace("project walk done")
+	}
+	if err == nil && wanted.clusterWalk() && ctx.Err() == nil {
+		log.Trace("cluster walk started")
+		err = s.syncClusters(ctx, wanted, results)
+		log.Trace("cluster walk done")
+	}
+
+	if ctx.Err() != nil {
+		return nil
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
 	}
-
-	for _, data := range dataToSync {
-		results <- data
-	}
-
 	return nil
+}
+
+// syncSelection records which resource types a sync has to emit.
+type syncSelection struct {
+	projects             bool
+	revisions            bool
+	services             bool
+	customResources      bool
+	clusters             bool
+	clusterRelationships bool
+}
+
+// selectedTypes resolves the requested types against the resource types the
+// sync knows how to emit.
+func selectedTypes(types map[string]source.MappingExtras) syncSelection {
+	has := func(t string) bool {
+		_, ok := types[t]
+		return ok
+	}
+	return syncSelection{
+		projects:             has(projectResource),
+		revisions:            has(revisionResource),
+		services:             has(serviceResource),
+		customResources:      has(customResourceResource),
+		clusters:             has(clusterResource),
+		clusterRelationships: has(clusterProjectRelationshipResource),
+	}
+}
+
+// projectWalk reports whether any type emitted by the project walk is selected.
+func (w syncSelection) projectWalk() bool {
+	return w.projects || w.revisions || w.services || w.customResources
+}
+
+// clusterWalk reports whether any type emitted by the cluster walk is selected.
+func (w syncSelection) clusterWalk() bool {
+	return w.clusters || w.clusterRelationships
+}
+
+// send writes data to results, giving up when ctx is done.
+func send(ctx context.Context, results chan<- source.Data, data source.Data) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case results <- data:
+		return nil
+	}
 }
 
 // filterTypes returns the subset of candidates that are present as keys in
@@ -122,119 +186,91 @@ func filterTypes(candidates []string, types map[string]source.MappingExtras) []s
 	return result
 }
 
-// listAssets resolves the requested typesToSync against the known resource
-// chain types and delegates to the appropriate listing function. It returns
-// early with an empty slice when none of the requested types are relevant.
-func (s *Source) listAssets(ctx context.Context, typesToSync map[string]source.MappingExtras) ([]source.Data, error) {
+// syncProjects fetches all projects from the Console API and, for each project,
+// its revisions and their configurations, sending the selected project,
+// revision, service and custom-resource items to results as they are built.
+// Services and custom resources are only emitted for the project's default
+// branch. It stops at the first failing Console API call or when a send fails.
+func (s *Source) syncProjects(ctx context.Context, wanted syncSelection, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
-	configSubtypes := filterTypes(configurationChainTypes, typesToSync)
-	clusterSubtypes := filterTypes(clusterChainTypes, typesToSync)
-
-	if len(configSubtypes) == 0 && len(clusterSubtypes) == 0 {
-		log.Debug("no known types found, end early")
-		return []source.Data{}, nil
-	}
-
-	var result []source.Data
-
-	if len(configSubtypes) > 0 {
-		log.Trace("fetching resources needed for configuration chain started", "types", configSubtypes)
-		data, err := s.listConfigurations(ctx, configSubtypes)
-		log.Trace("fetching resources needed for configuration chain done", "types", configSubtypes)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, data...)
-	}
-
-	if len(clusterSubtypes) > 0 {
-		log.Trace("fetching resources needed for cluster chain started", "types", clusterSubtypes)
-		data, err := s.listClusters(ctx, clusterSubtypes)
-		log.Trace("fetching resources needed for cluster chain done", "types", clusterSubtypes)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, data...)
-	}
-
-	return result, nil
-}
-
-// listConfigurations fetches all projects from the Console API and, for each
-// project, retrieves its revisions and configurations. It emits [source.Data]
-// entries for every requested subtype (project, revision, service). Services
-// are only emitted for the project's default branch.
-func (s *Source) listConfigurations(ctx context.Context, subtypes []string) ([]source.Data, error) {
-	log := logger.FromContext(ctx).WithName(loggerName)
-
-	syncProjects := slices.Contains(subtypes, projectResource)
 	projects, err := s.cs.GetProjects(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
+		return fmt.Errorf("projects: %w", err)
 	}
-
-	var result []source.Data
 	log.Trace("fetched projects", "count", len(projects))
 
 	for _, project := range projects {
-		if syncProjects {
-			result = append(result, source.Data{
-				Type:      projectResource,
-				Operation: source.DataOperationUpsert,
-				Time:      timeSource(),
-				Values:    map[string]any{projectResource: project},
-			})
+		if wanted.projects {
+			if err := send(ctx, results, createProjectData(project, timeSource(), source.DataOperationUpsert)); err != nil {
+				return err
+			}
 		}
 
-		log.Trace("fetching revisions for project", "_id", project["_id"], "projectId", project["projectId"])
-		revisions, err := s.cs.GetRevisions(ctx, project["_id"].(string))
+		projectID := project["_id"].(string)
+		log.Trace("fetching revisions for project", "_id", projectID, "projectId", project["projectId"])
+		revisions, err := s.cs.GetRevisions(ctx, projectID)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
+			return fmt.Errorf("revisions of project %s: %w", projectID, err)
 		}
-		log.Trace("fetched revisions", "count", len(revisions), "_id", project["_id"], "projectId", project["projectId"])
+		log.Trace("fetched revisions", "count", len(revisions), "_id", projectID, "projectId", project["projectId"])
 
 		for _, revision := range revisions {
 			revName := revision["name"].(string)
-			log.Trace("fetching configuration for project", "_id", project["_id"], "projectId", project["projectId"], "revisionName", revName)
-
-			configuration, err := s.cs.GetConfiguration(ctx, project["_id"].(string), revName)
-			if err != nil {
-				return nil, fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
+			if wanted.revisions {
+				if err := send(ctx, results, createRevisionData(project, revName, timeSource(), source.DataOperationUpsert)); err != nil {
+					return err
+				}
 			}
 
+			log.Trace("fetching configuration for project", "_id", projectID, "projectId", project["projectId"], "revisionName", revName)
+			configuration, err := s.cs.GetConfiguration(ctx, projectID, revName)
+			if err != nil {
+				return fmt.Errorf("configuration of revision %s of project %s: %w", revName, projectID, err)
+			}
 			customRemoveFields(configuration)
 
-			for _, typeString := range subtypes {
-				switch typeString {
-				case revisionResource:
-					result = append(result, createRevisionData(project, revName, timeSource(), source.DataOperationUpsert))
-				case serviceResource:
-					defaultBranch, ok := project["defaultBranch"].(string)
-					if !ok {
-						log.Trace("nil defaultBranch for project", "_id", project["_id"], "projectId", project["projectId"], "revisionName", revName)
-						continue
-					}
-					if revName != defaultBranch {
-						continue
-					}
-					result = append(result, collectServicesFromConfiguration(project, revName, configuration, timeSource())...)
-				case customResourceResource:
-					defaultBranch, ok := project["defaultBranch"].(string)
-					if !ok {
-						log.Trace("nil defaultBranch for project", "_id", project["_id"], "projectId", project["projectId"], "revisionName", revName)
-						continue
-					}
-					if revName != defaultBranch {
-						continue
-					}
-					result = append(result, collectCustomResourcesFromConfiguration(project, revName, configuration, timeSource())...)
-				}
+			if !wanted.services && !wanted.customResources {
+				continue
+			}
+			defaultBranch, ok := project["defaultBranch"].(string)
+			if !ok {
+				log.Trace("nil defaultBranch for project", "_id", projectID, "projectId", project["projectId"], "revisionName", revName)
+				continue
+			}
+			if revName != defaultBranch {
+				continue
+			}
+
+			if err := emitConfigurationItems(ctx, project, revName, configuration, wanted.services, wanted.customResources, timeSource(), source.DataOperationUpsert, results); err != nil {
+				return err
 			}
 		}
 	}
 
-	return result, nil
+	return nil
+}
+
+// emitConfigurationItems sends to results a service item for every entry of
+// the configuration's services that passes isServiceValid, when wantServices
+// is set, and a custom-resource item for every entry that passes
+// isCustomResourceValid, when wantCustomResources is set.
+func emitConfigurationItems(ctx context.Context, project map[string]any, revisionName string, configuration map[string]any,
+	wantServices, wantCustomResources bool, t time.Time, operation source.DataOperation, results chan<- source.Data) error {
+	for _, svc := range configuration["services"].(map[string]any) {
+		svcMap := svc.(map[string]any)
+		if wantServices && isServiceValid(svcMap) {
+			if err := send(ctx, results, createServiceData(project, revisionName, svcMap, t, operation)); err != nil {
+				return err
+			}
+		}
+		if wantCustomResources && isCustomResourceValid(svcMap) {
+			if err := send(ctx, results, createCustomResourceData(project, revisionName, svcMap, t, operation)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // customRemoveFields strips heavy or irrelevant fields from a raw
@@ -345,32 +381,6 @@ func createRevisionData(project map[string]any, revisionName string, t time.Time
 	}
 }
 
-// collectServicesFromConfiguration returns a [source.Data] upsert entry for
-// every service in configuration that passes isServiceValid.
-func collectServicesFromConfiguration(project map[string]any, revName string, configuration map[string]any, t time.Time) []source.Data {
-	var result []source.Data
-	for _, svc := range configuration["services"].(map[string]any) {
-		svcMap := svc.(map[string]any)
-		if isServiceValid(svcMap) {
-			result = append(result, createServiceData(project, revName, svcMap, t, source.DataOperationUpsert))
-		}
-	}
-	return result
-}
-
-// collectCustomResourcesFromConfiguration returns a [source.Data] upsert entry
-// for every service in configuration that passes isCustomResourceValid.
-func collectCustomResourcesFromConfiguration(project map[string]any, revName string, configuration map[string]any, t time.Time) []source.Data {
-	var result []source.Data
-	for _, svc := range configuration["services"].(map[string]any) {
-		svcMap := svc.(map[string]any)
-		if isCustomResourceValid(svcMap) {
-			result = append(result, createCustomResourceData(project, revName, svcMap, t, source.DataOperationUpsert))
-		}
-	}
-	return result
-}
-
 // createServiceData assembles a [source.Data] upsert entry for a service,
 // embedding the normalised project, revision and service maps.
 func createServiceData(project map[string]any, revisionName string, svc map[string]any, t time.Time, operation source.DataOperation) source.Data {
@@ -401,22 +411,19 @@ func createCustomResourceData(project map[string]any, revisionName string, svc m
 	}
 }
 
-// listClusters fetches all tenants from the Console API and, for each tenant,
-// retrieves its clusters. It emits [source.Data] entries for every requested
-// subtype (cluster, clusterProjectRelationship).
-func (s *Source) listClusters(ctx context.Context, subtypes []string) ([]source.Data, error) {
+// syncClusters fetches all tenants from the Console API and, for each tenant,
+// its clusters, sending the selected cluster and cluster-project relationship
+// items to results as they are built. It stops at the first failing Console
+// API call or when a send fails.
+func (s *Source) syncClusters(ctx context.Context, wanted syncSelection, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
-
-	syncClusters := slices.Contains(subtypes, clusterResource)
-	syncRelationships := slices.Contains(subtypes, clusterProjectRelationshipResource)
 
 	tenants, err := s.cs.GetTenants(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
+		return fmt.Errorf("tenants: %w", err)
 	}
 	log.Trace("fetched tenants", "count", len(tenants))
 
-	var result []source.Data
 	for _, tenant := range tenants {
 		tenantID, ok := tenant["companyId"].(string)
 		if !ok || tenantID == "" {
@@ -426,44 +433,60 @@ func (s *Source) listClusters(ctx context.Context, subtypes []string) ([]source.
 
 		clusters, err := s.cs.GetClusters(ctx, tenantID)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrRetrievingAssets, err)
+			return fmt.Errorf("clusters of tenant %s: %w", tenantID, err)
 		}
 		log.Trace("fetched clusters", "count", len(clusters), "tenantId", tenantID)
 
 		for _, cluster := range clusters {
-			clusterData := buildClusterData(cluster)
-
-			if syncClusters {
-				result = append(result, source.Data{
-					Type:      clusterResource,
-					Operation: source.DataOperationUpsert,
-					Time:      timeSource(),
-					Values:    map[string]any{clusterResource: clusterData},
-				})
-			}
-
-			if syncRelationships {
-				linkedProjects, _ := cluster[linkedProjectsField].([]any)
-				for _, lp := range linkedProjects {
-					linkedProject, ok := lp.(map[string]any)
-					if !ok {
-						continue
-					}
-					result = append(result, source.Data{
-						Type:      clusterProjectRelationshipResource,
-						Operation: source.DataOperationUpsert,
-						Time:      timeSource(),
-						Values: map[string]any{
-							projectResource: linkedProject,
-							clusterResource: clusterData,
-						},
-					})
-				}
+			if err := sendClusterItems(ctx, wanted, cluster, results); err != nil {
+				return err
 			}
 		}
 	}
 
-	return result, nil
+	return nil
+}
+
+// sendClusterItems sends the selected cluster item and one relationship item
+// for every linked project of cluster to results.
+func sendClusterItems(ctx context.Context, wanted syncSelection, cluster map[string]any, results chan<- source.Data) error {
+	clusterData := buildClusterData(cluster)
+
+	if wanted.clusters {
+		data := source.Data{
+			Type:      clusterResource,
+			Operation: source.DataOperationUpsert,
+			Time:      timeSource(),
+			Values:    map[string]any{clusterResource: clusterData},
+		}
+		if err := send(ctx, results, data); err != nil {
+			return err
+		}
+	}
+
+	if !wanted.clusterRelationships {
+		return nil
+	}
+	linkedProjects, _ := cluster[linkedProjectsField].([]any)
+	for _, lp := range linkedProjects {
+		linkedProject, ok := lp.(map[string]any)
+		if !ok {
+			continue
+		}
+		data := source.Data{
+			Type:      clusterProjectRelationshipResource,
+			Operation: source.DataOperationUpsert,
+			Time:      timeSource(),
+			Values: map[string]any{
+				projectResource: linkedProject,
+				clusterResource: clusterData,
+			},
+		}
+		if err := send(ctx, results, data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // buildClusterData returns a cluster map with the linkedProjects field removed,

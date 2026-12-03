@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -483,7 +484,7 @@ func Test_DoChain(t *testing.T) {
 	}
 }
 
-func TestSource_listAssets(t *testing.T) {
+func TestSource_StartSyncProcess(t *testing.T) {
 	t.Run("successfully lists projects and configurations", func(t *testing.T) {
 		ctx := t.Context()
 
@@ -589,7 +590,7 @@ func TestSource_listAssets(t *testing.T) {
 			serviceResource:  {},
 		}
 
-		data, err := s.listAssets(ctx, typesToSync)
+		data, err := syncItems(ctx, t, s, typesToSync)
 		require.NoError(t, err)
 		assert.Equal(t, expectedData, data)
 	})
@@ -643,13 +644,13 @@ func TestSource_listAssets(t *testing.T) {
 			s, err := NewSource()
 			require.NoError(t, err)
 
-			_, err = s.listAssets(ctx, tc.typesToSync)
+			_, err = syncItems(ctx, t, s, tc.typesToSync)
 			require.ErrorIs(t, err, ErrRetrievingAssets)
 		})
 	}
 }
 
-func TestSource_listClusters(t *testing.T) {
+func TestSource_StartSyncProcess_clusters(t *testing.T) {
 	tenant1 := map[string]any{"companyId": "t1", "name": "Tenant One"}
 	cluster1 := map[string]any{
 		"_id":       "c1",
@@ -722,7 +723,7 @@ func TestSource_listClusters(t *testing.T) {
 			clusterProjectRelationshipResource: {},
 		}
 
-		data, err := s.listAssets(ctx, typesToSync)
+		data, err := syncItems(ctx, t, s, typesToSync)
 		require.NoError(t, err)
 		require.Len(t, data, 3) // 1 cluster + 2 relationships
 
@@ -759,7 +760,7 @@ func TestSource_listClusters(t *testing.T) {
 		s, err := NewSource()
 		require.NoError(t, err)
 
-		data, err := s.listAssets(ctx, map[string]source.MappingExtras{clusterResource: {}})
+		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{clusterResource: {}})
 		require.NoError(t, err)
 		assert.Empty(t, data)
 	})
@@ -779,7 +780,7 @@ func TestSource_listClusters(t *testing.T) {
 		s, err := NewSource()
 		require.NoError(t, err)
 
-		data, err := s.listAssets(ctx, map[string]source.MappingExtras{clusterResource: {}})
+		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{clusterResource: {}})
 		require.NoError(t, err)
 		require.Len(t, data, 1)
 		assert.Equal(t, clusterResource, data[0].Type)
@@ -817,7 +818,7 @@ func TestSource_listClusters(t *testing.T) {
 			s, err := NewSource()
 			require.NoError(t, err)
 
-			_, err = s.listAssets(ctx, map[string]source.MappingExtras{clusterResource: {}})
+			_, err = syncItems(ctx, t, s, map[string]source.MappingExtras{clusterResource: {}})
 			require.ErrorIs(t, err, ErrRetrievingAssets)
 		})
 	}
@@ -921,7 +922,7 @@ func Test_isCustomResourceValid(t *testing.T) {
 	}
 }
 
-func TestSource_listAssets_customResources(t *testing.T) {
+func TestSource_StartSyncProcess_customResources(t *testing.T) {
 	t.Run("lists custom-resources from the default branch", func(t *testing.T) {
 		ctx := t.Context()
 
@@ -1003,7 +1004,7 @@ func TestSource_listAssets_customResources(t *testing.T) {
 			customResourceResource: {},
 		}
 
-		data, err := s.listAssets(ctx, typesToSync)
+		data, err := syncItems(ctx, t, s, typesToSync)
 		require.NoError(t, err)
 		assert.Equal(t, expectedData, data)
 	})
@@ -1043,7 +1044,7 @@ func TestSource_listAssets_customResources(t *testing.T) {
 		s, err := NewSource()
 		require.NoError(t, err)
 
-		data, err := s.listAssets(ctx, map[string]source.MappingExtras{customResourceResource: {}})
+		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{customResourceResource: {}})
 		require.NoError(t, err)
 		assert.Empty(t, data)
 	})
@@ -1229,7 +1230,7 @@ func TestSource_processConfigurationServices_noRelevantTypes(t *testing.T) {
 	})
 }
 
-func TestSource_listConfigurations_customResourceNilDefaultBranch(t *testing.T) {
+func TestSource_StartSyncProcess_customResourceNilDefaultBranch(t *testing.T) {
 	t.Run("skips custom-resource when project defaultBranch is not a string", func(t *testing.T) {
 		ctx := t.Context()
 
@@ -1264,8 +1265,236 @@ func TestSource_listConfigurations_customResourceNilDefaultBranch(t *testing.T) 
 		s, err := NewSource()
 		require.NoError(t, err)
 
-		data, err := s.listAssets(ctx, map[string]source.MappingExtras{customResourceResource: {}})
+		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{customResourceResource: {}})
 		require.NoError(t, err)
 		assert.Empty(t, data)
+	})
+}
+
+// syncItems runs StartSyncProcess on an unbuffered channel drained by a
+// collecting goroutine, and returns the items it received and the error.
+func syncItems(ctx context.Context, t *testing.T, s *Source, typesToSync map[string]source.MappingExtras) ([]source.Data, error) {
+	t.Helper()
+
+	results := make(chan source.Data)
+	collected := make(chan []source.Data)
+	go func() {
+		var items []source.Data
+		for data := range results {
+			items = append(items, data)
+		}
+		collected <- items
+	}()
+
+	err := s.StartSyncProcess(ctx, typesToSync, results)
+	close(results)
+	return <-collected, err
+}
+
+// newSyncTestSource starts a fake Console API serving handler and returns a
+// Source pointed at it.
+func newSyncTestSource(t *testing.T, handler http.Handler) *Source {
+	t.Helper()
+
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	t.Setenv("CONSOLE_ENDPOINT", server.URL)
+	t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
+
+	s, err := NewSource()
+	require.NoError(t, err)
+	return s
+}
+
+func TestSource_StartSyncProcess_streaming(t *testing.T) {
+	projectsHandler := func(w http.ResponseWriter, r *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/backend/projects/":
+			json.NewEncoder(w).Encode([]map[string]any{
+				{"_id": "p1", "projectId": "project-1", "defaultBranch": "main"},
+				{"_id": "p2", "projectId": "project-2", "defaultBranch": "main"},
+			})
+		case "/backend/projects/p1/revisions", "/backend/projects/p2/revisions":
+			json.NewEncoder(w).Encode([]map[string]any{{"name": "main"}})
+		case "/backend/projects/p1/revisions/main/configuration", "/backend/projects/p2/revisions/main/configuration":
+			json.NewEncoder(w).Encode(map[string]any{"services": map[string]any{}})
+		default:
+			return false
+		}
+		return true
+	}
+
+	t.Run("sends items before the walk ends", func(t *testing.T) {
+		ctx := t.Context()
+
+		secondRevisionsRequested := make(chan struct{})
+		releaseSecondRevisions := make(chan struct{})
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/backend/projects/p2/revisions" {
+				close(secondRevisionsRequested)
+				select {
+				case <-releaseSecondRevisions:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			if !projectsHandler(w, r) {
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		s := newSyncTestSource(t, handler)
+		t.Cleanup(func() {
+			select {
+			case <-releaseSecondRevisions:
+			default:
+				close(releaseSecondRevisions)
+			}
+		})
+
+		results := make(chan source.Data)
+		syncErr := make(chan error, 1)
+		go func() {
+			syncErr <- s.StartSyncProcess(ctx, map[string]source.MappingExtras{projectResource: {}, revisionResource: {}}, results)
+			close(results)
+		}()
+
+		receive := func() source.Data {
+			t.Helper()
+			select {
+			case data := <-results:
+				return data
+			case <-time.After(2 * time.Second):
+				t.Fatal("timeout waiting for an item")
+				return source.Data{}
+			}
+		}
+
+		first := receive()
+		assert.Equal(t, projectResource, first.Type)
+		assert.Equal(t, "p1", first.Values[projectResource].(map[string]any)["_id"])
+		second := receive()
+		assert.Equal(t, revisionResource, second.Type)
+		assert.Equal(t, "p1", second.Values[projectResource].(map[string]any)["_id"])
+		third := receive()
+		assert.Equal(t, projectResource, third.Type)
+		assert.Equal(t, "p2", third.Values[projectResource].(map[string]any)["_id"])
+
+		select {
+		case <-secondRevisionsRequested:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timeout waiting for the revisions request of the second project")
+		}
+		select {
+		case err := <-syncErr:
+			t.Fatalf("sync ended while the revisions of the second project were still pending: %v", err)
+		default:
+		}
+
+		close(releaseSecondRevisions)
+		last := receive()
+		assert.Equal(t, revisionResource, last.Type)
+		assert.Equal(t, "p2", last.Values[projectResource].(map[string]any)["_id"])
+
+		select {
+		case err := <-syncErr:
+			require.NoError(t, err)
+		case <-time.After(2 * time.Second):
+			t.Fatal("timeout waiting for the sync to end")
+		}
+		_, open := <-results
+		assert.False(t, open, "no item expected after the last revision")
+	})
+
+	t.Run("returns nil when the context is cancelled while a send is blocked", func(t *testing.T) {
+		projectsServed := make(chan struct{}, 1)
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !projectsHandler(w, r) {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if r.URL.Path == "/backend/projects/" {
+				projectsServed <- struct{}{}
+			}
+		})
+		s := newSyncTestSource(t, handler)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		results := make(chan source.Data)
+		syncErr := make(chan error, 1)
+		go func() {
+			syncErr <- s.StartSyncProcess(ctx, map[string]source.MappingExtras{projectResource: {}}, results)
+		}()
+
+		select {
+		case <-projectsServed:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timeout waiting for the projects request")
+		}
+		cancel()
+
+		select {
+		case err := <-syncErr:
+			require.NoError(t, err)
+		case <-time.After(2 * time.Second):
+			t.Fatal("sync did not end after the context was cancelled")
+		}
+	})
+
+	t.Run("releases the sync lock when it ends", func(t *testing.T) {
+		ctx := t.Context()
+
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !projectsHandler(w, r) {
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		s := newSyncTestSource(t, handler)
+		typesToSync := map[string]source.MappingExtras{projectResource: {}}
+
+		firstRun, err := syncItems(ctx, t, s, typesToSync)
+		require.NoError(t, err)
+		assert.Len(t, firstRun, 2)
+
+		secondRun, err := syncItems(ctx, t, s, typesToSync)
+		require.NoError(t, err)
+		assert.Len(t, secondRun, 2)
+	})
+
+	t.Run("does nothing while another sync holds the lock", func(t *testing.T) {
+		ctx := t.Context()
+
+		var requests atomic.Int32
+		handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			requests.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		})
+		s := newSyncTestSource(t, handler)
+
+		s.syncLock.Lock()
+		defer s.syncLock.Unlock()
+
+		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{projectResource: {}})
+		require.NoError(t, err)
+		assert.Empty(t, data)
+		assert.Zero(t, requests.Load())
+	})
+
+	t.Run("does nothing when no known type is selected", func(t *testing.T) {
+		ctx := t.Context()
+
+		var requests atomic.Int32
+		handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			requests.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		})
+		s := newSyncTestSource(t, handler)
+
+		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{"unknown-type": {}})
+		require.NoError(t, err)
+		assert.Empty(t, data)
+		assert.Zero(t, requests.Load())
 	})
 }
