@@ -61,6 +61,13 @@ func nexusEnv(t *testing.T, upstream *fakeUpstream, catalog *fakeCatalog, secret
 	return env
 }
 
+// nexusRoutes returns overrides followed by the fixture routes, so that an override answers first.
+func nexusRoutes(t *testing.T, overrides ...route) []route {
+	t.Helper()
+
+	return append(overrides, loadRoutes(t, nexusUpstreamDir)...)
+}
+
 // nexusIdentifier computes the identifier the dockerimages mapping renders: the SHA-256 of
 // host/name:version.
 func nexusIdentifier(host, name, version string) string {
@@ -109,16 +116,19 @@ func TestNexusSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args   []string
-		env    map[string]string
-		golden string
-		check  func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
+		args             []string
+		env              map[string]string
+		overrides        []route
+		expectedExitCode int
+		golden           string
+		check            func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings, docker components with assets only": {
 			args:   []string{"--include-internal-mappings=all"},
 			golden: "nexus/all",
-			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
+				nexusAssertNoErrorLogs(t, run)
 				host := hostOf(t, upstream.baseURL())
 				assert.ElementsMatch(t, []string{
 					host + "/acme-widgets/catalog-api:1.4.0",
@@ -130,8 +140,8 @@ func TestNexusSync(t *testing.T) {
 					assert.Equal(t, nexusIdentifier(host, spec["name"].(string), spec["version"].(string)), item["name"],
 						"the identifier hashes the NEXUS_URL_HOST the source runs with")
 				}
-				assert.Equal(t, 2, nexusCountQuery(t, upstream, nexusComponentsPath, "repository", "docker-hosted"), "both pages, linked by the continuationToken")
-				assert.Equal(t, 1, nexusCountQuery(t, upstream, nexusComponentsPath, "repository", "maven-releases"), "non-docker repositories are still read")
+				assert.Equal(t, 2, nexusComponentRequests(t, upstream, "docker-hosted"), "both pages, linked by the continuationToken")
+				assert.Equal(t, 1, nexusComponentRequests(t, upstream, "maven-releases"), "non-docker repositories are still read")
 				assertRelationshipsResolve(t, items)
 			},
 		},
@@ -139,22 +149,46 @@ func TestNexusSync(t *testing.T) {
 			args:   []string{"--include-internal-mappings=all"},
 			env:    map[string]string{"NEXUS_SPECIFIC_REPOSITORY": "docker-hosted"},
 			golden: "nexus/specific-repository",
-			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
+				nexusAssertNoErrorLogs(t, run)
 				assert.Len(t, items, 2)
 				assert.Equal(t, 1, upstream.calls(http.MethodGet, nexusDockerHostedPath))
 				assert.Zero(t, upstream.calls(http.MethodGet, nexusRepositoriesPath), "the repositories are not listed")
-				assert.Zero(t, nexusCountQuery(t, upstream, nexusComponentsPath, "repository", "maven-releases"))
+				assert.Zero(t, nexusComponentRequests(t, upstream, "maven-releases"))
 			},
 		},
 		"an external mapping on the dockerimage type fans out": {
 			args:   []string{"--include-internal-mappings=all", "-f", filepath.Join(nexusMappingsDir, "fanout")},
 			golden: "nexus/fanout",
-			check: func(t *testing.T, items []map[string]any, _ *fakeUpstream) {
+			check: func(t *testing.T, run result, items []map[string]any, _ *fakeUpstream) {
 				t.Helper()
+				nexusAssertNoErrorLogs(t, run)
 				assert.Len(t, itemsOf(items, nexusAPIVersion, "dockerimages"), 2)
 				assert.Equal(t, []string{"acme-widgets/catalog-api:1.4.0", "acme-widgets/checkout-api:2.0.1"},
 					sortedSpecValues(t, itemsOf(items, externalAPIVersion, "imagetags"), "image"))
+			},
+		},
+		"a failing repository is logged, the others are written, and the sync fails at the end": {
+			args: []string{"--include-internal-mappings=all"},
+			overrides: []route{{
+				Method: http.MethodGet,
+				Path:   nexusComponentsPath,
+				Query:  map[string]string{"repository": "docker-hosted", "continuationToken": "docker-hosted-page-2"},
+				Status: http.StatusInternalServerError,
+			}},
+			expectedExitCode: 1,
+			golden:           "nexus/repository-failure",
+			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
+				t.Helper()
+				assert.Equal(t, 1, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
+				assert.Equal(t, 1, countLogs(run.logs, levelError, "failed to sync docker images for repository"))
+				host := hostOf(t, upstream.baseURL())
+				assert.Equal(t, []string{host + "/acme-widgets/catalog-api:1.4.0"}, nexusItemNames(t, items),
+					"the first page of docker-hosted is written; checkout-api, on the failed second page, is not")
+				assert.Equal(t, 2, nexusComponentRequests(t, upstream, "docker-hosted"))
+				assert.Equal(t, 1, nexusComponentRequests(t, upstream, "maven-releases"),
+					"the next repository is read after docker-hosted failed")
 			},
 		},
 	}
@@ -163,18 +197,17 @@ func TestNexusSync(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			upstream := newFakeUpstream(t, loadRoutes(t, nexusUpstreamDir))
+			upstream := newFakeUpstream(t, nexusRoutes(t, test.overrides...))
 			catalog := newFakeCatalog(t)
 			env := nexusEnv(t, upstream, catalog, "")
 			for key, value := range test.env {
 				env[key] = value
 			}
 
-			result := runIBDM(t, env, append([]string{"sync", "nexus"}, test.args...)...)
-			require.Equal(t, 0, result.exitCode, "stderr:\n%s", result.stderr)
-			nexusAssertNoErrorLogs(t, result)
+			run := runIBDM(t, env, append([]string{"sync", "nexus"}, test.args...)...)
+			require.Equal(t, test.expectedExitCode, run.exitCode, "stderr:\n%s", run.stderr)
 
-			test.check(t, catalog.received(), upstream)
+			test.check(t, run, catalog.received(), upstream)
 			assertGolden(t, test.golden, catalog, upstream, nexusIdentifierReplacements(t, upstream)...)
 		})
 	}
@@ -189,15 +222,15 @@ func nexusAssertNoErrorLogs(t *testing.T, run result) {
 	}
 }
 
-// nexusCountQuery counts the requests to path whose query carries the parameter key with value.
-func nexusCountQuery(t *testing.T, upstream *fakeUpstream, path, key, value string) int {
+// nexusComponentRequests counts the components requests made for repository, every page included.
+func nexusComponentRequests(t *testing.T, upstream *fakeUpstream, repository string) int {
 	t.Helper()
 
 	count := 0
 	for _, request := range upstream.received() {
 		query, err := url.ParseQuery(request.Query)
 		require.NoError(t, err)
-		if request.Path == path && query.Get(key) == value {
+		if request.Path == nexusComponentsPath && query.Get("repository") == repository {
 			count++
 		}
 	}

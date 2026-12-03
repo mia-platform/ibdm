@@ -18,6 +18,12 @@ ibdm sync nexus --include-internal-mappings=all
 
 Performs a one-off synchronisation: fetches all configured data from the Nexus REST API and exits.
 
+A failure while reading one repository is logged and does not stop the other repositories; the
+failures are reported when the sync ends, and `ibdm sync` exits with a non-zero code. Components are
+read page by page, so a failed page ends that repository: the images of the pages read before it
+are still written. A failure while listing the repositories, or while reading the one set in
+`NEXUS_SPECIFIC_REPOSITORY`, stops the sync at once.
+
 ### Run (Webhook Listener)
 
 ```sh
