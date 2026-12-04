@@ -29,7 +29,8 @@ const (
 	bitbucketEventHeader     = "X-Event-Key"
 	bitbucketSignatureHeader = "X-Hub-Signature"
 
-	bitbucketPipelinesErrorMessage = "error syncing pipelines for repository, skipping"
+	bitbucketPipelinesErrorMessage    = "error syncing pipelines for repository, skipping"
+	bitbucketRepositoriesErrorMessage = "error listing repositories, skipping the remaining repositories of the workspace"
 )
 
 // bitbucketRepositoryNames are the repositories of acme-widgets in the fixtures, over two pages.
@@ -57,15 +58,21 @@ func TestBitbucketSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args             []string
-		env              map[string]string
+		args      []string
+		env       map[string]string
+		overrides []route
+		// expectedPipeline counts the Error logs of the failing pipelines of sprocket-ui.
 		expectedPipeline int
-		golden           string
-		check            func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
+		// expectedRepositories counts the Error logs of failing repositories pages.
+		expectedRepositories int
+		expectedExitCode     int
+		golden               string
+		check                func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings, with workspace discovery and absolute next URLs": {
 			args:             []string{"--include-internal-mappings=all"},
 			expectedPipeline: 1,
+			expectedExitCode: 1,
 			golden:           "bitbucket/all",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
@@ -95,6 +102,7 @@ func TestBitbucketSync(t *testing.T) {
 		"pipelines alone list the repositories without writing them": {
 			args:             []string{"--include-internal-mappings=pipelines"},
 			expectedPipeline: 1,
+			expectedExitCode: 1,
 			golden:           "bitbucket/pipelines-only",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
@@ -130,13 +138,33 @@ func TestBitbucketSync(t *testing.T) {
 				}
 			},
 		},
+		"a failing repositories page ends that workspace and fails the sync": {
+			args: []string{"--include-internal-mappings=repositories"},
+			overrides: []route{{
+				Method: http.MethodGet,
+				Path:   bitbucketRepositoriesPath,
+				Query:  map[string]string{"page": "2"},
+				Status: http.StatusInternalServerError,
+			}},
+			expectedRepositories: 1,
+			expectedExitCode:     1,
+			golden:               "bitbucket/repositories-failure",
+			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+				t.Helper()
+				assert.Equal(t, []string{"acme-widgets/gizmo-service", "acme-widgets/sprocket-ui"},
+					sortedSpecValues(t, itemsOf(items, bitbucketAPIVersion, "repositories"), "fullName"),
+					"the repositories of page 1 are written, cog-docs on the failed page 2 is not")
+				assert.Equal(t, 2, upstream.calls(http.MethodGet, bitbucketRepositoriesPath))
+				assert.Equal(t, 1, upstream.calls(http.MethodGet, bitbucketLabsPath), "the next workspace is still walked")
+			},
+		},
 	}
 
 	for name, test := range testCases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			upstream := newFakeUpstream(t, loadRoutes(t, bitbucketUpstreamDir), "Authorization")
+			upstream := newFakeUpstream(t, append(test.overrides, loadRoutes(t, bitbucketUpstreamDir)...), "Authorization")
 			catalog := newFakeCatalog(t)
 			env := bitbucketEnv(upstream, catalog)
 			for key, value := range test.env {
@@ -148,10 +176,12 @@ func TestBitbucketSync(t *testing.T) {
 			}
 
 			result := runIBDM(t, env, append([]string{"sync", "bitbucket"}, test.args...)...)
-			require.Equal(t, 0, result.exitCode, "stderr:\n%s", result.stderr)
+			require.Equal(t, test.expectedExitCode, result.exitCode, "a failure fails the sync; stderr:\n%s", result.stderr)
 			assert.Equal(t, test.expectedPipeline, countLogs(result.logs, levelError, bitbucketPipelinesErrorMessage),
 				"the failing pipelines endpoint of sprocket-ui is logged and skipped")
-			assert.Equal(t, test.expectedPipeline, countLogsAtLevel(result.logs, levelError), "no other error; stderr:\n%s", result.stderr)
+			assert.Equal(t, test.expectedRepositories, countLogs(result.logs, levelError, bitbucketRepositoriesErrorMessage))
+			assert.Equal(t, test.expectedPipeline+test.expectedRepositories, countLogsAtLevel(result.logs, levelError),
+				"no other error; stderr:\n%s", result.stderr)
 
 			test.check(t, catalog.received(), upstream)
 			assertGolden(t, test.golden, catalog, upstream)

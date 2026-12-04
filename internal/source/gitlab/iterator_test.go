@@ -162,4 +162,34 @@ func TestPageIterator(t *testing.T) {
 
 		assert.EqualValues(t, 3, requestCount.Load())
 	})
+
+	t.Run("a failed page is named and the next page is read", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			if page == 2 {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("x-total-pages", "3")
+			jsonResponse(t, w, []map[string]any{{"page": float64(page)}})
+		}))
+		defer srv.Close()
+
+		it := newTestGitLabClient(t, srv).newPageIterator("/any/path")
+
+		items, err := it.next(t.Context())
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+
+		_, err = it.next(t.Context())
+		require.ErrorContains(t, err, "page 2: GitLab API returned status 500")
+
+		items, err = it.next(t.Context())
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		assert.Equal(t, 3, int(items[0]["page"].(float64)))
+
+		_, err = it.next(t.Context())
+		require.ErrorIs(t, err, ErrIteratorDone)
+	})
 }

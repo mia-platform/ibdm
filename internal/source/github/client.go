@@ -81,13 +81,18 @@ func (c *client) listWorkflowRuns(owner, repo, apiVersion string) iterator {
 
 // getRepositoryLanguages fetches the programming languages used in a repository
 // and returns them as percentage values rounded to one decimal place.
-// fullName must be in "owner/repo" form.
+// fullName must be in "owner/repo" form. An answer refused because the rate limit is exhausted
+// returns the same error as a refused page, matching ErrRateLimitExhausted.
 func (c *client) getRepositoryLanguages(ctx context.Context, fullName, apiVersion string) (map[string]float64, error) {
 	resp, err := c.doRequest(ctx, "/repos/"+fullName+"/languages", apiVersion, 1)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch repository languages: %w", err)
 	}
 	defer resp.Body.Close()
+
+	if isRateLimitExhausted(resp) {
+		return nil, newRateLimitError(resp)
+	}
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, fmt.Errorf("unexpected status code %d fetching repository languages", resp.StatusCode)

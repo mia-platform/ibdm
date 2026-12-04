@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
+	"time"
 )
 
 // relNextRegex matches the URL in a Link header with rel="next".
@@ -52,14 +54,9 @@ func (it *pageIterator) next(ctx context.Context) ([]map[string]any, error) {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-		remaining := resp.Header.Get("X-Ratelimit-Remaining")
-		if remaining == "0" {
-			it.done = true
-			reset := resp.Header.Get("X-Ratelimit-Reset")
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
-			return nil, fmt.Errorf("rate limit exhausted (resets at %s): %s", reset, string(body))
-		}
+	if isRateLimitExhausted(resp) {
+		it.done = true
+		return nil, newRateLimitError(resp)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -98,6 +95,68 @@ func hasRelNext(linkHeader string) bool {
 // ErrIteratorDone signals that all pages have been consumed.
 var ErrIteratorDone = errors.New("iterator done")
 
+// ErrRateLimitExhausted is wrapped in the error of a request GitHub refused because the rate limit
+// of the token is exhausted: no request can succeed before the reset time the error carries.
+var ErrRateLimitExhausted = errors.New("rate limit exhausted")
+
+// rateLimitError is the error of a request refused because the rate limit is exhausted. It
+// matches ErrRateLimitExhausted.
+type rateLimitError struct {
+	// resetsAt is when the rate limit resets, in RFC 3339 form when GitHub sent a Unix time.
+	resetsAt string
+	// body is the start of the answer GitHub sent.
+	body string
+}
+
+func (e *rateLimitError) Error() string {
+	return fmt.Sprintf("%s (resets at %s): %s", ErrRateLimitExhausted, e.resetsAt, e.body)
+}
+
+func (e *rateLimitError) Unwrap() error {
+	return ErrRateLimitExhausted
+}
+
+// isRateLimitExhausted reports whether resp is a refusal because the rate limit of the token is
+// exhausted: a 403 or 429 with no remaining requests. A refusal while requests remain is a
+// secondary rate limit, an ordinary failure.
+func isRateLimitExhausted(resp *http.Response) bool {
+	return (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) &&
+		resp.Header.Get("X-Ratelimit-Remaining") == "0"
+}
+
+// newRateLimitError builds the error of resp, a request refused because the rate limit is
+// exhausted.
+func newRateLimitError(resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
+	return &rateLimitError{
+		resetsAt: formatRateLimitReset(resp.Header.Get("X-Ratelimit-Reset")),
+		body:     string(body),
+	}
+}
+
+// formatRateLimitReset returns the X-Ratelimit-Reset header, a number of seconds since the Unix
+// epoch, as an RFC 3339 time in UTC. A header that is not a number is returned as it is, and a
+// missing one as "unknown".
+func formatRateLimitReset(reset string) string {
+	if reset == "" {
+		return "unknown"
+	}
+	seconds, err := strconv.ParseInt(reset, 10, 64)
+	if err != nil {
+		return reset
+	}
+	return time.Unix(seconds, 0).UTC().Format(time.RFC3339)
+}
+
+// rateLimitResetsAt returns the reset time carried by err when it is an exhausted rate limit.
+func rateLimitResetsAt(err error) (string, bool) {
+	var rateLimit *rateLimitError
+	if !errors.As(err, &rateLimit) {
+		return "", false
+	}
+	return rateLimit.resetsAt, true
+}
+
 // wrappedPageIterator implements the iterator interface for GitHub API
 // endpoints that return a JSON object wrapping the items array under a
 // named key (e.g., {"workflow_runs": [...], "total_count": N}).
@@ -124,14 +183,9 @@ func (it *wrappedPageIterator) next(ctx context.Context) ([]map[string]any, erro
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-		remaining := resp.Header.Get("X-Ratelimit-Remaining")
-		if remaining == "0" {
-			it.done = true
-			reset := resp.Header.Get("X-Ratelimit-Reset")
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
-			return nil, fmt.Errorf("rate limit exhausted (resets at %s): %s", reset, string(body))
-		}
+	if isRateLimitExhausted(resp) {
+		it.done = true
+		return nil, newRateLimitError(resp)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

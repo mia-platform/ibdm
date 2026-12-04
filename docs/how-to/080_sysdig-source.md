@@ -23,6 +23,12 @@ ibdm sync sysdig --include-internal-mappings=all
 Performs a one-off synchronisation: queries the Sysdig SysQL API for all image vulnerabilities
 and exits.
 
+A failure while reading one data type is logged and does not stop the other data types; the
+failures are reported when the sync ends, and `ibdm sync` exits with a non-zero code. Vulnerabilities
+are read page by page, so a failed page ends the sync of that data type: the vulnerabilities of the
+pages read before it are still written. A request that exceeds `SYSDIG_HTTP_TIMEOUT` counts as a
+failure.
+
 ### Run (Webhook Listener)
 
 ```sh

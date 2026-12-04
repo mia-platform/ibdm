@@ -7,6 +7,7 @@ package integration
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -39,16 +40,35 @@ func sysdigEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
 	return env
 }
 
+// sysdigRoutes returns overrides followed by the routes of dir, so that an override answers first.
+func sysdigRoutes(t *testing.T, dir string, overrides ...route) []route {
+	t.Helper()
+
+	return append(overrides, loadRoutes(t, dir)...)
+}
+
+// sysdigQueryRoute builds a SysQL route answering the queries whose body contains bodyContains
+// with status and a fixture body of the sysdig directory.
+func sysdigQueryRoute(t *testing.T, bodyContains string, status int, bodyFile string) route {
+	t.Helper()
+
+	body, err := os.ReadFile(filepath.Join(sysdigUpstreamDir, bodyFile))
+	require.NoError(t, err)
+	return route{Method: http.MethodPost, Path: sysdigSysQLPath, BodyContains: bodyContains, Status: status, body: body}
+}
+
 // TestSysdigSync covers ibdm sync sysdig. SysQL pages are told apart by the OFFSET in the query
 // body, which the fake upstream matches.
 func TestSysdigSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		upstreamDir string
-		pageSize    string
-		golden      string
-		check       func(t *testing.T, result result, upstream *fakeUpstream, items []map[string]any)
+		upstreamDir      string
+		overrides        []route
+		pageSize         string
+		expectedExitCode int
+		golden           string
+		check            func(t *testing.T, result result, upstream *fakeUpstream, items []map[string]any)
 	}{
 		"every vulnerability over two pages, until the empty page": {
 			upstreamDir: sysdigPagedUpstreamDir,
@@ -75,14 +95,34 @@ func TestSysdigSync(t *testing.T) {
 				assert.Zero(t, countLogsAtLevel(result.logs, levelError), "stderr:\n%s", result.stderr)
 			},
 		},
-		"a failing query is logged and the sync still succeeds documentsCurrentBehaviour": {
-			upstreamDir: sysdigFailingUpstreamDir,
-			golden:      "sysdig/sync-failing",
+		"a failing query is logged and fails the sync": {
+			upstreamDir:      sysdigFailingUpstreamDir,
+			expectedExitCode: 1,
+			golden:           "sysdig/sync-failing",
 			check: func(t *testing.T, result result, upstream *fakeUpstream, items []map[string]any) {
 				t.Helper()
 				assert.Empty(t, items)
 				assert.Equal(t, 1, upstream.calls(http.MethodPost, sysdigSysQLPath))
-				assert.Equal(t, 1, countLogs(result.logs, levelError, "error syncing data type"), "per-type errors are logged, and the sync goes on")
+				assert.Equal(t, 1, countLogsAtLevel(result.logs, levelError), "stderr:\n%s", result.stderr)
+				assert.Equal(t, 1, countLogs(result.logs, levelError, "error syncing data type"))
+			},
+		},
+		"a failing page is logged, the pages before it are written, and the sync fails at the end": {
+			upstreamDir:      sysdigPagedUpstreamDir,
+			overrides:        []route{sysdigQueryRoute(t, "LIMIT 2 OFFSET 2;", http.StatusInternalServerError, "failing/error.json")},
+			pageSize:         "2",
+			expectedExitCode: 1,
+			golden:           "sysdig/page-failure",
+			check: func(t *testing.T, result result, upstream *fakeUpstream, items []map[string]any) {
+				t.Helper()
+				assert.Equal(t, 2, upstream.calls(http.MethodPost, sysdigSysQLPath), "OFFSET 0, then the failed OFFSET 2: no request after the failure")
+				assert.Equal(t, 1, countLogsAtLevel(result.logs, levelError), "stderr:\n%s", result.stderr)
+				assert.Equal(t, 1, countLogs(result.logs, levelError, "error syncing data type"))
+				assert.Equal(t, map[string]int{
+					sysdigAPIVersion + " vulnerabilities":      2,
+					relationshipsAPIVersion + " relationships": 2,
+				}, countItems(items), "the vulnerabilities of the first page are written")
+				assertRelationshipsResolve(t, items, sysdigNexusGroup)
 			},
 		},
 	}
@@ -91,7 +131,7 @@ func TestSysdigSync(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			upstream := newFakeUpstream(t, loadRoutes(t, test.upstreamDir), "Authorization")
+			upstream := newFakeUpstream(t, sysdigRoutes(t, test.upstreamDir, test.overrides...), "Authorization")
 			catalog := newFakeCatalog(t)
 
 			env := sysdigEnv(upstream, catalog)
@@ -99,7 +139,7 @@ func TestSysdigSync(t *testing.T) {
 				env["SYSDIG_PAGE_SIZE"] = test.pageSize
 			}
 			result := runIBDM(t, env, "sync", "sysdig", "--include-internal-mappings=all")
-			require.Equal(t, 0, result.exitCode, "stderr:\n%s", result.stderr)
+			require.Equal(t, test.expectedExitCode, result.exitCode, "stderr:\n%s", result.stderr)
 
 			test.check(t, result, upstream, catalog.received())
 			assertGolden(t, test.golden, catalog, upstream)

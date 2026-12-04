@@ -15,6 +15,12 @@ import (
 // StartSyncProcess implements source.SyncableSource.
 // It resolves repositories (one or all), then for each repository fans out
 // component assets onto the results channel.
+//
+// A repository that fails is logged and does not stop the others; a failed
+// components page ends that repository, keeping what was read before it. The
+// failures are returned together, wrapped in [ErrNexusSource], when every
+// repository has been read. Failing to resolve the repositories stops the sync
+// at once. A cancelled sync stops and returns nil.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]source.MappingExtras, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
@@ -47,19 +53,27 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 	log.Trace("resolved repositories", "count", len(repos))
 
 	// Iterate over each resolved repository.
+	var errs []error
 	for _, repo := range repos {
-		if err := ctx.Err(); err != nil {
+		if ctx.Err() != nil {
 			return nil
 		}
 
 		repoName, _ := repo["name"].(string)
 
 		if err := s.syncDockerImages(ctx, log, s.config.URLHost, repoName, results); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
 			log.Error("failed to sync docker images for repository", "repository", repoName, "error", err)
-			continue
+			errs = append(errs, fmt.Errorf("repository %s: %w", repoName, err))
 		}
 	}
 
+	if len(errs) > 0 {
+		log.Trace("sync completed", "failedRepositories", len(errs))
+		return fmt.Errorf("%w: %w", ErrNexusSource, errors.Join(errs...))
+	}
 	return nil
 }
 
@@ -96,7 +110,7 @@ func (s *Source) syncDockerImages(ctx context.Context, log logger.Logger, host, 
 
 		page, err := s.client.listComponentsPage(ctx, repository, continuationToken)
 		if err != nil {
-			return fmt.Errorf("failed to list components for repository %q: %w", repository, err)
+			return fmt.Errorf("failed to list components: %w", err)
 		}
 
 		for _, component := range page.Items {
@@ -117,11 +131,13 @@ func (s *Source) syncDockerImages(ctx context.Context, log logger.Logger, host, 
 			}
 
 			values := componentWrapper(component, assets, host)
-			results <- source.Data{
+			if err := send(ctx, results, source.Data{
 				Type:      dockerImageType,
 				Operation: source.DataOperationUpsert,
 				Values:    values,
 				Time:      timeSource(),
+			}); err != nil {
+				return err
 			}
 		}
 
@@ -132,6 +148,17 @@ func (s *Source) syncDockerImages(ctx context.Context, log logger.Logger, host, 
 	}
 
 	return nil
+}
+
+// send writes data on results, or returns the context error when ctx is done
+// before anyone reads it.
+func send(ctx context.Context, results chan<- source.Data, data source.Data) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case results <- data:
+		return nil
+	}
 }
 
 // componentWrapper constructs the values map for a Docker image component,

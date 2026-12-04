@@ -106,28 +106,73 @@ func TestAzureDevOpsSync(t *testing.T) {
 	}
 }
 
-// TestAzureDevOpsSyncErrorStatusDocumentsCurrentBehaviour documents how the source handles an
-// error answer of the upstream API: it is read as a page without items, so the sync ends with
-// nothing written and no error logged.
-func TestAzureDevOpsSyncErrorStatusDocumentsCurrentBehaviour(t *testing.T) {
+// TestAzureDevOpsSyncErrorStatus covers an error answer of the upstream API, here the 401 of an
+// expired token on the teams: the teams are skipped and the failure is logged, the other type is
+// still read, and the sync exits with a non-zero code.
+func TestAzureDevOpsSyncErrorStatus(t *testing.T) {
 	t.Parallel()
 
 	errorBody, err := os.ReadFile(filepath.Join(azuredevopsUpstreamDir, "error.json"))
 	require.NoError(t, err)
-	upstream := newFakeUpstream(t, []route{{
+	teamsUnauthorized := route{
 		Method: http.MethodGet,
 		Path:   azuredevopsTeamsPath,
 		Status: http.StatusUnauthorized,
 		body:   errorBody,
-	}})
-	catalog := newFakeCatalog(t)
+	}
 
-	result := runIBDM(t, azuredevopsEnv(upstream, catalog), "sync", "azure-devops", "--include-internal-mappings=teams")
+	testCases := map[string]struct {
+		args   []string
+		golden string
+		check  func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
+	}{
+		"teams alone write nothing": {
+			args: []string{"--include-internal-mappings=teams"},
+			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+				t.Helper()
+				assert.Empty(t, items)
+				assert.Zero(t, upstream.calls(http.MethodGet, azuredevopsRepositoriesPath))
+			},
+		},
+		"all internal mappings still write the repositories": {
+			args:   []string{"--include-internal-mappings=all"},
+			golden: "azuredevops/teams-failure",
+			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+				t.Helper()
+				assert.Equal(t, map[string]int{azuredevopsAPIVersion + " gitrepositories": 3}, countItems(items),
+					"the repositories are read after the failed teams")
+				assert.Equal(t, 2, upstream.calls(http.MethodGet, azuredevopsRepositoriesPath))
+			},
+		},
+	}
 
-	require.Equal(t, 0, result.exitCode, "stderr:\n%s", result.stderr)
-	assert.Zero(t, countLogsAtLevel(result.logs, levelError), "the 401 is not reported")
-	assert.Equal(t, 1, upstream.calls(http.MethodGet, azuredevopsTeamsPath))
-	assert.Empty(t, catalog.received())
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream := newFakeUpstream(t, append([]route{teamsUnauthorized}, loadRoutes(t, azuredevopsUpstreamDir)...), "Accept")
+			catalog := newFakeCatalog(t)
+
+			result := runIBDM(t, azuredevopsEnv(upstream, catalog), append([]string{"sync", "azure-devops"}, test.args...)...)
+
+			require.Equal(t, 1, result.exitCode, "the 401 fails the sync; stderr:\n%s", result.stderr)
+			require.Equal(t, 1, countLogsAtLevel(result.logs, levelError), "stderr:\n%s", result.stderr)
+			for _, record := range result.logs {
+				if record[logLevelKey] != levelError {
+					continue
+				}
+				assert.Equal(t, "error listing type, skipping its remaining items", record[logMessageKey])
+				assert.Equal(t, "team", record["type"])
+				assert.Contains(t, record["error"], "unexpected status 401: TF400813: The user is not authorized to access this resource.")
+			}
+			assert.Equal(t, 1, upstream.calls(http.MethodGet, azuredevopsTeamsPath))
+
+			test.check(t, catalog.received(), upstream)
+			if test.golden != "" {
+				assertGolden(t, test.golden, catalog, upstream)
+			}
+		})
+	}
 }
 
 // TestAzureDevOpsWebhook covers ibdm run azure-devops: authentication, upsert and delete events,

@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -154,7 +155,7 @@ func TestSyncSupportedTypes(t *testing.T) {
 					organizationURL: serverURL,
 				}
 
-				assert.NoError(t, syncResources(ctx, client, test.typesToSync, dataChannel))
+				assert.Empty(t, syncResources(ctx, logger.FromContext(ctx), client, test.typesToSync, dataChannel))
 			}(ctx)
 
 			var actualData []source.Data

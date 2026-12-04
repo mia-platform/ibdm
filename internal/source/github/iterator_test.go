@@ -102,7 +102,21 @@ func TestPageIterator(t *testing.T) {
 			},
 			expectedItems: 0,
 			expectedPages: 1,
-			errContains:   "rate limit exhausted",
+			expectErr:     ErrRateLimitExhausted,
+			errContains:   `rate limit exhausted (resets at 2023-11-14T22:13:20Z): {"message":"rate limit"}`,
+		},
+		"a secondary rate limit is an ordinary error": {
+			handler: func(_ *atomic.Int32) http.HandlerFunc {
+				return func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("X-Ratelimit-Remaining", "10")
+					w.Header().Set("Retry-After", "60")
+					w.WriteHeader(http.StatusForbidden)
+					w.Write([]byte(`{"message":"secondary rate limit"}`))
+				}
+			},
+			expectedItems: 0,
+			expectedPages: 1,
+			errContains:   "unexpected status 403",
 		},
 	}
 
@@ -148,9 +162,13 @@ func TestPageIterator(t *testing.T) {
 
 			if tc.expectErr != nil {
 				require.ErrorIs(t, lastErr, tc.expectErr)
-			} else if tc.errContains != "" {
+			}
+			if tc.errContains != "" {
 				require.Error(t, lastErr)
 				assert.Contains(t, lastErr.Error(), tc.errContains)
+			}
+			if !errors.Is(tc.expectErr, ErrRateLimitExhausted) {
+				assert.NotErrorIs(t, lastErr, ErrRateLimitExhausted)
 			}
 		})
 	}
@@ -341,7 +359,22 @@ func TestWrappedPageIterator(t *testing.T) {
 			},
 			expectedItems: 0,
 			expectedPages: 1,
-			errContains:   "rate limit exhausted",
+			expectErr:     ErrRateLimitExhausted,
+			errContains:   `rate limit exhausted (resets at 2023-11-14T22:13:20Z): {"message":"rate limit"}`,
+		},
+		"a secondary rate limit is an ordinary error": {
+			responseKey: "workflow_runs",
+			handler: func(_ *atomic.Int32) http.HandlerFunc {
+				return func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("X-Ratelimit-Remaining", "10")
+					w.Header().Set("Retry-After", "60")
+					w.WriteHeader(http.StatusForbidden)
+					w.Write([]byte(`{"message":"secondary rate limit"}`))
+				}
+			},
+			expectedItems: 0,
+			expectedPages: 1,
+			errContains:   "unexpected status 403",
 		},
 		"non-2xx status returns error": {
 			responseKey: "workflow_runs",
@@ -404,9 +437,13 @@ func TestWrappedPageIterator(t *testing.T) {
 
 			if tc.expectErr != nil {
 				require.ErrorIs(t, lastErr, tc.expectErr)
-			} else if tc.errContains != "" {
+			}
+			if tc.errContains != "" {
 				require.Error(t, lastErr)
 				assert.Contains(t, lastErr.Error(), tc.errContains)
+			}
+			if !errors.Is(tc.expectErr, ErrRateLimitExhausted) {
+				assert.NotErrorIs(t, lastErr, ErrRateLimitExhausted)
 			}
 		})
 	}
@@ -448,4 +485,24 @@ func TestWrappedPageIteratorIdempotentDone(t *testing.T) {
 	// Third call is still ErrIteratorDone (idempotent)
 	_, err = it.next(t.Context())
 	require.ErrorIs(t, err, ErrIteratorDone)
+}
+
+func TestFormatRateLimitReset(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		reset    string
+		expected string
+	}{
+		"a Unix time is shown in RFC 3339":   {reset: "1767225600", expected: "2026-01-01T00:00:00Z"},
+		"a value that is not a number stays": {reset: "soon", expected: "soon"},
+		"a missing header is unknown":        {reset: "", expected: "unknown"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.expected, formatRateLimitReset(tc.reset))
+		})
+	}
 }
