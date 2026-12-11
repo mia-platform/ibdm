@@ -1,0 +1,4 @@
+[
+  {"self": "https://jira.example.com/rest/api/2/component/10100", "id": "10100", "name": "api", "description": "LEAK-component-description", "lead": {"name": "LEAK-component-lead"}, "assigneeType": "COMPONENT_LEAD", "project": "PROJ", "projectId": 10000, "archived": false},
+  {"self": "https://jira.example.com/rest/api/2/component/10101", "id": "10101", "name": "web", "assigneeType": "PROJECT_DEFAULT", "project": "PROJ", "projectId": 10000, "archived": true}
+]

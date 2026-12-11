@@ -1,0 +1,182 @@
+{
+  "expand": "names,schema",
+  "startAt": 0,
+  "maxResults": 100,
+  "total": 2,
+  "issues": [
+    {
+      "expand": "operations,versionedRepresentations,editmeta,changelog,renderedFields",
+      "id": "10001",
+      "self": "https://jira.example.com/rest/api/2/issue/10001",
+      "key": "PROJ-1",
+      "fields": {
+        "summary": "LEAK-summary-proj1",
+        "description": "LEAK-description-proj1",
+        "assignee": {
+          "name": "LEAK-assignee-proj1",
+          "displayName": "LEAK-assignee-name-proj1",
+          "emailAddress": "LEAK-assignee-proj1@example.com"
+        },
+        "reporter": {
+          "name": "LEAK-reporter-proj1",
+          "displayName": "LEAK-reporter-name-proj1"
+        },
+        "comment": {
+          "comments": [
+            {
+              "body": "LEAK-comment-proj1",
+              "author": {
+                "name": "LEAK-comment-author-proj1"
+              }
+            }
+          ],
+          "maxResults": 1,
+          "total": 1,
+          "startAt": 0
+        },
+        "issuetype": {
+          "self": "https://jira.example.com/rest/api/2/issuetype/10001",
+          "id": "10001",
+          "name": "Story",
+          "description": "LEAK-issuetype-description-proj1",
+          "subtask": false
+        },
+        "status": {
+          "self": "https://jira.example.com/rest/api/2/status/1",
+          "name": "In Progress",
+          "description": "LEAK-status-description-proj1",
+          "id": "1",
+          "statusCategory": {
+            "id": 2,
+            "key": "indeterminate",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        "priority": {
+          "self": "https://jira.example.com/rest/api/2/priority/3",
+          "name": "Medium",
+          "id": "3"
+        },
+        "resolution": null,
+        "created": "2026-01-10T09:30:00.000+0100",
+        "updated": "2026-01-15T10:00:00.000+0000",
+        "resolutiondate": null,
+        "duedate": "2026-02-27",
+        "labels": [
+          "backend"
+        ],
+        "components": [
+          {
+            "self": "https://jira.example.com/rest/api/2/component/10100",
+            "id": "10100",
+            "name": "api"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [],
+        "parent": null,
+        "project": {
+          "self": "https://jira.example.com/rest/api/2/project/10000",
+          "id": "10000",
+          "key": "PROJ",
+          "name": "LEAK-project-name-in-issue",
+          "projectTypeKey": "software"
+        },
+        "customfield_10008": "PROJ-10",
+        "customfield_10010": 3,
+        "customfield_10013": {
+          "name": "LEAK-reviewer-proj1",
+          "displayName": "LEAK-reviewer-name-proj1"
+        },
+        "customfield_10014": "LEAK-notes-proj1"
+      }
+    },
+    {
+      "expand": "operations,versionedRepresentations,editmeta,changelog,renderedFields",
+      "id": "10002",
+      "self": "https://jira.example.com/rest/api/2/issue/10002",
+      "key": "PROJ-2",
+      "fields": {
+        "summary": "LEAK-summary-proj2",
+        "description": "LEAK-description-proj2",
+        "assignee": {
+          "name": "LEAK-assignee-proj2",
+          "displayName": "LEAK-assignee-name-proj2",
+          "emailAddress": "LEAK-assignee-proj2@example.com"
+        },
+        "reporter": {
+          "name": "LEAK-reporter-proj2",
+          "displayName": "LEAK-reporter-name-proj2"
+        },
+        "comment": {
+          "comments": [
+            {
+              "body": "LEAK-comment-proj2",
+              "author": {
+                "name": "LEAK-comment-author-proj2"
+              }
+            }
+          ],
+          "maxResults": 1,
+          "total": 1,
+          "startAt": 0
+        },
+        "issuetype": {
+          "self": "https://jira.example.com/rest/api/2/issuetype/10001",
+          "id": "10001",
+          "name": "Story",
+          "description": "LEAK-issuetype-description-proj2",
+          "subtask": false
+        },
+        "status": {
+          "self": "https://jira.example.com/rest/api/2/status/1",
+          "name": "Done",
+          "description": "LEAK-status-description-proj2",
+          "id": "1",
+          "statusCategory": {
+            "id": 2,
+            "key": "done",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        "priority": {
+          "self": "https://jira.example.com/rest/api/2/priority/3",
+          "name": "Low",
+          "id": "3"
+        },
+        "resolution": {
+          "self": "https://jira.example.com/rest/api/2/resolution/10000",
+          "id": "10000",
+          "name": "Done",
+          "description": "LEAK-resolution-description"
+        },
+        "created": "2025-12-01T08:00:00.000+0100",
+        "updated": "2026-01-12T16:45:00.000+0100",
+        "resolutiondate": "2026-01-12T16:45:00.000+0100",
+        "duedate": null,
+        "labels": [],
+        "components": [],
+        "fixVersions": [],
+        "versions": [],
+        "parent": null,
+        "project": {
+          "self": "https://jira.example.com/rest/api/2/project/10000",
+          "id": "10000",
+          "key": "PROJ",
+          "name": "LEAK-project-name-in-issue",
+          "projectTypeKey": "software"
+        },
+        "customfield_10008": null,
+        "customfield_10010": 5,
+        "customfield_10013": {
+          "name": "LEAK-reviewer-proj2",
+          "displayName": "LEAK-reviewer-name-proj2"
+        },
+        "customfield_10014": "LEAK-notes-proj2"
+      }
+    }
+  ],
+  "warningMessages": []
+}

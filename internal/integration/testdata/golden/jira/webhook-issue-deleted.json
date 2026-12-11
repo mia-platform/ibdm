@@ -1,0 +1,33 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "itemFamily": "issues",
+      "name": "<jira-id issue PROJ-2>",
+      "operation": "delete",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "itemFamily": "relationships",
+      "name": "<jira-part-of issue PROJ-2>",
+      "operation": "delete",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/rest/api/2/field"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/search",
+      "query": "jql=issuetype+%3D+Story&maxResults=0&validateQuery=true"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/serverInfo"
+    }
+  ]
+}

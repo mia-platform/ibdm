@@ -1,0 +1,3 @@
+[
+  {"self": "https://jira.example.com/rest/api/2/component/10102", "id": "10102", "name": "infra", "assigneeType": "PROJECT_DEFAULT", "project": "OPS", "projectId": 10001, "archived": false}
+]

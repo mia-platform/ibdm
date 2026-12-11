@@ -107,6 +107,13 @@ Source targeting applies to these sources:
 	distinct `extra.apiVersion` among the workflow run mappings. Repository and push webhooks fetch the
 	repository languages once per version.
 - **Azure DevOps**: a webhook event reaches only the mappings whose `extra.eventNames` list it, and every `type` with such a mapping receives it.
+- **Jira**: the mappings of a `type` whose root `extra` asks for the same read, once the
+	configuration fills the keys they leave out, share it, and every other read reaches only its own
+	mappings. Work items are listed once per distinct `jql` and `fields`, signals and aggregations
+	are computed once per distinct `metrics`, `scope` and `maxGroups`, and hours once per distinct
+	`categories`. A webhook event reads a work item once, with the fields of every `issue` mapping:
+	each mapping receives only the fields it asked for, and the work item is written to it or
+	deleted from it according to its own query.
 
 Every other source sends every payload to every mapping of its `type`.
 

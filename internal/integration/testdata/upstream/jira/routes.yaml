@@ -1,0 +1,99 @@
+# Fake Jira Data Center 11.0 site with two projects:
+#
+#   PROJ (id 10000)  category Platform; components api and web (archived); the Stories PROJ-1 and
+#                    PROJ-2; the open Bugs PROJ-3 (High) and PROJ-4 (Medium); the open security
+#                    Bug PROJ-5 (High); no open critical Bug
+#   OPS  (id 10001)  no category; component infra; the Story OPS-1; no open Bug
+#
+# The definitions and the work item query are the defaults of the source. Every query is matched
+# on its jql parameter alone, so one route answers every page size and field list.
+#
+# The bodies carry what Data Center returns besides the allowed fields: people, descriptions,
+# summaries, comments, free text and user picker fields. Every such value holds the LEAK- marker,
+# which must never reach the Catalog or the logs. The bodies carry the fictional
+# jira.example.com URLs: the source only calls JIRA_URL.
+routes:
+  - method: GET
+    path: /rest/api/2/serverInfo
+    body: serverinfo.json
+  - method: GET
+    path: /rest/api/2/field
+    body: fields.json
+  - method: GET
+    path: /rest/api/2/project/PROJ
+    body: project-proj.json
+  - method: GET
+    path: /rest/api/2/project/OPS
+    body: project-ops.json
+  - method: GET
+    path: /rest/api/2/project/PROJ/components
+    body: components-proj.json
+  - method: GET
+    path: /rest/api/2/project/OPS/components
+    body: components-ops.json
+
+  # The validation of every distinct query, before the projects are read.
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "issuetype = Story", validateQuery: "true"}
+    body: validation.json
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "(issuetype = Bug) AND (statusCategory != Done)", validateQuery: "true"}
+    body: validation.json
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)", validateQuery: "true"}
+    body: validation.json
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "(labels = security OR level is not EMPTY) AND (statusCategory != Done)", validateQuery: "true"}
+    body: validation.json
+
+  # The work items of the issue data type.
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "(project = 10000 AND (issuetype = Story)) ORDER BY id ASC"}
+    body: issues-proj.json
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "(project = 10001 AND (issuetype = Story)) ORDER BY id ASC"}
+    body: issues-ops.json
+
+  # The quality signals: one listing answers openBugs and openBugsOutOfSla, and the oldest open
+  # critical Bug is read alone.
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "(project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done))) ORDER BY id ASC"}
+    body: bugs-proj.json
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "(project = 10001 AND ((issuetype = Bug) AND (statusCategory != Done))) ORDER BY id ASC"}
+    body: search-empty.json
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)) ORDER BY created ASC"}
+    body: search-empty.json
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "project = 10001 AND ((issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)) ORDER BY created ASC"}
+    body: search-empty.json
+
+  # The security signals.
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "(project = 10000 AND ((labels = security OR level is not EMPTY) AND (statusCategory != Done))) ORDER BY id ASC"}
+    body: security-proj.json
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "(project = 10001 AND ((labels = security OR level is not EMPTY) AND (statusCategory != Done))) ORDER BY id ASC"}
+    body: search-empty.json
+
+  # The webhook: PROJ-1 read again, and matched against the work item query.
+  - method: GET
+    path: /rest/api/2/issue/10001
+    body: issue-proj-1.json
+  - method: GET
+    path: /rest/api/2/search
+    query: {jql: "id = 10001 AND project = 10000 AND (issuetype = Story)", maxResults: "0"}
+    body: count-one.json

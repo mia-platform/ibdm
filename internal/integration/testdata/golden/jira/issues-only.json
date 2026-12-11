@@ -1,0 +1,233 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "data": {
+        "components": [
+          {
+            "id": "10102",
+            "name": "infra"
+          }
+        ],
+        "created": "2026-01-05T10:00:00Z",
+        "due": null,
+        "epic": null,
+        "fields": {},
+        "fieldsByName": {},
+        "fixVersions": [],
+        "id": "10010",
+        "issueType": {
+          "id": "10001",
+          "name": "Story"
+        },
+        "key": "OPS-1",
+        "labels": [],
+        "parent": null,
+        "priority": {
+          "name": "High"
+        },
+        "project": {
+          "id": "10001",
+          "key": "OPS"
+        },
+        "resolution": null,
+        "resolved": null,
+        "securityLevel": null,
+        "site": {
+          "key": "<upstream>",
+          "url": "http://<upstream>"
+        },
+        "status": {
+          "category": "new",
+          "name": "To Do"
+        },
+        "updated": "2026-01-05T10:00:00Z",
+        "url": "http://<upstream>/browse/OPS-1",
+        "versions": []
+      },
+      "itemFamily": "issues",
+      "metadata": {
+        "title": "OPS-1 (Story)"
+      },
+      "name": "<jira-id issue OPS-1>",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "data": {
+        "components": [
+          {
+            "id": "10100",
+            "name": "api"
+          }
+        ],
+        "created": "2026-01-10T08:30:00Z",
+        "due": "2026-02-27T00:00:00Z",
+        "epic": {
+          "key": "PROJ-10"
+        },
+        "fields": {},
+        "fieldsByName": {},
+        "fixVersions": [],
+        "id": "10001",
+        "issueType": {
+          "id": "10001",
+          "name": "Story"
+        },
+        "key": "PROJ-1",
+        "labels": [
+          "backend"
+        ],
+        "parent": null,
+        "priority": {
+          "name": "Medium"
+        },
+        "project": {
+          "id": "10000",
+          "key": "PROJ"
+        },
+        "resolution": null,
+        "resolved": null,
+        "securityLevel": null,
+        "site": {
+          "key": "<upstream>",
+          "url": "http://<upstream>"
+        },
+        "status": {
+          "category": "indeterminate",
+          "name": "In Progress"
+        },
+        "updated": "2026-01-15T10:00:00Z",
+        "url": "http://<upstream>/browse/PROJ-1",
+        "versions": []
+      },
+      "itemFamily": "issues",
+      "metadata": {
+        "title": "PROJ-1 (Story)"
+      },
+      "name": "<jira-id issue PROJ-1>",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "data": {
+        "components": [],
+        "created": "2025-12-01T07:00:00Z",
+        "due": null,
+        "epic": null,
+        "fields": {},
+        "fieldsByName": {},
+        "fixVersions": [],
+        "id": "10002",
+        "issueType": {
+          "id": "10001",
+          "name": "Story"
+        },
+        "key": "PROJ-2",
+        "labels": [],
+        "parent": null,
+        "priority": {
+          "name": "Low"
+        },
+        "project": {
+          "id": "10000",
+          "key": "PROJ"
+        },
+        "resolution": {
+          "name": "Done"
+        },
+        "resolved": "2026-01-12T15:45:00Z",
+        "securityLevel": null,
+        "site": {
+          "key": "<upstream>",
+          "url": "http://<upstream>"
+        },
+        "status": {
+          "category": "done",
+          "name": "Done"
+        },
+        "updated": "2026-01-12T15:45:00Z",
+        "url": "http://<upstream>/browse/PROJ-2",
+        "versions": []
+      },
+      "itemFamily": "issues",
+      "metadata": {
+        "title": "PROJ-2 (Story)"
+      },
+      "name": "<jira-id issue PROJ-2>",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:jira.mia-platform.eu:v1:Issue:<jira-id issue OPS-1>",
+        "targetRef": "urn:mia-platform-catalog:jira.mia-platform.eu:v1:Project:<jira-id project OPS>",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "<jira-part-of issue OPS-1>",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:jira.mia-platform.eu:v1:Issue:<jira-id issue PROJ-1>",
+        "targetRef": "urn:mia-platform-catalog:jira.mia-platform.eu:v1:Project:<jira-id project PROJ>",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "<jira-part-of issue PROJ-1>",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:jira.mia-platform.eu:v1:Issue:<jira-id issue PROJ-2>",
+        "targetRef": "urn:mia-platform-catalog:jira.mia-platform.eu:v1:Project:<jira-id project PROJ>",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "<jira-part-of issue PROJ-2>",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/rest/api/2/field"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/project/OPS"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/project/PROJ"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/search",
+      "query": "fields=components%2Ccreated%2Ccustomfield_10008%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecuritylevel%2Cstatus%2Cupdated%2Cversions&jql=%28project+%3D+10000+AND+%28issuetype+%3D+Story%29%29+ORDER+BY+id+ASC&maxResults=100&startAt=0"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/search",
+      "query": "fields=components%2Ccreated%2Ccustomfield_10008%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecuritylevel%2Cstatus%2Cupdated%2Cversions&jql=%28project+%3D+10001+AND+%28issuetype+%3D+Story%29%29+ORDER+BY+id+ASC&maxResults=100&startAt=0"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/search",
+      "query": "jql=issuetype+%3D+Story&maxResults=0&validateQuery=true"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/serverInfo"
+    }
+  ]
+}

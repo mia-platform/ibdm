@@ -1,0 +1,32 @@
+{
+  "timestamp": 1768471200000,
+  "webhookEvent": "jira:issue_updated",
+  "issue_event_type_name": "issue_generic",
+  "user": {
+    "self": "https://jira.example.com/rest/api/2/user?username=LEAK-user-name",
+    "name": "LEAK-user-name",
+    "key": "LEAK-user-key",
+    "emailAddress": "LEAK-user@example.com",
+    "displayName": "LEAK-user-display-name"
+  },
+  "issue": {
+    "id": "10001",
+    "self": "https://jira.example.com/rest/api/2/issue/10001",
+    "key": "PROJ-1",
+    "fields": {
+      "summary": "LEAK-webhook-summary",
+      "description": "LEAK-webhook-description",
+      "assignee": {"name": "LEAK-webhook-assignee", "displayName": "LEAK-webhook-assignee-name"},
+      "issuetype": {"id": "10001", "name": "Story"},
+      "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
+      "project": {"self": "https://jira.example.com/rest/api/2/project/10000", "id": "10000", "key": "PROJ", "name": "My Project"}
+    }
+  },
+  "changelog": {
+    "id": "10500",
+    "items": [
+      {"field": "status", "fieldtype": "jira", "fieldId": "status", "from": "1", "fromString": "LEAK-from-status", "to": "3", "toString": "LEAK-to-status"}
+    ]
+  },
+  "comment": {"body": "LEAK-webhook-comment", "author": {"name": "LEAK-webhook-comment-author"}}
+}

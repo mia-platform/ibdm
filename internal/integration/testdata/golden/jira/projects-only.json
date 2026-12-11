@@ -1,0 +1,71 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "data": {
+        "category": null,
+        "id": "10001",
+        "key": "OPS",
+        "name": "Operations",
+        "projectTypeKey": "business",
+        "site": {
+          "key": "<upstream>",
+          "url": "http://<upstream>"
+        },
+        "status": "live",
+        "url": "http://<upstream>/browse/OPS"
+      },
+      "itemFamily": "projects",
+      "metadata": {
+        "title": "Operations"
+      },
+      "name": "<jira-id project OPS>",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "data": {
+        "category": {
+          "id": "10000",
+          "name": "Platform"
+        },
+        "id": "10000",
+        "key": "PROJ",
+        "name": "My Project",
+        "projectTypeKey": "software",
+        "site": {
+          "key": "<upstream>",
+          "url": "http://<upstream>"
+        },
+        "status": "live",
+        "url": "http://<upstream>/browse/PROJ"
+      },
+      "itemFamily": "projects",
+      "metadata": {
+        "title": "My Project"
+      },
+      "name": "<jira-id project PROJ>",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/rest/api/2/field"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/project/OPS"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/project/PROJ"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/serverInfo"
+    }
+  ]
+}
