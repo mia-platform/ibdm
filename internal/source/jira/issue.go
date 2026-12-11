@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 )
 
 // errInvalidProjectID is returned for a project whose id is not a number: the id is written into
@@ -40,7 +39,7 @@ func (s *Source) issueValuesOf(project jiraProject, record issueRecord) (map[str
 // targeted at the mappings of group. A failing page ends the listing: the work items read before
 // it are emitted. A work item that cannot be decoded is skipped with a warning.
 func (r *syncRun) syncIssues(ctx context.Context, project jiraProject, group issueGroup) error {
-	if _, err := strconv.ParseUint(string(project.ID), 10, 64); err != nil {
+	if !isNumericID(project.ID) {
 		return errInvalidProjectID
 	}
 

@@ -48,6 +48,10 @@ var defaultDefinitions = map[string]string{
 	"security": "labels = security OR level is not EMPTY",
 }
 
+// defaultPriorities are the priorities of a site with Jira's own defaults, which every metric
+// grouped by priority reports, zero included.
+var defaultPriorities = []string{"Highest", "High", "Medium", "Low", "Lowest"}
+
 // definitionNamePattern is the form of the name of a definition.
 var definitionNamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*$`)
 
@@ -73,6 +77,11 @@ type settings struct {
 	// issues holds the work item selection used when a mapping of the issue data type does not
 	// choose its own.
 	issues issueSettings
+	// priorities lists the priority names every metric grouped by priority reports.
+	priorities []string
+	// slaDays maps a priority name to the number of days after which an open work item of that
+	// priority is out of its service level. A priority without an entry has no threshold.
+	slaDays map[string]int
 }
 
 // issueSettings is the default work item selection of the issue data type.
@@ -108,6 +117,8 @@ func newSettings(baseURL string, token credential, projectKeys ...string) settin
 		projectKeys: projectKeys,
 		definitions: maps.Clone(defaultDefinitions),
 		issues:      issueSettings{jql: defaultIssuesJQL},
+		priorities:  slices.Clone(defaultPriorities),
+		slaDays:     map[string]int{},
 	}
 }
 
@@ -136,7 +147,27 @@ func (s settings) validate() error {
 	if err := validateProjectKeys(s.projectKeys); err != nil {
 		return err
 	}
-	return validateDefinitions(s.definitions)
+	if err := validateDefinitions(s.definitions); err != nil {
+		return err
+	}
+	return validatePriorities(s.priorities, s.slaDays)
+}
+
+// validatePriorities checks that no priority name is empty and that every service level
+// threshold is at least one day.
+func validatePriorities(priorities []string, slaDays map[string]int) error {
+	if slices.Contains(priorities, "") {
+		return fmt.Errorf("%w: a priority name is empty", ErrInvalidSettings)
+	}
+	for _, priority := range slices.Sorted(maps.Keys(slaDays)) {
+		switch {
+		case priority == "":
+			return fmt.Errorf("%w: a service level threshold has an empty priority name", ErrInvalidSettings)
+		case slaDays[priority] < 1:
+			return fmt.Errorf("%w: the service level threshold of priority %s must be at least one day", ErrInvalidSettings, priority)
+		}
+	}
+	return nil
 }
 
 // validateProjectKeys checks that keys names at least one project and no empty key.

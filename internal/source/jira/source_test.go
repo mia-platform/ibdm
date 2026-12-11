@@ -31,6 +31,23 @@ func TestNewSource(t *testing.T) {
 	assert.Equal(t, defaultDefinitions, src.definitions)
 	assert.Equal(t, issueSettings{jql: defaultIssuesJQL}, src.issues)
 	assert.Equal(t, defaultMaxConcurrency, src.maxConcurrency)
+	assert.Equal(t, defaultPriorities, src.priorities)
+	assert.Empty(t, src.slaDays)
+}
+
+func TestNewSourceDeduplicatesThePriorities(t *testing.T) {
+	t.Parallel()
+
+	s := newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+	s.priorities = []string{"Critical", "High", "Critical", "Low"}
+	s.slaDays = map[string]int{"Critical": 1}
+	src, err := newSource(s)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Critical", "High", "Low"}, src.priorities)
+	assert.Equal(t, map[string]int{"Critical": 1}, src.slaDays)
+
+	s.slaDays["Critical"] = 5
+	assert.Equal(t, 1, src.slaDays["Critical"], "the thresholds are copied, never shared")
 }
 
 func TestNewSourceInvalidSettings(t *testing.T) {
@@ -63,6 +80,9 @@ func TestNewSourceInvalidSettings(t *testing.T) {
 		"definition name not a word":      func(s *settings) { s.definitions = map[string]string{"my-password": "labels = x"} },
 		"empty definition":                func(s *settings) { s.definitions = map[string]string{"bug": " "} },
 		"definition with a placeholder":   func(s *settings) { s.definitions = map[string]string{"bug": "${open} AND my-password"} },
+		"empty priority":                  func(s *settings) { s.priorities = []string{"High", ""} },
+		"threshold of an empty priority":  func(s *settings) { s.slaDays = map[string]int{"": 2} },
+		"threshold below one day":         func(s *settings) { s.slaDays = map[string]int{"High": 2, "Low": 0} },
 	}
 
 	for name, change := range testCases {

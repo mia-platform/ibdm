@@ -40,6 +40,11 @@ type Source struct {
 	definitions map[string]string
 	// issues is the default work item selection of the issue data type.
 	issues issueSettings
+	// priorities lists the priority names every metric grouped by priority reports, without
+	// duplicates.
+	priorities []string
+	// slaDays maps a priority name to its service level threshold in days.
+	slaDays map[string]int
 	// maxConcurrency is the number of projects a sync reads at once.
 	maxConcurrency int
 
@@ -68,8 +73,21 @@ func newSource(s settings) (*Source, error) {
 		projectKeys:    slices.Compact(projectKeys),
 		definitions:    maps.Clone(s.definitions),
 		issues:         issueSettings{jql: s.issues.jql, fields: slices.Clone(s.issues.fields)},
+		priorities:     uniqueInOrder(s.priorities),
+		slaDays:        maps.Clone(s.slaDays),
 		maxConcurrency: s.maxConcurrency,
 	}, nil
+}
+
+// uniqueInOrder returns the distinct values of list, in the order of their first occurrence.
+func uniqueInOrder(list []string) []string {
+	out := make([]string, 0, len(list))
+	for _, value := range list {
+		if !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 // CheckConnection verifies that the site is a supported Jira Data Center and that the token can

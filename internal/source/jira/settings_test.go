@@ -97,6 +97,8 @@ func TestNewSettingsDefaults(t *testing.T) {
 	assert.Equal(t, []string{testProjectKey}, s.projectKeys)
 	assert.Equal(t, defaultDefinitions, s.definitions)
 	assert.Equal(t, issueSettings{jql: defaultIssuesJQL}, s.issues)
+	assert.Equal(t, []string{"Highest", "High", "Medium", "Low", "Lowest"}, s.priorities)
+	assert.Empty(t, s.slaDays)
 	require.NoError(t, s.validate())
 
 	s.definitions["bug"] = "issuetype = Defect"

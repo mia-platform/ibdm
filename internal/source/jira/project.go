@@ -97,4 +97,8 @@ func (r *syncRun) syncProject(ctx context.Context, reads syncReads, key string) 
 			r.fail(ctx, key, issueType, group.mappings, err)
 		}
 	}
+
+	if len(reads.signals) > 0 && ctx.Err() == nil {
+		r.syncSignals(ctx, project, reads.signals)
+	}
 }

@@ -6,7 +6,9 @@ package jira
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -321,4 +323,97 @@ func TestSyncLeaksNoString(t *testing.T) {
 
 	printed := fmt.Sprintf("%v %+v %#v", src, src, src)
 	assert.NotContains(t, printed, testToken)
+}
+
+func TestSignalsLeakNoString(t *testing.T) {
+	t.Parallel()
+
+	const secretDefinition = `labels = "LEAK-jql"`
+
+	issuePage := markLeaves(t, `{"startAt":0,"maxResults":2,"total":1,"warningMessages":[],"issues":[`+testFullIssue+`]}`,
+		allowedIssuePaths("issues[].")...)
+	project := markLeaves(t, testProjectBody, "id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name")
+	components := markLeaves(t, testProjectComponentsBody, "[].id", "[].name")
+	for _, document := range []string{issuePage, project, components} {
+		require.Contains(t, document, leakMarker)
+	}
+
+	secretInvalid := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
+	failing := projectQuery(testProjectID, "("+secretDefinition+") AND labels = failing")
+	fake := newFakeJira(map[string][]fakeResponse{
+		getRoute("/serverInfo", nil):              {{body: dataCenterServerInfo}},
+		getRoute("/field", nil):                   {{body: markedFieldList(t)}},
+		getRoute("/project/PROJ", nil):            {{body: project}},
+		getRoute("/project/PROJ/components", nil): {{body: components}},
+		getRoute(searchPath, validationQuery(secretInvalid)): {
+			{status: http.StatusBadRequest, body: `{"errorMessages":["The value 'LEAK-400' does not exist for the field 'labels'."],"errors":{"jql":"LEAK-400"}}`},
+		},
+		getRoute(searchPath, url.Values{"jql": {failing}, "maxResults": {"0"}}): {
+			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
+		},
+		http.MethodGet + " " + testAPIRoot + searchPath: {{body: issuePage}},
+	})
+	src, _ := newTestSource(t, fake, func(s *settings) {
+		s.definitions["secret"] = secretDefinition
+		s.slaDays = map[string]int{"High": 1}
+	})
+
+	metric := func(name, aggregation string, extra map[string]any) any {
+		definition := map[string]any{"name": name, "jql": "${secret}", "aggregation": aggregation}
+		maps.Copy(definition, extra)
+		return definition
+	}
+	everyKind := make([]any, 0, len(groupByNames)+7)
+	everyKind = append(everyKind,
+		metric("total", "count", nil),
+		metric("oldest", "oldest", nil),
+		metric("latest", "lastUpdated", nil),
+		metric("olderThanDays", "countOlderThan", map[string]any{"days": 1}),
+		metric("outOfSla", "countOlderThan", map[string]any{"groupBy": "priority"}),
+		metric("created", "countInWindow", map[string]any{"field": "created", "days": 30, "groupBy": "label"}),
+		metric("resolution", "averageResolutionDays", map[string]any{"days": 30}),
+	)
+	for _, groupBy := range groupByNames {
+		everyKind = append(everyKind, metric("by"+strings.ToUpper(groupBy[:1])+groupBy[1:], "count", map[string]any{"groupBy": groupBy}))
+	}
+	typesToSync := map[string]source.MappingExtras{
+		issueAggregateType: {
+			"every-kind": {"maxGroups": 1, "metrics": everyKind},
+			"failing":    {"metrics": []any{map[string]any{"name": "failing", "jql": "${secret} AND labels = failing", "aggregation": "count"}}},
+		},
+		qualitySignalsType:  {"per-component": {"scope": "component", "metrics": []any{metric("total", "count", map[string]any{"groupBy": "component"})}}},
+		securitySignalsType: {"secret-invalid": {"metrics": []any{map[string]any{"name": "invalid", "jql": "${secret} AND ${bug}", "aggregation": "count"}}}},
+	}
+
+	ctx, logs := contextWithLogger(t)
+	results := make(chan source.Data, 100)
+	err := src.StartSyncProcess(ctx, typesToSync, results)
+	close(results)
+
+	require.ErrorIs(t, err, ErrJiraSource)
+	assert.ErrorContains(t, err, "mapping secret-invalid: metric invalid: the query is invalid")
+	assert.ErrorContains(t, err, "project PROJ: issueAggregate: metric failing: jira API returned status 500")
+	assertNoMarker(t, err.Error())
+
+	sentSecret := false
+	for _, request := range fake.recorded() {
+		if request.query.Get("validateQuery") == "" && strings.Contains(request.query.Get("jql"), leakMarker) {
+			sentSecret = true
+		}
+	}
+	assert.True(t, sentSecret, "the reads send the query holding the marked definition")
+
+	data := collectData(t, results)
+	assert.Equal(t, map[string]int{issueAggregateType: 1, qualitySignalsType: 2}, countByType(data))
+	for _, d := range data {
+		encoded, marshalErr := json.Marshal(d)
+		require.NoError(t, marshalErr)
+		assertNoMarker(t, string(encoded))
+	}
+	aggregate := byType(data, issueAggregateType)[0]
+	assert.Len(t, metricsOf(t, aggregate), len(everyKind), "every metric is computed")
+
+	assert.Contains(t, logs.String(), "a signals item cannot be computed, it is withheld")
+	assert.Contains(t, logs.String(), "a metric has more groups than its bound")
+	assertNoMarker(t, logs.String())
 }

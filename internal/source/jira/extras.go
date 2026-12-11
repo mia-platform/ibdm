@@ -30,10 +30,16 @@ const (
 // extraKeys lists, for every data type, the extra keys its mappings may declare. A key absent
 // from a mapping takes the value of the configuration.
 var extraKeys = map[string][]string{
-	projectType:   nil,
-	componentType: nil,
-	issueType:     {extraJQL, extraFields},
+	projectType:         nil,
+	componentType:       nil,
+	issueType:           {extraJQL, extraFields},
+	qualitySignalsType:  signalsExtraKeys,
+	securitySignalsType: signalsExtraKeys,
+	issueAggregateType:  signalsExtraKeys,
 }
+
+// signalsExtraKeys lists the extra keys of the signals data types.
+var signalsExtraKeys = []string{extraScope, extraMetrics, extraMaxGroups}
 
 var (
 	// errUnknownExtraKey is wrapped in the error of a mapping declaring an extra key its data

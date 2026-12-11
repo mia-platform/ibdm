@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
@@ -23,13 +24,16 @@ const (
 
 // knownTypes lists every data type the source can emit, in the order a sync reads them for a
 // project.
-var knownTypes = []string{projectType, componentType, issueType}
+var knownTypes = []string{projectType, componentType, issueType, qualitySignalsType, securitySignalsType, issueAggregateType}
 
 // summaryKeys names the count of every data type in the line that ends a sync.
 var summaryKeys = map[string]string{
-	projectType:   "projects",
-	componentType: "components",
-	issueType:     "issues",
+	projectType:         "projects",
+	componentType:       "components",
+	issueType:           "issues",
+	qualitySignalsType:  "qualitySignals",
+	securitySignalsType: "securitySignals",
+	issueAggregateType:  "issueAggregates",
 }
 
 // StartSyncProcess implements source.SyncableSource. It checks the connection, validates the
@@ -67,7 +71,14 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 	workCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	run := &syncRun{source: s, results: results, log: log, cancel: cancel, emitted: make(map[string]int)}
+	run := &syncRun{
+		source:    s,
+		results:   results,
+		log:       log,
+		cancel:    cancel,
+		emitted:   make(map[string]int),
+		validated: make(map[string]error),
+	}
 	reads := run.prepare(workCtx, typesToSync)
 	if reads.readsAnything() && workCtx.Err() == nil {
 		run.syncProjects(workCtx, reads)
@@ -100,11 +111,13 @@ type syncReads struct {
 	project   emission
 	component emission
 	issues    []issueGroup
+	// signals lists the signals items of every signals data type, in the order of signalsTypes.
+	signals []signalsGroup
 }
 
 // readsAnything reports whether anything is read for the projects.
 func (p syncReads) readsAnything() bool {
-	return p.project.enabled || p.component.enabled || len(p.issues) > 0
+	return p.project.enabled || p.component.enabled || len(p.issues) > 0 || len(p.signals) > 0
 }
 
 // syncRun is the state of one sync, shared by the workers reading the projects.
@@ -123,6 +136,11 @@ type syncRun struct {
 	emitted         map[string]int
 	failedParts     int
 	invalidMappings int
+	// withheld counts the signals items not emitted because a read failed.
+	withheld int
+	// validated holds the outcome of the validation of every query, so that each distinct
+	// query is validated once. Only the preparation, which runs alone, reads and writes it.
+	validated map[string]error
 }
 
 // prepare validates the mappings of the requested data types. An invalid mapping is logged,
@@ -137,6 +155,13 @@ func (r *syncRun) prepare(ctx context.Context, typesToSync map[string]source.Map
 	}
 	if extras, ok := typesToSync[issueType]; ok {
 		reads.issues = r.prepareIssues(ctx, extras)
+	}
+	for _, dataType := range signalsTypes {
+		extras, ok := typesToSync[dataType]
+		if !ok || ctx.Err() != nil {
+			continue
+		}
+		reads.signals = append(reads.signals, r.prepareSignals(ctx, dataType, extras)...)
 	}
 	return reads
 }
@@ -187,33 +212,46 @@ func (r *syncRun) prepareIssues(ctx context.Context, extras source.MappingExtras
 		group.mappings = append(group.mappings, name)
 	}
 
-	validated := make(map[string]error)
 	groups := make([]issueGroup, 0, len(keys))
 	for _, key := range keys {
 		group := pending[key]
-		err, done := validated[group.query.jql]
-		if !done && group.query.jql != "" {
-			err = r.source.client.validateJQL(ctx, group.query.jql)
-			validated[group.query.jql] = err
+		var err error
+		if group.query.jql != "" {
+			var stopped bool
+			if stopped, err = r.validateQuery(ctx, issueType, group.query.jql); stopped {
+				return nil
+			}
 		}
 		if err == nil {
 			group.targets = extras.Target(group.mappings)
 			groups = append(groups, *group)
 			continue
 		}
-
-		switch {
-		case errors.Is(err, ErrRateLimited):
-			r.stop("", issueType, fmt.Errorf("validating the queries: %w", err))
-			return nil
-		case ctx.Err() != nil:
-			return nil
-		}
 		for _, name := range group.mappings {
 			r.invalidMapping(issueType, name, queryValidationError(err))
 		}
 	}
 	return groups
+}
+
+// validateQuery asks Jira to validate jql, a resolved query of a mapping of dataType, once per
+// sync, and returns the outcome. It returns true when the sync must stop instead: a Retry-After
+// above the maximum wait stops it, and so does a cancellation.
+func (r *syncRun) validateQuery(ctx context.Context, dataType, jql string) (bool, error) {
+	if err, done := r.validated[jql]; done {
+		return false, err
+	}
+
+	err := r.source.client.validateJQL(ctx, jql)
+	switch {
+	case errors.Is(err, ErrRateLimited):
+		r.stop("", dataType, fmt.Errorf("validating the queries: %w", err))
+		return true, nil
+	case ctx.Err() != nil:
+		return true, nil
+	}
+	r.validated[jql] = err
+	return false, err
 }
 
 // queryValidationError describes a failed validation of a query: Jira refuses an invalid query
@@ -252,14 +290,21 @@ feed:
 	workers.Wait()
 }
 
-// emit sends an upsert of dataType carrying values and the site reference, targeted at targets.
+// emit sends an upsert of dataType carrying values and the site reference, targeted at targets,
+// at the current time.
 func (r *syncRun) emit(ctx context.Context, dataType string, values map[string]any, targets []string) error {
+	return r.emitAt(ctx, dataType, values, targets, timeSource())
+}
+
+// emitAt sends an upsert of dataType carrying values and the site reference, targeted at
+// targets, at the time at.
+func (r *syncRun) emitAt(ctx context.Context, dataType string, values map[string]any, targets []string, at time.Time) error {
 	values[siteValuesKey] = r.source.site.values()
 	data := source.Data{
 		Type:      dataType,
 		Operation: source.DataOperationUpsert,
 		Values:    values,
-		Time:      timeSource(),
+		Time:      at,
 		Mappings:  targets,
 	}
 	if err := send(ctx, r.results, data); err != nil {
@@ -296,24 +341,31 @@ func mappingLabel(dataType, name string) string {
 // the sync. A part that ended because the sync is stopping is neither logged nor collected.
 // Every other failure is logged and collected, and the sync goes on.
 func (r *syncRun) fail(ctx context.Context, key, dataType string, mappings []string, err error) {
+	r.failWith(ctx, "a part of the sync failed, it is skipped", key, dataType, mappings, err)
+}
+
+// failWith handles the failure of a part as fail does, logging message with the extra log
+// fields. It reports whether the failure was logged and collected.
+func (r *syncRun) failWith(ctx context.Context, message, key, dataType string, mappings []string, err error, extra ...any) bool {
 	switch {
 	case errors.Is(err, ErrRateLimited):
 		r.stop(key, dataType, fmt.Errorf("project %s: %s: %w", key, dataType, err))
-		return
+		return false
 	case ctx.Err() != nil:
-		return
+		return false
 	}
 
 	fields := []any{"project", key, "type", dataType, "error", err.Error()}
 	if len(mappings) > 0 && mappings[0] != "" {
 		fields = append(fields, "mapping", strings.Join(mappings, ", "))
 	}
-	r.log.Error("a part of the sync failed, it is skipped", fields...)
+	r.log.Error(message, append(fields, extra...)...)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failedParts++
 	r.errs = append(r.errs, fmt.Errorf("project %s: %s: %w", key, dataType, err))
+	return true
 }
 
 // failProject handles a project that cannot be read. A project Jira does not find is either
@@ -360,7 +412,7 @@ func (r *syncRun) finish() error {
 		fields = append(fields, summaryKeys[dataType], r.emitted[dataType])
 	}
 	fields = append(fields,
-		"withheld", 0,
+		"withheld", r.withheld,
 		"invalidMappings", r.invalidMappings,
 		"failedParts", r.failedParts,
 		"stopped", r.stopErr != nil,

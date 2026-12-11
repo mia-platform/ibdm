@@ -24,16 +24,37 @@
 //     project reference. A mapping may set its own query (extra key jql) and the fields it reads
 //     besides the fixed ones (extra key fields); every key it does not set takes the value of
 //     the configuration.
+//   - qualitySignals, securitySignals and issueAggregate: metrics computed on the work items of a
+//     project, with the project reference, the computation time (computedAt) and the metrics by
+//     name. The three types behave alike. A mapping lists its metrics (extra key metrics) and
+//     may compute them per component instead of per project (extra key scope, which adds the
+//     component reference) and bound the groups of a grouped metric (extra key maxGroups, 100
+//     by default).
+//
+// A metric selects work items with a JQL query and aggregates them: count (the number of work
+// items, read without listing them), oldest (the key, creation time and age in days of the work
+// item created first), countOlderThan (the number of work items older than a number of days, or,
+// grouped by priority, than the service level of each priority in the configuration),
+// countInWindow (the number of work items created or resolved in the last days),
+// averageResolutionDays (the average time to resolution, in days, of the work items resolved in
+// the last days) and lastUpdated (the time of the last update). A count may be grouped by
+// priority, status, status category, issue type, component, label, parent or epic: every
+// configured priority is reported, zero included, the work items without a value are counted
+// under (none), and the groups beyond the bound are counted together under (other). A metric
+// that cannot be computed for want of a configured threshold is null, and so is one about a work
+// item when none matches. The metrics of an item sharing a query share its reads.
 //
 // A query may refer to the named fragments of the configuration with ${name} placeholders, and
 // must not hold an ORDER BY clause: the work items of a project are listed in id order, which
 // lets a listing cross the result window of the site. Every distinct query is validated by Jira
-// before the projects are read. Mappings asking for the same read share it, and each work item
-// read is emitted once to all of them.
+// before the projects are read. Mappings asking for the same read share it, and each item read
+// or computed is emitted once to all of them.
 //
 // A sync never stops at the first failure: an invalid mapping is skipped, and a failing read
-// skips only what depends on it. The failures are logged and returned together at the end. A
-// Retry-After longer than the maximum wait stops the sync at once.
+// skips only what depends on it. An item of metrics is emitted whole or not at all: when a read
+// fails, that item is withheld and keeps its previous value, and the other items are emitted.
+// The failures are logged and returned together at the end. A Retry-After longer than the
+// maximum wait stops the sync at once.
 //
 // Every item is identified within its site by the site key: the configured base URL without
 // scheme, default port and trailing slash, with a lowercase host. Jira ids are unique only within
