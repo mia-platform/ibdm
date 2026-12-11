@@ -18,6 +18,13 @@
 // scheme, default port and trailing slash, with a lowercase host. Jira ids are unique only within
 // one site, so the mappings combine them with the site key.
 //
+// The source passes on no personal data. Projects, components, worklogs and webhook payloads are
+// decoded into structs that hold only the allowed fields, so people, descriptions and comments
+// are dropped while decoding. Work items keep a fixed list of system fields; a mapping may ask
+// for more fields by id or by name, and a custom field is read only when its type in the field
+// list of the site is on a fixed allow table. User and group pickers, free text, Jira Service
+// Management fields and every unknown field are refused.
+//
 // Errors and log lines never carry the token, request headers, URL queries, JQL or response
 // bodies: an error response contributes at most Jira's own error messages, bounded in size, and
 // only their number for a 400, whose messages echo the query.

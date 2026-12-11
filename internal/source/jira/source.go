@@ -18,6 +18,9 @@ type Source struct {
 	site siteRef
 	// server holds what the connection check read about the site.
 	server serverDetails
+	// fields is the field list of the site read by the connection check, which decides the
+	// fields the source reads.
+	fields *fieldCatalogue
 }
 
 // newSource returns a Source configured by s. It returns an error wrapping ErrJiraSource and
@@ -42,12 +45,13 @@ func newSource(s settings) (*Source, error) {
 // read it. It must run before the source reads anything, and returns an error wrapping
 // ErrJiraSource when the source cannot work with the site.
 func (s *Source) CheckConnection(ctx context.Context) error {
-	details, err := s.client.checkConnection(ctx)
+	details, fields, err := s.client.checkConnection(ctx)
 	if err != nil {
 		return handleErr(err)
 	}
 
 	s.server = details
+	s.fields = fields
 	return nil
 }
 

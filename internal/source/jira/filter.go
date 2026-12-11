@@ -1,0 +1,429 @@
+// Copyright Mia srl
+// SPDX-License-Identifier: AGPL-3.0-only or Commercial
+
+package jira
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mia-platform/ibdm/internal/logger"
+)
+
+// The resources below are decoded into structs that hold only the allowed fields, so that
+// everything else in a Jira response, including every person and every free text, is dropped
+// by the JSON decoder and never reaches an emission, a log line or an error.
+
+// jiraTimeLayouts are the layouts of the dates and times Jira returns, tried in order: a date
+// and time with milliseconds and a numeric zone, RFC 3339, and a date alone.
+var jiraTimeLayouts = []string{
+	"2006-01-02T15:04:05.000-0700",
+	time.RFC3339Nano,
+	time.DateOnly,
+}
+
+// errInvalidTime is returned for a date or time in none of jiraTimeLayouts. It never carries
+// the text that failed to parse.
+var errInvalidTime = errors.New("invalid jira date or time")
+
+// errInvalidID is returned for an id that is neither a string nor a number.
+var errInvalidID = errors.New("invalid jira id")
+
+// jiraTime is a date or a date and time read from Jira. A date alone is midnight UTC. It is
+// written as an RFC 3339 UTC string.
+type jiraTime struct {
+	time.Time
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (t *jiraTime) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return errInvalidTime
+	}
+	for _, layout := range jiraTimeLayouts {
+		if parsed, err := time.Parse(layout, text); err == nil {
+			t.Time = parsed
+			return nil
+		}
+	}
+	return errInvalidTime
+}
+
+// MarshalJSON implements json.Marshaler.
+func (t jiraTime) MarshalJSON() ([]byte, error) {
+	return json.Marshal(t.UTC().Format(time.RFC3339))
+}
+
+// flexibleID is a Jira id, which some resources give as a string and others as a number. It is
+// always written as a string.
+type flexibleID string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (id *flexibleID) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return errInvalidID
+	}
+	switch typed := value.(type) {
+	case string:
+		*id = flexibleID(typed)
+	case json.Number:
+		*id = flexibleID(typed.String())
+	case nil:
+		*id = ""
+	default:
+		return errInvalidID
+	}
+	return nil
+}
+
+// idName is an object reduced to its id and name: an issue type, a component or a version.
+type idName struct {
+	ID   flexibleID `json:"id"`
+	Name string     `json:"name"`
+}
+
+// idKey is a project or a work item reduced to its id and key.
+type idKey struct {
+	ID  flexibleID `json:"id"`
+	Key string     `json:"key"`
+}
+
+// nameRef is an object reduced to its name: a priority, a resolution or a security level.
+type nameRef struct {
+	Name string `json:"name"`
+}
+
+// keyRef is a work item reduced to its key.
+type keyRef struct {
+	Key string `json:"key"`
+}
+
+// option is a select option reduced to its id and value.
+type option struct {
+	ID    flexibleID `json:"id"`
+	Value string     `json:"value"`
+}
+
+// optionWithChild is a cascading select option with its child option, null when none is set.
+type optionWithChild struct {
+	ID    flexibleID `json:"id"`
+	Value string     `json:"value"`
+	Child *option    `json:"child"`
+}
+
+// issueStatus is a work item status reduced to its name and the key of its category.
+type issueStatus struct {
+	Name     string `json:"name"`
+	Category string `json:"category"`
+}
+
+// jiraStatus is a status as Jira returns it, reduced to what issueStatus keeps.
+type jiraStatus struct {
+	Name           string `json:"name"`
+	StatusCategory struct {
+		Key string `json:"key"`
+	} `json:"statusCategory"`
+}
+
+// jiraProject is a project reduced to the allowed fields: its lead and description are dropped.
+type jiraProject struct {
+	ID              flexibleID `json:"id"`
+	Key             string     `json:"key"`
+	Name            string     `json:"name"`
+	ProjectTypeKey  string     `json:"projectTypeKey"`
+	ProjectCategory *idName    `json:"projectCategory"`
+	Archived        bool       `json:"archived"`
+}
+
+// jiraComponent is a component reduced to the allowed fields: its lead, assignee and
+// description are dropped.
+type jiraComponent struct {
+	ID        flexibleID `json:"id"`
+	Name      string     `json:"name"`
+	ProjectID flexibleID `json:"projectId"`
+	Archived  bool       `json:"archived"`
+}
+
+// jiraWorklog is a worklog reduced to when it started and how long it lasted: its author and
+// comment are dropped.
+type jiraWorklog struct {
+	Started          *jiraTime `json:"started"`
+	TimeSpentSeconds int64     `json:"timeSpentSeconds"`
+}
+
+// worklogPage is a page of the worklogs of a work item.
+type worklogPage struct {
+	pageInfo
+
+	Worklogs []jiraWorklog `json:"worklogs"`
+}
+
+// webhookPayload is a webhook delivery reduced to the event name and the ids that tell what
+// changed: the bodies of work items, worklogs and people are dropped.
+type webhookPayload struct {
+	WebhookEvent string `json:"webhookEvent"`
+	Issue        *struct {
+		ID flexibleID `json:"id"`
+	} `json:"issue"`
+	Project *struct {
+		ID  flexibleID `json:"id"`
+		Key string     `json:"key"`
+	} `json:"project"`
+	Worklog *struct {
+		IssueID flexibleID `json:"issueId"`
+	} `json:"worklog"`
+}
+
+// decodeWebhookPayload decodes a webhook delivery. The error never carries the body.
+func decodeWebhookPayload(body []byte) (webhookPayload, error) {
+	var payload webhookPayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return webhookPayload{}, errors.New("failed to decode the webhook payload")
+	}
+	return payload, nil
+}
+
+// issueValues is a work item reduced to the allowed system fields and its epic. Absent values
+// are null and absent lists are empty, so every key is always present.
+type issueValues struct {
+	ID            flexibleID   `json:"id"`
+	Key           string       `json:"key"`
+	IssueType     *idName      `json:"issueType"`
+	Status        *issueStatus `json:"status"`
+	Priority      *nameRef     `json:"priority"`
+	Resolution    *nameRef     `json:"resolution"`
+	Created       *jiraTime    `json:"created"`
+	Updated       *jiraTime    `json:"updated"`
+	Resolved      *jiraTime    `json:"resolved"`
+	Due           *jiraTime    `json:"due"`
+	Labels        []string     `json:"labels"`
+	Components    []idName     `json:"components"`
+	FixVersions   []idName     `json:"fixVersions"`
+	Versions      []idName     `json:"versions"`
+	SecurityLevel *nameRef     `json:"securityLevel"`
+	Parent        *idKey       `json:"parent"`
+	Epic          *keyRef      `json:"epic"`
+}
+
+// issueRecord is a decoded work item: its allowed system fields, its project, and the fields a
+// mapping selected, keyed by id and by name.
+type issueRecord struct {
+	Issue        issueValues    `json:"issue"`
+	Project      *idKey         `json:"project"`
+	Fields       map[string]any `json:"fields"`
+	FieldsByName map[string]any `json:"fieldsByName"`
+}
+
+// rawIssue is a work item as Jira returns it, its fields not decoded yet.
+type rawIssue struct {
+	ID     flexibleID                 `json:"id"`
+	Key    string                     `json:"key"`
+	Fields map[string]json.RawMessage `json:"fields"`
+}
+
+// decodeIssue decodes a work item of a search or of a single read, keeping only the allowed
+// system fields, its epic and the fields of selection. A field of the response that is not
+// allowed is dropped with a warning naming its id. A selected field whose value cannot be
+// decoded is null, with a warning naming its id. The errors name field and work item ids only.
+func (c *fieldCatalogue) decodeIssue(ctx context.Context, data []byte, selection fieldSelection) (issueRecord, error) {
+	log := logger.FromContext(ctx).WithName(loggerName)
+
+	var raw rawIssue
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return issueRecord{}, errors.New("failed to decode a work item")
+	}
+
+	values, project, err := c.decodeSystemFields(raw)
+	if err != nil {
+		return issueRecord{}, err
+	}
+
+	record := issueRecord{
+		Issue:        values,
+		Project:      project,
+		Fields:       make(map[string]any, len(selection.fields)),
+		FieldsByName: make(map[string]any, len(selection.fields)),
+	}
+
+	allowed := make(map[string]bool, len(systemFieldKinds)+len(selection.fields)+1)
+	for id := range systemFieldKinds {
+		allowed[id] = true
+	}
+	if c.epicLinkID != "" {
+		allowed[c.epicLinkID] = true
+	}
+
+	for _, field := range selection.fields {
+		allowed[field.id] = true
+		value, err := decodeValue(field.kind, raw.Fields[field.id])
+		if err != nil {
+			log.Warn("a field of a work item cannot be decoded, it is left empty", "issue", string(raw.ID), "field", field.id)
+			value = nil
+		}
+		record.Fields[field.id] = value
+		if field.name != "" {
+			record.FieldsByName[field.name] = value
+		}
+	}
+
+	var dropped []string
+	for id := range raw.Fields {
+		if !allowed[id] {
+			dropped = append(dropped, id)
+		}
+	}
+	if len(dropped) > 0 {
+		slices.Sort(dropped)
+		log.Warn("fields of a work item are not allowed and were dropped", "issue", string(raw.ID), "fields", strings.Join(dropped, ", "))
+	}
+
+	return record, nil
+}
+
+// decodeSystemFields decodes the allowed system fields and the epic of raw.
+func (c *fieldCatalogue) decodeSystemFields(raw rawIssue) (issueValues, *idKey, error) {
+	values := issueValues{ID: raw.ID, Key: raw.Key}
+	var project *idKey
+
+	targets := []struct {
+		id     string
+		target any
+	}{
+		{fieldIssueType, &values.IssueType},
+		{fieldPriority, &values.Priority},
+		{fieldResolution, &values.Resolution},
+		{fieldCreated, &values.Created},
+		{fieldUpdated, &values.Updated},
+		{fieldResolved, &values.Resolved},
+		{fieldDue, &values.Due},
+		{fieldLabels, &values.Labels},
+		{fieldComponents, &values.Components},
+		{fieldFixVersions, &values.FixVersions},
+		{fieldVersions, &values.Versions},
+		{fieldSecurityLevel, &values.SecurityLevel},
+		{fieldParent, &values.Parent},
+		{fieldProject, &project},
+	}
+	for _, target := range targets {
+		if err := decodeField(raw.Fields[target.id], target.target); err != nil {
+			return issueValues{}, nil, fmt.Errorf("failed to decode field %s of work item %s", target.id, raw.ID)
+		}
+	}
+
+	status, err := decodeValue(kindStatus, raw.Fields[fieldStatus])
+	if err != nil {
+		return issueValues{}, nil, fmt.Errorf("failed to decode field %s of work item %s", fieldStatus, raw.ID)
+	}
+	if status != nil {
+		values.Status = new(status.(issueStatus))
+	}
+
+	if c.epicLinkID != "" {
+		epic, err := decodeValue(kindEpicLink, raw.Fields[c.epicLinkID])
+		if err != nil {
+			return issueValues{}, nil, fmt.Errorf("failed to decode field %s of work item %s", c.epicLinkID, raw.ID)
+		}
+		if epic != nil {
+			values.Epic = new(epic.(keyRef))
+		}
+	}
+
+	values.Labels = nonNil(values.Labels)
+	values.Components = nonNil(values.Components)
+	values.FixVersions = nonNil(values.FixVersions)
+	values.Versions = nonNil(values.Versions)
+
+	return values, project, nil
+}
+
+// valueDecoders decodes the value of a field by its kind.
+var valueDecoders = map[valueKind]func(json.RawMessage) (any, error){
+	kindNumber:          decoderOf[float64],
+	kindTime:            decoderOf[jiraTime],
+	kindString:          decoderOf[string],
+	kindStringList:      decoderOf[[]string],
+	kindOption:          decoderOf[option],
+	kindOptionWithChild: decoderOf[optionWithChild],
+	kindOptionList:      decoderOf[[]option],
+	kindIDName:          decoderOf[idName],
+	kindIDNameList:      decoderOf[[]idName],
+	kindIDKey:           decoderOf[idKey],
+	kindName:            decoderOf[nameRef],
+	kindStatus:          decodeStatus,
+	kindEpicLink:        decodeEpicLink,
+}
+
+// decodeValue decodes the value of a field of the given kind. A missing or null value is nil.
+func decodeValue(kind valueKind, raw json.RawMessage) (any, error) {
+	decoder, ok := valueDecoders[kind]
+	if !ok {
+		return nil, errFieldNotAllowed
+	}
+	if isNull(raw) {
+		return nil, nil
+	}
+	return decoder(raw)
+}
+
+// decoderOf decodes raw into a value of type T.
+func decoderOf[T any](raw json.RawMessage) (any, error) {
+	return decodeAs[T](raw)
+}
+
+// decodeStatus decodes a status into its name and the key of its category.
+func decodeStatus(raw json.RawMessage) (any, error) {
+	status, err := decodeAs[jiraStatus](raw)
+	if err != nil {
+		return nil, err
+	}
+	return issueStatus{Name: status.Name, Category: status.StatusCategory.Key}, nil
+}
+
+// decodeEpicLink decodes the Epic Link value, a work item key.
+func decodeEpicLink(raw json.RawMessage) (any, error) {
+	key, err := decodeAs[string](raw)
+	if err != nil {
+		return nil, err
+	}
+	return keyRef{Key: key}, nil
+}
+
+// decodeAs decodes raw into a value of type T.
+func decodeAs[T any](raw json.RawMessage) (T, error) {
+	var value T
+	err := json.Unmarshal(raw, &value)
+	return value, err
+}
+
+// decodeField decodes raw into target, leaving target untouched when raw is missing or null.
+func decodeField(raw json.RawMessage, target any) error {
+	if isNull(raw) {
+		return nil
+	}
+	return json.Unmarshal(raw, target)
+}
+
+// isNull reports whether raw is missing or the JSON null.
+func isNull(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
+}
+
+// nonNil returns list, or an empty list when it is nil, so that it is written as [] in JSON.
+func nonNil[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
+}

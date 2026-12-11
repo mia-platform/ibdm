@@ -44,29 +44,30 @@ type serverDetails struct {
 
 // checkConnection reads the server information, when the site lets the token read it, and
 // refuses Jira Cloud and versions older than minimumVersion. It then reads the field list, the
-// first read that needs a valid token: a refused token fails the check at once.
-func (c *client) checkConnection(ctx context.Context) (serverDetails, error) {
+// first read that needs a valid token: a refused token fails the check at once. The field list
+// is returned as the catalogue that decides which fields the source reads.
+func (c *client) checkConnection(ctx context.Context) (serverDetails, *fieldCatalogue, error) {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
 	details, err := c.readServerInfo(ctx)
 	if err != nil {
 		code, ok := statusCode(err)
 		if !ok || (code != http.StatusUnauthorized && code != http.StatusForbidden && code != http.StatusNotFound) {
-			return serverDetails{}, fmt.Errorf("connection check: %w", err)
+			return serverDetails{}, nil, fmt.Errorf("connection check: %w", err)
 		}
 		log.Warn("the server information cannot be read, the jira version is not checked", "path", serverInfoPath, "status", code)
 	}
 
-	var fields []json.RawMessage
+	var fields []fieldDefinition
 	if err := c.getJSON(ctx, fieldPath, nil, &fields); err != nil {
 		if code, ok := statusCode(err); ok && (code == http.StatusUnauthorized || code == http.StatusForbidden) {
-			return serverDetails{}, fmt.Errorf("connection check: the personal access token cannot read jira: %w", err)
+			return serverDetails{}, nil, fmt.Errorf("connection check: the personal access token cannot read jira: %w", err)
 		}
-		return serverDetails{}, fmt.Errorf("connection check: %w", err)
+		return serverDetails{}, nil, fmt.Errorf("connection check: %w", err)
 	}
 
-	log.Debug("connection to jira checked", "version", details.version)
-	return details, nil
+	log.Debug("connection to jira checked", "version", details.version, "fields", len(fields))
+	return details, newFieldCatalogue(ctx, fields), nil
 }
 
 // readServerInfo reads the server information and checks that the site is a supported Data
