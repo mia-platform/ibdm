@@ -16,6 +16,7 @@
   {"id": "components", "name": "Component/s", "custom": false, "navigable": true, "searchable": true, "schema": {"type": "array", "items": "component", "system": "components"}},
   {"id": "fixVersions", "name": "Fix Version/s", "custom": false, "navigable": true, "searchable": true, "schema": {"type": "array", "items": "version", "system": "fixVersions"}},
   {"id": "versions", "name": "Affects Version/s", "custom": false, "navigable": true, "searchable": true, "schema": {"type": "array", "items": "version", "system": "versions"}},
+  {"id": "security", "name": "Security Level", "custom": false, "navigable": true, "searchable": true, "schema": {"type": "securitylevel", "system": "security"}},
   {"id": "project", "name": "Project", "custom": false, "navigable": true, "searchable": true, "schema": {"type": "project", "system": "project"}},
   {"id": "customfield_10008", "name": "Epic Link", "custom": true, "navigable": true, "searchable": true, "schema": {"type": "any", "custom": "com.pyxis.greenhopper.jira:gh-epic-link", "customId": 10008}},
   {"id": "customfield_10010", "name": "Story Points", "custom": true, "navigable": true, "searchable": true, "schema": {"type": "number", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:float", "customId": 10010}},

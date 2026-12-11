@@ -63,7 +63,7 @@ const (
 	fieldVersions      = "versions"
 	fieldParent        = "parent"
 	fieldProject       = "project"
-	fieldSecurityLevel = "securitylevel"
+	fieldSecurityLevel = "security"
 )
 
 // errFieldNotAllowed is wrapped in the error of a field selection naming a field the source

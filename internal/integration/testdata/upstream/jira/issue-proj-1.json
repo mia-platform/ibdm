@@ -69,6 +69,12 @@
     ],
     "fixVersions": [],
     "versions": [],
+    "security": {
+      "self": "https://jira.example.com/rest/api/2/securitylevel/10000",
+      "id": "10000",
+      "name": "Internal",
+      "description": "LEAK-security-description-proj1"
+    },
     "parent": null,
     "project": {
       "self": "https://jira.example.com/rest/api/2/project/10000",

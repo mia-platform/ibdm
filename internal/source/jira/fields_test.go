@@ -285,7 +285,7 @@ func TestRequestFields(t *testing.T) {
 
 	assert.Equal(t, []string{
 		"components", "created", "customfield_10008", "customfield_10010", "duedate", "fixVersions", "issuetype",
-		"labels", "parent", "priority", "project", "resolution", "resolutiondate", "securitylevel", "status",
+		"labels", "parent", "priority", "project", "resolution", "resolutiondate", "security", "status",
 		"updated", "versions",
 	}, catalogue.requestFields(selection))
 

@@ -61,7 +61,7 @@ func issueJSON(id int, projectID, projectKey string) string {
 		"priority":{"name":"Medium"},"resolution":null,
 		"created":"2026-01-10T09:30:00.000+0100","updated":"2026-01-15T10:00:00.000+0000","resolutiondate":null,"duedate":null,
 		"labels":["backend"],"components":[{"id":"10100","name":"api"}],"fixVersions":[],"versions":[],
-		"securitylevel":null,"parent":null,"project":{"id":"%s","key":"%s"},
+		"security":null,"parent":null,"project":{"id":"%s","key":"%s"},
 		"customfield_10008":"PROJ-1","customfield_10010":3}}`, id, projectKey, id-10000, projectID, projectKey)
 }
 

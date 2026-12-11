@@ -47,7 +47,7 @@ const testFullIssue = `{
 		"components": [{"id": "10100", "name": "api", "description": "my component description", "lead": {"name": "my-user"}}],
 		"fixVersions": [{"id": "10200", "name": "1.0.0", "description": "my version description", "released": false}],
 		"versions": [{"id": "10201", "name": "0.9.0", "description": "my version description"}],
-		"securitylevel": {"id": "10300", "name": "Internal", "description": "my level description"},
+		"security": {"self": "https://jira.example.com/rest/api/2/securitylevel/10300", "id": "10300", "name": "Internal", "description": "my level description"},
 		"parent": {"id": "10000", "key": "PROJ-1", "fields": {"summary": "my parent summary", "assignee": {"name": "my-user"}}},
 		"project": {"id": "10000", "key": "PROJ", "name": "My Project", "projectCategory": {"name": "my category"}},
 		"customfield_10008": "PROJ-1",

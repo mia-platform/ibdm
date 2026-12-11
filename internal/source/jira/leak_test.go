@@ -67,7 +67,7 @@ func allowedIssuePaths(prefix string) []string {
 		"id", "key",
 		"fields.issuetype.id", "fields.issuetype.name",
 		"fields.status.name", "fields.status.statusCategory.key",
-		"fields.priority.name", "fields.resolution.name", "fields.securitylevel.name",
+		"fields.priority.name", "fields.resolution.name", "fields.security.name",
 		"fields.created", "fields.updated", "fields.resolutiondate", "fields.duedate",
 		"fields.labels[]",
 		"fields.components[].id", "fields.components[].name",
@@ -276,7 +276,7 @@ func TestSyncLeaksNoString(t *testing.T) {
 
 	everyAllowedField := []any{
 		"issuetype", "status", "priority", "resolution", "created", "updated", "resolutiondate", "duedate", "labels",
-		"components", "fixVersions", "versions", "parent", "project", "securitylevel",
+		"components", "fixVersions", "versions", "parent", "project", "security",
 		"customfield_10008", "customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
 	}
 	typesToSync := map[string]source.MappingExtras{
@@ -505,7 +505,7 @@ func TestWebhookLeaksNoString(t *testing.T) {
 	secretInvalid := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
 	everyAllowedField := []any{
 		"issuetype", "status", "priority", "resolution", "created", "updated", "resolutiondate", "duedate", "labels",
-		"components", "fixVersions", "versions", "parent", "project", "securitylevel",
+		"components", "fixVersions", "versions", "parent", "project", "security",
 		"customfield_10008", "customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
 	}
 
