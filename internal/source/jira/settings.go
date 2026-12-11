@@ -6,7 +6,10 @@ package jira
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -29,7 +32,24 @@ const (
 
 	// redactedText replaces the value of a credential wherever it is printed.
 	redactedText = "[redacted]"
+
+	// defaultIssuesJQL selects the work items emitted by the issue data type when a mapping does
+	// not choose them.
+	defaultIssuesJQL = "issuetype = Story"
 )
+
+// defaultDefinitions are the named JQL fragments the queries of the mappings refer to with
+// placeholders, written for the issue types, statuses and priorities of a site with Jira's own
+// defaults. The configuration of a site replaces any of them.
+var defaultDefinitions = map[string]string{
+	"bug":      "issuetype = Bug",
+	"open":     "statusCategory != Done",
+	"critical": "priority = Highest",
+	"security": "labels = security OR level is not EMPTY",
+}
+
+// definitionNamePattern is the form of the name of a definition.
+var definitionNamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*$`)
 
 // settings holds the resolved configuration of the source.
 type settings struct {
@@ -45,6 +65,22 @@ type settings struct {
 	maxConcurrency int
 	// retry configures the retries of the requests Jira refuses because of rate limiting.
 	retry retrySettings
+	// projectKeys lists the keys of the projects the source reads.
+	projectKeys []string
+	// definitions maps the name of a JQL fragment to the fragment, which the queries of the
+	// mappings refer to with a ${name} placeholder.
+	definitions map[string]string
+	// issues holds the work item selection used when a mapping of the issue data type does not
+	// choose its own.
+	issues issueSettings
+}
+
+// issueSettings is the default work item selection of the issue data type.
+type issueSettings struct {
+	// jql selects the work items of a project, placeholders included.
+	jql string
+	// fields lists the fields read besides the fixed ones, by id or by name.
+	fields []string
 }
 
 // retrySettings configures the retries of the requests Jira refuses because of rate limiting.
@@ -56,9 +92,9 @@ type retrySettings struct {
 	maxWait time.Duration
 }
 
-// newSettings returns the settings for the site at baseURL read with token, with the default
-// limits.
-func newSettings(baseURL string, token credential) settings {
+// newSettings returns the settings for the projects with projectKeys of the site at baseURL read
+// with token, with the default limits, definitions and work item selection.
+func newSettings(baseURL string, token credential, projectKeys ...string) settings {
 	return settings{
 		baseURL:        baseURL,
 		token:          token,
@@ -69,6 +105,9 @@ func newSettings(baseURL string, token credential) settings {
 			maxAttempts: defaultRetryMaxAttempts,
 			maxWait:     defaultRetryMaxWait,
 		},
+		projectKeys: projectKeys,
+		definitions: maps.Clone(defaultDefinitions),
+		issues:      issueSettings{jql: defaultIssuesJQL},
 	}
 }
 
@@ -94,6 +133,37 @@ func (s settings) validate() error {
 		return fmt.Errorf("%w: the maximum retry wait must not be negative", ErrInvalidSettings)
 	}
 
+	if err := validateProjectKeys(s.projectKeys); err != nil {
+		return err
+	}
+	return validateDefinitions(s.definitions)
+}
+
+// validateProjectKeys checks that keys names at least one project and no empty key.
+func validateProjectKeys(keys []string) error {
+	if len(keys) == 0 {
+		return fmt.Errorf("%w: no project key is configured", ErrInvalidSettings)
+	}
+	if slices.Contains(keys, "") {
+		return fmt.Errorf("%w: a project key is empty", ErrInvalidSettings)
+	}
+	return nil
+}
+
+// validateDefinitions checks the name of every definition and that every fragment is not empty
+// and holds no placeholder. The errors name the definition, never its fragment.
+func validateDefinitions(definitions map[string]string) error {
+	for _, name := range slices.Sorted(maps.Keys(definitions)) {
+		fragment := definitions[name]
+		switch {
+		case !definitionNamePattern.MatchString(name):
+			return fmt.Errorf("%w: a definition name is not made of letters and digits", ErrInvalidSettings)
+		case strings.TrimSpace(fragment) == "":
+			return fmt.Errorf("%w: definition %s is empty", ErrInvalidSettings, name)
+		case strings.Contains(fragment, placeholderStart):
+			return fmt.Errorf("%w: definition %s holds a placeholder", ErrInvalidSettings, name)
+		}
+	}
 	return nil
 }
 

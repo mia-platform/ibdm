@@ -24,10 +24,17 @@ const (
 	testAPIRoot  = "/rest/api/2"
 	testJQL      = "project = PROJ AND summary ~ \"my secret words\""
 	testPageSize = 2
+
+	testProjectKey = "PROJ"
+	testOtherKey   = "OPS"
 )
 
-// testFixedTime is the time of the fake clock of the retry policy.
+// testFixedTime is the time of the fake clock of the retry policy and of the emissions.
 var testFixedTime = time.Date(2026, time.January, 15, 10, 0, 0, 0, time.UTC)
+
+func init() {
+	timeSource = func() time.Time { return testFixedTime }
+}
 
 // fakeResponse is the canned response of a fake Jira route.
 type fakeResponse struct {
@@ -190,7 +197,7 @@ func newTestSource(t *testing.T, handler http.Handler, options ...func(*settings
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	s := newSettings(server.URL, newCredential(testToken))
+	s := newSettings(server.URL, newCredential(testToken), testProjectKey)
 	s.httpTimeout = 5 * time.Second
 	s.pageSize = testPageSize
 	for _, option := range options {

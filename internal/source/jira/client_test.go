@@ -461,7 +461,7 @@ func TestGetJSONTransportErrorsLeaveTheQueryOut(t *testing.T) {
 		server := httptest.NewServer(http.NotFoundHandler())
 		server.Close()
 
-		src, err := newSource(newSettings(server.URL, newCredential(testToken)))
+		src, err := newSource(newSettings(server.URL, newCredential(testToken), testProjectKey))
 		require.NoError(t, err)
 
 		var out namedValue

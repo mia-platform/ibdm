@@ -87,14 +87,20 @@ func TestCredentialIsEmpty(t *testing.T) {
 func TestNewSettingsDefaults(t *testing.T) {
 	t.Parallel()
 
-	s := newSettings("https://jira.example.com", newCredential(testToken))
+	s := newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
 	assert.Equal(t, "https://jira.example.com", s.baseURL)
 	assert.Equal(t, testToken, s.token.reveal())
 	assert.Equal(t, defaultHTTPTimeout, s.httpTimeout)
 	assert.Equal(t, defaultPageSize, s.pageSize)
 	assert.Equal(t, defaultMaxConcurrency, s.maxConcurrency)
 	assert.Equal(t, retrySettings{maxAttempts: defaultRetryMaxAttempts, maxWait: defaultRetryMaxWait}, s.retry)
+	assert.Equal(t, []string{testProjectKey}, s.projectKeys)
+	assert.Equal(t, defaultDefinitions, s.definitions)
+	assert.Equal(t, issueSettings{jql: defaultIssuesJQL}, s.issues)
 	require.NoError(t, s.validate())
+
+	s.definitions["bug"] = "issuetype = Defect"
+	assert.Equal(t, "issuetype = Bug", defaultDefinitions["bug"], "the defaults are copied, never shared")
 }
 
 func TestAPIRoot(t *testing.T) {

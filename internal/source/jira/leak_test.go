@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mia-platform/ibdm/internal/source"
 )
 
 // leakMarker starts the text that replaces every string the source must never pass on.
@@ -56,44 +58,10 @@ func markLeaves(t *testing.T, document string, allowed ...string) string {
 	return string(marked)
 }
 
-// assertNoMarker asserts that text holds no leak marker.
-func assertNoMarker(t *testing.T, text string) {
-	t.Helper()
-
-	assert.NotContains(t, text, leakMarker)
-}
-
-func TestDecodersDropEveryNotAllowedString(t *testing.T) {
-	t.Parallel()
-
-	ctx, logs := contextWithLogger(t)
-
-	// The names of the allowed fields are the keys of fieldsByName: only the names of the
-	// denied fields are marked.
-	fieldList := markLeaves(t, testFieldList,
-		"[].id", "[].name", "[].schema.type", "[].schema.items", "[].schema.custom", "[].schema.system",
-	)
-	var definitions []fieldDefinition
-	require.NoError(t, json.Unmarshal([]byte(fieldList), &definitions))
-	for i, definition := range definitions {
-		_, system := systemFieldKinds[definition.ID]
-		if !system && (!definition.Custom || customFieldKind(definition.Schema) == kindDenied) {
-			definitions[i].Name = leakMarker + "name-" + definition.ID
-		}
-	}
-	catalogue := newFieldCatalogue(ctx, definitions)
-
-	var requested []string
-	for _, definition := range definitions {
-		if _, err := catalogue.selectFields(ctx, []string{definition.ID}); err == nil {
-			requested = append(requested, definition.ID)
-		}
-	}
-	require.Contains(t, requested, "customfield_10012")
-	selection, err := catalogue.selectFields(ctx, requested)
-	require.NoError(t, err)
-
-	issue := markLeaves(t, testFullIssue,
+// allowedIssuePaths returns the paths of the strings of testFullIssue the source may pass on,
+// each starting with prefix.
+func allowedIssuePaths(prefix string) []string {
+	paths := []string{
 		"id", "key",
 		"fields.issuetype.id", "fields.issuetype.name",
 		"fields.status.name", "fields.status.statusCategory.key",
@@ -107,7 +75,67 @@ func TestDecodersDropEveryNotAllowedString(t *testing.T) {
 		"fields.project.id", "fields.project.key",
 		"fields.customfield_10008", "fields.customfield_10011",
 		"fields.customfield_10012.id", "fields.customfield_10012.value",
+	}
+	for i, path := range paths {
+		paths[i] = prefix + path
+	}
+	return paths
+}
+
+// markedFieldList returns testFieldList with every string marked but the ids and schemas, and
+// the names of the allowed fields, which are the keys of fieldsByName.
+func markedFieldList(t *testing.T) string {
+	t.Helper()
+
+	fieldList := markLeaves(t, testFieldList,
+		"[].id", "[].name", "[].schema.type", "[].schema.items", "[].schema.custom", "[].schema.system",
 	)
+	var definitions []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(fieldList), &definitions))
+	for _, definition := range definitions {
+		id, _ := definition["id"].(string)
+		custom, _ := definition["custom"].(bool)
+		schema, _ := definition["schema"].(map[string]any)
+		customType, _ := schema["custom"].(string)
+		schemaType, _ := schema["type"].(string)
+		items, _ := schema["items"].(string)
+		_, system := systemFieldKinds[id]
+		if !system && (!custom || customFieldKind(fieldSchema{Type: schemaType, Items: items, Custom: customType}) == kindDenied) {
+			definition["name"] = leakMarker + "name-" + id
+		}
+	}
+	marked, err := json.Marshal(definitions)
+	require.NoError(t, err)
+	return string(marked)
+}
+
+// assertNoMarker asserts that text holds no leak marker.
+func assertNoMarker(t *testing.T, text string) {
+	t.Helper()
+
+	assert.NotContains(t, text, leakMarker)
+}
+
+func TestDecodersDropEveryNotAllowedString(t *testing.T) {
+	t.Parallel()
+
+	ctx, logs := contextWithLogger(t)
+
+	var definitions []fieldDefinition
+	require.NoError(t, json.Unmarshal([]byte(markedFieldList(t)), &definitions))
+	catalogue := newFieldCatalogue(ctx, definitions)
+
+	var requested []string
+	for _, definition := range definitions {
+		if _, err := catalogue.selectFields(ctx, []string{definition.ID}); err == nil {
+			requested = append(requested, definition.ID)
+		}
+	}
+	require.Contains(t, requested, "customfield_10012")
+	selection, err := catalogue.selectFields(ctx, requested)
+	require.NoError(t, err)
+
+	issue := markLeaves(t, testFullIssue, allowedIssuePaths("")...)
 	require.Contains(t, issue, leakMarker)
 	record, err := catalogue.decodeIssue(ctx, []byte(issue), selection)
 	require.NoError(t, err)
@@ -204,4 +232,93 @@ func TestConnectionCheckLeaksNoString(t *testing.T) {
 	require.Error(t, err)
 	assertNoMarker(t, err.Error())
 	assertNoMarker(t, logs.String())
+}
+
+func TestSyncLeaksNoString(t *testing.T) {
+	t.Parallel()
+
+	const secretDefinition = `labels = "LEAK-jql"`
+
+	issuePage := markLeaves(t, `{"startAt":0,"maxResults":2,"total":1,"expand":"names,schema","warningMessages":[],"issues":[`+testFullIssue+`]}`,
+		allowedIssuePaths("issues[].")...)
+	project := markLeaves(t, testProjectBody, "id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name")
+	otherProject := markLeaves(t, `{"id":"10001","key":"OPS","name":"Operations","projectTypeKey":"business","archived":false,
+		"description":"my description","lead":{"name":"my-user","emailAddress":"my-user@example.com"}}`, "id", "key", "name", "projectTypeKey")
+	components := markLeaves(t, testProjectComponentsBody, "[].id", "[].name")
+	secretQuery := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
+	for _, document := range []string{issuePage, project, otherProject, components} {
+		require.Contains(t, document, leakMarker)
+	}
+
+	fake := newFakeJira(map[string][]fakeResponse{
+		getRoute("/serverInfo", nil):   {{status: http.StatusUnauthorized, body: `{"errorMessages":["You are not authenticated."],"details":"LEAK-401"}`}},
+		getRoute("/field", nil):        {{body: markedFieldList(t)}},
+		getRoute("/project/PROJ", nil): {{body: project}},
+		getRoute("/project/OPS", nil):  {{body: otherProject}},
+		getRoute("/project/PROJ/components", nil): {
+			{status: http.StatusTooManyRequests, headers: map[string]string{"Retry-After": "1"}, body: `{"message":"LEAK-429"}`},
+			{body: components},
+		},
+		getRoute("/project/OPS/components", nil): {
+			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
+		},
+		getRoute(searchPath, validationQuery(secretQuery)): {
+			{status: http.StatusBadRequest, body: `{"errorMessages":["The value 'LEAK-400' does not exist for the field 'labels'."],"errors":{"jql":"LEAK-400"}}`},
+		},
+		http.MethodGet + " " + testAPIRoot + searchPath: {{body: issuePage}},
+	})
+	src, _ := newTestSource(t, fake, withProjects(testProjectKey, testOtherKey), func(s *settings) {
+		s.definitions["secret"] = secretDefinition
+	})
+
+	everyAllowedField := []any{
+		"issuetype", "status", "priority", "resolution", "created", "updated", "resolutiondate", "duedate", "labels",
+		"components", "fixVersions", "versions", "parent", "project", "securitylevel",
+		"customfield_10008", "customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
+	}
+	typesToSync := map[string]source.MappingExtras{
+		projectType:   {"projects": {}},
+		componentType: {"components": {}},
+		issueType: {
+			"every-field":    {"fields": everyAllowedField},
+			"secret-listing": {"jql": "${secret}"},
+			"secret-invalid": {"jql": "${secret} AND ${bug}"},
+		},
+	}
+
+	ctx, logs := contextWithLogger(t)
+	results := make(chan source.Data, 100)
+	err := src.StartSyncProcess(ctx, typesToSync, results)
+	close(results)
+
+	require.ErrorIs(t, err, ErrJiraSource)
+	assert.ErrorContains(t, err, "mapping secret-invalid: the query is invalid")
+	assert.ErrorContains(t, err, "project OPS: component")
+	assertNoMarker(t, err.Error())
+	assert.NotContains(t, err.Error(), testToken)
+
+	sentSecret := false
+	for _, request := range fake.recorded() {
+		if request.query.Get("validateQuery") == "" && strings.Contains(request.query.Get("jql"), leakMarker) {
+			sentSecret = true
+		}
+	}
+	assert.True(t, sentSecret, "a listing sends the query holding the marked definition")
+
+	data := collectData(t, results)
+	assert.Equal(t, map[string]int{projectType: 2, componentType: 2, issueType: 4}, countByType(data))
+	for _, d := range data {
+		encoded, marshalErr := json.Marshal(d)
+		require.NoError(t, marshalErr)
+		assertNoMarker(t, string(encoded))
+	}
+	issue := findData(t, data, issueType, "issue.id", "10001")
+	assert.NotEmpty(t, issue.Values["fields"], "the work items carry the allowed fields")
+
+	assert.Contains(t, logs.String(), "jira is rate limiting the requests, retrying")
+	assertNoMarker(t, logs.String())
+	assert.NotContains(t, logs.String(), testToken)
+
+	printed := fmt.Sprintf("%v %+v %#v", src, src, src)
+	assert.NotContains(t, printed, testToken)
 }

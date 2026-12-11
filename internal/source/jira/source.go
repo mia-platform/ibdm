@@ -7,9 +7,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/mia-platform/ibdm/internal/source"
 )
 
 const loggerName = "ibdm:source:jira"
+
+// timeSource returns the current time. Tests replace it to get deterministic timestamps.
+var timeSource = time.Now
+
+var _ source.SyncableSource = &Source{}
 
 // Source reads one Jira Data Center site.
 type Source struct {
@@ -21,6 +32,19 @@ type Source struct {
 	// fields is the field list of the site read by the connection check, which decides the
 	// fields the source reads.
 	fields *fieldCatalogue
+
+	// projectKeys lists the keys of the projects the source reads, sorted and without
+	// duplicates.
+	projectKeys []string
+	// definitions maps the name of a JQL fragment to the fragment.
+	definitions map[string]string
+	// issues is the default work item selection of the issue data type.
+	issues issueSettings
+	// maxConcurrency is the number of projects a sync reads at once.
+	maxConcurrency int
+
+	// syncLock keeps a second sync from starting while one runs.
+	syncLock sync.Mutex
 }
 
 // newSource returns a Source configured by s. It returns an error wrapping ErrJiraSource and
@@ -35,9 +59,16 @@ func newSource(s settings) (*Source, error) {
 		return nil, handleErr(err)
 	}
 
+	projectKeys := slices.Clone(s.projectKeys)
+	slices.Sort(projectKeys)
+
 	return &Source{
-		client: newClient(s),
-		site:   site,
+		client:         newClient(s),
+		site:           site,
+		projectKeys:    slices.Compact(projectKeys),
+		definitions:    maps.Clone(s.definitions),
+		issues:         issueSettings{jql: s.issues.jql, fields: slices.Clone(s.issues.fields)},
+		maxConcurrency: s.maxConcurrency,
 	}, nil
 }
 

@@ -17,7 +17,7 @@ import (
 func TestNewSource(t *testing.T) {
 	t.Parallel()
 
-	src, err := newSource(newSettings("HTTPS://Jira.Example.com:443/jira/", newCredential(testToken)))
+	src, err := newSource(newSettings("HTTPS://Jira.Example.com:443/jira/", newCredential(testToken), testProjectKey, testOtherKey, testProjectKey))
 	require.NoError(t, err)
 	assert.Equal(t, "jira.example.com/jira", src.site.key)
 	assert.Equal(t, "HTTPS://Jira.Example.com:443/jira", src.site.url)
@@ -27,12 +27,18 @@ func TestNewSource(t *testing.T) {
 	assert.Equal(t, defaultPageSize, src.client.pageSize)
 	assert.Equal(t, defaultRetryMaxAttempts, src.client.retry.maxAttempts)
 	assert.Equal(t, defaultRetryMaxWait, src.client.retry.maxWait)
+	assert.Equal(t, []string{testOtherKey, testProjectKey}, src.projectKeys)
+	assert.Equal(t, defaultDefinitions, src.definitions)
+	assert.Equal(t, issueSettings{jql: defaultIssuesJQL}, src.issues)
+	assert.Equal(t, defaultMaxConcurrency, src.maxConcurrency)
 }
 
 func TestNewSourceInvalidSettings(t *testing.T) {
 	t.Parallel()
 
-	valid := func() settings { return newSettings("https://jira.example.com", newCredential(testToken)) }
+	valid := func() settings {
+		return newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+	}
 
 	testCases := map[string]func(*settings){
 		"base URL with user and password": func(s *settings) { s.baseURL = "https://my-user:my-password@jira.example.com" },
@@ -52,6 +58,11 @@ func TestNewSourceInvalidSettings(t *testing.T) {
 		"zero concurrency":                func(s *settings) { s.maxConcurrency = 0 },
 		"zero attempts":                   func(s *settings) { s.retry.maxAttempts = 0 },
 		"negative maximum wait":           func(s *settings) { s.retry.maxWait = -time.Second },
+		"no project key":                  func(s *settings) { s.projectKeys = nil },
+		"empty project key":               func(s *settings) { s.projectKeys = []string{testProjectKey, ""} },
+		"definition name not a word":      func(s *settings) { s.definitions = map[string]string{"my-password": "labels = x"} },
+		"empty definition":                func(s *settings) { s.definitions = map[string]string{"bug": " "} },
+		"definition with a placeholder":   func(s *settings) { s.definitions = map[string]string{"bug": "${open} AND my-password"} },
 	}
 
 	for name, change := range testCases {
