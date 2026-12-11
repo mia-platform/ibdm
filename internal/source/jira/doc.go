@@ -14,6 +14,13 @@
 // Cloud and Data Center versions older than 11.0, and then performs an authenticated read of
 // the field list, so that a refused token stops the start at once.
 //
+// NewSource reads the configuration from the JIRA_* environment variables: JIRA_URL, JIRA_TOKEN
+// and JIRA_PROJECT_KEYS are required, the others have defaults and bounds. Lists are comma
+// separated; JIRA_DEFINITIONS, JIRA_SLA_DAYS and JIRA_HOURS_CATEGORIES hold JSON objects, because
+// their JQL values contain commas, colons and quotes. JIRA_WEBHOOK_SECRET is required by the
+// webhook only, so a sync runs without it. A configuration error names the variable, never its
+// value.
+//
 // A sync reads the configured projects and emits these data types, each carrying the site
 // reference (site.key and site.url):
 //

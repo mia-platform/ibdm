@@ -186,13 +186,45 @@ func TestMappingsListCmd(t *testing.T) {
 func TestIntegrationsMatchInternalMappings(t *testing.T) {
 	t.Parallel()
 
+	// TODO: remove jiraSource from this list in the change that bundles the Jira mappings.
+	withoutMappings := []string{jiraSource}
 	syncOnlySources := []string{jenkinsSource}
-	eventSources := slices.DeleteFunc(mappings.Sources(), func(name string) bool {
+	syncSources := slices.Sorted(slices.Values(append(mappings.Sources(), withoutMappings...)))
+	eventSources := slices.DeleteFunc(slices.Clone(syncSources), func(name string) bool {
 		return slices.Contains(syncOnlySources, name)
 	})
 
-	require.Equal(t, mappings.Sources(), slices.Sorted(maps.Keys(availableSyncSources)))
+	require.Equal(t, syncSources, slices.Sorted(maps.Keys(availableSyncSources)))
 	require.Equal(t, eventSources, slices.Sorted(maps.Keys(availableEventSources)))
+}
+
+func TestHelpListsTheIntegrations(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		cmd     *cobra.Command
+		sources map[string]string
+	}{
+		"run":  {cmd: RunCmd(), sources: availableEventSources},
+		"sync": {cmd: SyncCmd(), sources: availableSyncSources},
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Contains(t, test.cmd.Use, jiraSource)
+			require.Contains(t, test.cmd.Long, "- "+jiraSource+": "+jiraDescription)
+
+			completions, directive := test.cmd.ValidArgsFunction(test.cmd, nil, "ji")
+			require.Equal(t, []string{jiraSource + "\t" + jiraDescription}, completions)
+			require.Equal(t, cobra.ShellCompDirectiveNoFileComp, directive)
+
+			for source, description := range test.sources {
+				require.Contains(t, test.cmd.Long, "- "+source+": "+description)
+			}
+		})
+	}
 }
 
 func TestInternalMappingsCompletion(t *testing.T) {

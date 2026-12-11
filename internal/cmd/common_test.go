@@ -19,6 +19,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/source/azure"
 	azuredevops "github.com/mia-platform/ibdm/internal/source/azure-devops"
 	"github.com/mia-platform/ibdm/internal/source/gcp"
+	"github.com/mia-platform/ibdm/internal/source/jira"
 	"github.com/mia-platform/ibdm/internal/source/k8s"
 )
 
@@ -39,6 +40,7 @@ func TestCompletion(t *testing.T) {
 				gcpSource + "\t" + gcpDescription,
 				githubSource + "\t" + githubDescription,
 				gitlabSource + "\t" + gitlabDescription,
+				jiraSource + "\t" + jiraDescription,
 				k8sSource + "\t" + k8sDescription,
 				nexusSource + "\t" + nexusDescription,
 				sonarqubeSource + "\t" + sonarqubeDescription,
@@ -81,6 +83,32 @@ func TestSourceFromNameK8s(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, source)
 	assert.IsType(t, (*k8s.Source)(nil), source)
+}
+
+func TestSourceFromNameJira(t *testing.T) {
+	// not parallel: the jira source reads its configuration from the environment.
+	t.Run("configured", func(t *testing.T) {
+		t.Setenv("JIRA_URL", "https://jira.example.com")
+		t.Setenv("JIRA_TOKEN", "my-token")
+		t.Setenv("JIRA_PROJECT_KEYS", "PROJ")
+
+		source, err := sourceFromIntegrationName(jiraSource)
+		require.NoError(t, err)
+		require.NotNil(t, source)
+		assert.IsType(t, (*jira.Source)(nil), source)
+	})
+
+	t.Run("not configured", func(t *testing.T) {
+		t.Setenv("JIRA_URL", "")
+		t.Setenv("JIRA_TOKEN", "")
+		t.Setenv("JIRA_PROJECT_KEYS", "")
+
+		source, err := sourceFromIntegrationName(jiraSource)
+		require.ErrorIs(t, err, jira.ErrJiraSource)
+		require.ErrorIs(t, err, jira.ErrMissingEnvVariable)
+		require.EqualError(t, err, "jira source: missing environment variable: JIRA_URL, JIRA_TOKEN, JIRA_PROJECT_KEYS")
+		assert.Nil(t, source)
+	})
 }
 
 func TestSourceFromName(t *testing.T) {

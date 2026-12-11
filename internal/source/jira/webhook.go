@@ -47,7 +47,7 @@ const (
 var (
 	// errMissingWebhookSecret is returned when the webhook is set up without a secret: every
 	// delivery is signed, and the route has no other authentication.
-	errMissingWebhookSecret = errors.New("the webhook secret is not configured")
+	errMissingWebhookSecret = fmt.Errorf("%w: %s: the webhook secret is required to verify the deliveries", ErrMissingEnvVariable, webhookSecretEnvName)
 	// errInvalidSignature is returned for a delivery whose signature is missing or does not
 	// match its body.
 	errInvalidSignature = errors.New("missing or invalid webhook signature")

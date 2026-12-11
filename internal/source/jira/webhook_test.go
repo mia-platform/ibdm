@@ -365,7 +365,8 @@ func TestGetWebhook(t *testing.T) {
 		_, err := src.GetWebhook(t.Context(), webhookTypes(), make(chan source.Data))
 		require.ErrorIs(t, err, ErrJiraSource)
 		require.ErrorIs(t, err, ErrInvalidSettings)
-		require.ErrorContains(t, err, "the webhook secret is not configured")
+		require.ErrorIs(t, err, ErrMissingEnvVariable)
+		require.ErrorContains(t, err, "missing environment variable: JIRA_WEBHOOK_SECRET")
 		assert.Empty(t, fake.recorded(), "nothing is read")
 	})
 

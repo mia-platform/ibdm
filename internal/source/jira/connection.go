@@ -61,7 +61,7 @@ func (c *client) checkConnection(ctx context.Context) (serverDetails, *fieldCata
 	var fields []fieldDefinition
 	if err := c.getJSON(ctx, fieldPath, nil, &fields); err != nil {
 		if code, ok := statusCode(err); ok && (code == http.StatusUnauthorized || code == http.StatusForbidden) {
-			return serverDetails{}, nil, fmt.Errorf("connection check: the personal access token cannot read jira: %w", err)
+			return serverDetails{}, nil, fmt.Errorf("connection check: the personal access token in %s cannot read jira: %w", tokenEnvName, err)
 		}
 		return serverDetails{}, nil, fmt.Errorf("connection check: %w", err)
 	}

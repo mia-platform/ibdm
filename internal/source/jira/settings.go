@@ -282,25 +282,35 @@ func validateDefinitions(definitions map[string]string) error {
 // validateBaseURL checks that rawURL is an absolute http or https URL without credentials, query
 // or fragment.
 func validateBaseURL(rawURL string) error {
+	if problem := baseURLProblem(rawURL); problem != "" {
+		return fmt.Errorf("%w: the base URL %s", ErrInvalidSettings, problem)
+	}
+	return nil
+}
+
+// baseURLProblem describes what keeps rawURL from being the base URL of a site, or returns an
+// empty string when it can be one. The description never contains the URL: it could carry
+// credentials.
+func baseURLProblem(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return fmt.Errorf("%w: the base URL is not a valid URL", ErrInvalidSettings)
+		return "is not a valid URL"
 	}
 
 	switch {
 	case parsed.User != nil:
-		return fmt.Errorf("%w: the base URL must not carry credentials", ErrInvalidSettings)
+		return "must not carry credentials"
 	case !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https"):
-		return fmt.Errorf("%w: the base URL must use http or https", ErrInvalidSettings)
+		return "must use http or https"
 	case parsed.Host == "":
-		return fmt.Errorf("%w: the base URL has no host", ErrInvalidSettings)
+		return "has no host"
 	case parsed.RawQuery != "" || parsed.ForceQuery:
-		return fmt.Errorf("%w: the base URL must not have a query", ErrInvalidSettings)
+		return "must not have a query"
 	case parsed.Fragment != "":
-		return fmt.Errorf("%w: the base URL must not have a fragment", ErrInvalidSettings)
+		return "must not have a fragment"
 	}
 
-	return nil
+	return ""
 }
 
 // apiRoot returns the root URL of the REST API of the site at baseURL.
@@ -327,6 +337,14 @@ func (c credential) reveal() string {
 		return ""
 	}
 	return *c.value
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler, so a credential is read straight from its
+// environment variable. Surrounding whitespace, like the trailing newline of a value read from a
+// file, is dropped.
+func (c *credential) UnmarshalText(text []byte) error {
+	*c = newCredential(strings.TrimSpace(string(text)))
+	return nil
 }
 
 // isEmpty reports whether the credential holds no value.

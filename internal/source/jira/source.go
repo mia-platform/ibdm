@@ -61,6 +61,18 @@ type Source struct {
 	syncLock sync.Mutex
 }
 
+// NewSource returns a Source configured by the JIRA_* environment variables. It returns an error
+// wrapping ErrJiraSource and ErrMissingEnvVariable or ErrInvalidEnvVariable when a variable is
+// missing or invalid; the error names the variable, never its value. JIRA_WEBHOOK_SECRET is not
+// required here: GetWebhook requires it, so a sync runs without it.
+func NewSource() (*Source, error) {
+	s, err := loadSettingsFromEnv()
+	if err != nil {
+		return nil, handleErr(err)
+	}
+	return newSource(s)
+}
+
 // newSource returns a Source configured by s. It returns an error wrapping ErrJiraSource and
 // ErrInvalidSettings when s is invalid.
 func newSource(s settings) (*Source, error) {
