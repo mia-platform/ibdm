@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
 )
@@ -75,11 +76,11 @@ func (s *Source) GetWebhook(_ context.Context, typesToStream map[string]source.M
 				log.Debug("the delivery names another server URL; reading from SONARQUBE_URL", "serverUrl", payload.ServerURL, "project", payload.Project.Key)
 			}
 
-			go func(ctx context.Context) {
+			inflight.Go(ctx, func(ctx context.Context) {
 				if err := s.processAnalysis(ctx, payload, typesToStream, results); err != nil {
 					log.Error("error processing webhook delivery", "project", payload.Project.Key, "error", err.Error())
 				}
-			}(ctx)
+			})
 
 			return nil
 		},

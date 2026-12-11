@@ -556,7 +556,7 @@ func TestDispatchWebhookEventTargeting(t *testing.T) {
 			t.Parallel()
 
 			dataChannel := make(chan source.Data, 10)
-			dispatchWebhookEvent(logger.NewLogger(&bytes.Buffer{}), []byte(repoCreatedPayload), test.typesToStream, dataChannel)
+			dispatchWebhookEvent(t.Context(), logger.NewLogger(&bytes.Buffer{}), []byte(repoCreatedPayload), test.typesToStream, dataChannel)
 			close(dataChannel)
 
 			var receivedData []source.Data
@@ -573,7 +573,7 @@ func TestDispatchWebhookEventPayloadsAreNotShared(t *testing.T) {
 
 	listsCreated := source.Extra{extraEventNamesKey: []any{"git.repo.created"}}
 	dataChannel := make(chan source.Data, 10)
-	dispatchWebhookEvent(logger.NewLogger(&bytes.Buffer{}), []byte(repoCreatedPayload), map[string]source.MappingExtras{
+	dispatchWebhookEvent(t.Context(), logger.NewLogger(&bytes.Buffer{}), []byte(repoCreatedPayload), map[string]source.MappingExtras{
 		"firstaudit":  {"first-audits": listsCreated},
 		"secondaudit": {"second-audits": listsCreated},
 	}, dataChannel)
