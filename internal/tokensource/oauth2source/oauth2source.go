@@ -23,6 +23,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/mia-platform/ibdm/internal/tokensource"
+	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
 const (
@@ -64,14 +65,16 @@ var (
 // outgoing token and discovery requests is captured once at construction time, mirroring the
 // behaviour of golang.org/x/oauth2/clientcredentials.Config.TokenSource.
 type source struct {
-	ctx           context.Context //nolint:containedctx // Token() has no context parameter, see doc comment above.
-	clientID      string
-	issuerURL     string
-	privateKey    jwk.Key
-	discoveryPath string
-	discoveryURL  string
-	customScope   string
-	httpClient    *http.Client
+	ctx        context.Context //nolint:containedctx // Token() has no context parameter, see doc comment above.
+	clientID   string
+	issuerURL  string
+	privateKey jwk.Key
+	// discoverySegments holds the segments of the configured discovery path, appended to issuerURL
+	// to build the discovery URL when no discoveryURL is supplied.
+	discoverySegments []string
+	discoveryURL      string
+	customScope       string
+	httpClient        *http.Client
 
 	mu sync.Mutex
 	// tokenEndpoint caches the token endpoint resolved via OIDC discovery. When the caller supplies
@@ -86,7 +89,8 @@ var _ tokensource.Source = &source{}
 type config struct {
 	// DiscoveryPath is the well-known path suffix used to discover OIDC provider metadata, as
 	// defined by the OpenID Connect Discovery specification. It is configurable to accommodate
-	// issuers that serve their discovery document at a non-standard path.
+	// issuers that serve their discovery document at a non-standard path. Its "/" separated
+	// segments are taken literally, and "." or ".." segments are rejected.
 	DiscoveryPath string `env:"OIDC_DISCOVERY_PATH" envDefault:".well-known/openid-configuration"`
 }
 
@@ -122,15 +126,20 @@ func NewSource(ctx context.Context, clientID, issuerURL, discoveryURL, tokenEndp
 		return nil, err
 	}
 
+	discoverySegments, err := urlpath.Split(cfg.DiscoveryPath)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid OIDC_DISCOVERY_PATH: %w", ErrConfig, err)
+	}
+
 	inner := &source{
-		ctx:           ctx,
-		clientID:      clientID,
-		issuerURL:     issuerURL,
-		privateKey:    privateKey,
-		discoveryPath: cfg.DiscoveryPath,
-		discoveryURL:  discoveryURL,
-		customScope:   customScope,
-		tokenEndpoint: tokenEndpoint,
+		ctx:               ctx,
+		clientID:          clientID,
+		issuerURL:         issuerURL,
+		privateKey:        privateKey,
+		discoverySegments: discoverySegments,
+		discoveryURL:      discoveryURL,
+		customScope:       customScope,
+		tokenEndpoint:     tokenEndpoint,
 		httpClient: &http.Client{
 			Timeout: tokenRequestTimeout,
 		},
@@ -258,11 +267,15 @@ func (p *source) resolveTokenEndpoint(ctx context.Context) (string, error) {
 
 	discoveryURL := p.discoveryURL
 	if discoveryURL == "" {
-		joined, err := url.JoinPath(p.issuerURL, p.discoveryPath)
+		issuer, err := url.Parse(p.issuerURL)
 		if err != nil {
 			return "", fmt.Errorf("%w: failed to build discovery url: %w", ErrDiscovery, err)
 		}
-		discoveryURL = joined
+		joined, err := urlpath.Join(issuer, p.discoverySegments...)
+		if err != nil {
+			return "", fmt.Errorf("%w: failed to build discovery url: %w", ErrDiscovery, err)
+		}
+		discoveryURL = joined.String()
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discoveryURL, nil)

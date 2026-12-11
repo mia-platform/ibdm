@@ -39,13 +39,13 @@ var timeSource = time.Now
 func syncResources(ctx context.Context, log logger.Logger, client *client, typesToFilter map[string]source.MappingExtras, dataChannel chan<- source.Data) []error {
 	var errs []error
 	for _, typeString := range slices.Sorted(maps.Keys(typesToFilter)) {
-		path, queryParam, ok := listRequest(typeString)
+		segments, queryParam, ok := listRequest(typeString)
 		if !ok {
 			log.Debug("skipping unknown type", "type", typeString)
 			continue
 		}
 
-		if err := syncType(ctx, client, typeString, path, queryParam, dataChannel); err != nil {
+		if err := syncType(ctx, client, typeString, segments, queryParam, dataChannel); err != nil {
 			err = fmt.Errorf("type %s: %w", typeString, err)
 			log.Error("error listing type, skipping its remaining items", "type", typeString, "error", err.Error())
 			errs = append(errs, err)
@@ -59,30 +59,30 @@ func syncResources(ctx context.Context, log logger.Logger, client *client, types
 	return errs
 }
 
-// listRequest returns the path and the query parameters of the request listing typeString, and
-// false when the type is not one the source can list.
-func listRequest(typeString string) (string, url.Values, bool) {
+// listRequest returns the path segments and the query parameters of the request listing
+// typeString, and false when the type is not one the source can list.
+func listRequest(typeString string) ([]string, url.Values, bool) {
 	queryParam := url.Values{}
 	switch typeString {
 	case gitRepositoryType:
 		queryParam.Set("includeLinks", "true")
 		queryParam.Set("includeAllUrls", "true")
 		queryParam.Set("includeHidden", "true")
-		return "_apis/git/repositories", queryParam, true
+		return []string{"_apis", "git", "repositories"}, queryParam, true
 	case teamType:
 		queryParam.Set("$expandIdentity", "true")
-		return "_apis/teams", queryParam, true
+		return []string{"_apis", "teams"}, queryParam, true
 	default:
-		return "", nil, false
+		return nil, nil, false
 	}
 }
 
 // syncType pages through every item of typeString, following the continuation token, and emits
 // each of them. A failed page ends the type and is returned; the items of the earlier pages are
 // kept. It returns nil when ctx is done.
-func syncType(ctx context.Context, client *client, typeString, path string, queryParam url.Values, dataChannel chan<- source.Data) error {
+func syncType(ctx context.Context, client *client, typeString string, segments []string, queryParam url.Values, dataChannel chan<- source.Data) error {
 	for {
-		items, continuationToken, err := readPage(ctx, client, path, queryParam)
+		items, continuationToken, err := readPage(ctx, client, segments, queryParam)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -111,8 +111,8 @@ func syncType(ctx context.Context, client *client, typeString, path string, quer
 // readPage requests one page of a listing and returns its items and the continuation token of the
 // next page, empty on the last one. An answer with a status other than 2xx is an error carrying
 // the status and the message of the API.
-func readPage(ctx context.Context, client *client, path string, queryParam url.Values) ([]map[string]any, string, error) {
-	resp, err := client.doRequest(ctx, http.MethodGet, path, queryParam)
+func readPage(ctx context.Context, client *client, segments []string, queryParam url.Values) ([]map[string]any, string, error) {
+	resp, err := client.doRequest(ctx, http.MethodGet, segments, queryParam)
 	if err != nil {
 		return nil, "", err
 	}
