@@ -778,6 +778,7 @@ func TestStartSyncProcessLogsASummary(t *testing.T) {
 	assert.InDelta(t, 0, entry["qualitySignals"], 0)
 	assert.InDelta(t, 0, entry["securitySignals"], 0)
 	assert.InDelta(t, 0, entry["issueAggregates"], 0)
+	assert.InDelta(t, 0, entry["worklogTotals"], 0)
 	assert.InDelta(t, 0, entry["withheld"], 0)
 	assert.InDelta(t, 0, entry["invalidMappings"], 0)
 	assert.InDelta(t, 0, entry["failedParts"], 0)

@@ -30,6 +30,27 @@
 //     may compute them per component instead of per project (extra key scope, which adds the
 //     component reference) and bound the groups of a grouped metric (extra key maxGroups, 100
 //     by default).
+//   - worklogTotal: the time logged on the work items of a project in one month, read only when
+//     hours are enabled in the configuration; otherwise it is never read, even when a mapping
+//     selects it. It carries the project reference, the month (YYYY-MM), the time zone the
+//     month is cut in, the freeze date (YYYY-MM-DD), the computation time (computedAt), the
+//     total in seconds (totalSeconds) and in hours rounded to two decimals (totalHours), and
+//     the same two totals for every category by name (categories). A category is named like a
+//     metric and selects work items with a JQL query; a mapping may set its own categories (extra key categories),
+//     otherwise those of the configuration apply. Categories may overlap: a work item counts in
+//     every category that selects it.
+//
+// The hours are computed for the open months only: the current month in the hours time zone,
+// and the previous month up to the close day of the configuration, which is also the day of
+// the next month given as freeze date. Older months are frozen and never read again. The time
+// zone is the configured one or, by default, the time zone the server reports; when neither is
+// known, a sync reading hours stops before reading anything. The work items of a month are
+// those with a worklog dated in the month, a day wider on both sides, together with those
+// whose time spent was updated since the month started, which catches the work items whose
+// worklog history is longer than what the search looks at. The worklogs of every such work
+// item are read whole, once per project, and only those started within the month, cut exactly
+// in the hours time zone, are summed. An hours item is emitted only when every read it needs
+// succeeded.
 //
 // A metric selects work items with a JQL query and aggregates them: count (the number of work
 // items, read without listing them), oldest (the key, creation time and age in days of the work
@@ -51,8 +72,9 @@
 // or computed is emitted once to all of them.
 //
 // A sync never stops at the first failure: an invalid mapping is skipped, and a failing read
-// skips only what depends on it. An item of metrics is emitted whole or not at all: when a read
-// fails, that item is withheld and keeps its previous value, and the other items are emitted.
+// skips only what depends on it. An item of metrics or hours is emitted whole or not at all:
+// when a read fails, that item is withheld and keeps its previous value, and the other items are
+// emitted.
 // The failures are logged and returned together at the end. A Retry-After longer than the
 // maximum wait stops the sync at once.
 //
@@ -62,10 +84,11 @@
 //
 // The source passes on no personal data. Projects, components, worklogs and webhook payloads are
 // decoded into structs that hold only the allowed fields, so people, descriptions and comments
-// are dropped while decoding. Work items keep a fixed list of system fields; a mapping may ask
-// for more fields by id or by name, and a custom field is read only when its type in the field
-// list of the site is on a fixed allow table. User and group pickers, free text, Jira Service
-// Management fields and every unknown field are refused.
+// are dropped while decoding: a worklog keeps only its start time and its duration. Work items
+// keep a fixed list of system fields; a mapping may ask for more fields by id or by name, and a
+// custom field is read only when its type in the field list of the site is on a fixed allow
+// table. User and group pickers, free text, Jira Service Management fields and every unknown
+// field are refused.
 //
 // Errors and log lines never carry the token, request headers, URL queries, JQL or response
 // bodies: an error response contributes at most Jira's own error messages, bounded in size, and

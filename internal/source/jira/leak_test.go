@@ -417,3 +417,72 @@ func TestSignalsLeakNoString(t *testing.T) {
 	assert.Contains(t, logs.String(), "a metric has more groups than its bound")
 	assertNoMarker(t, logs.String())
 }
+
+func TestHoursLeakNoString(t *testing.T) {
+	t.Parallel()
+
+	const secretDefinition = `labels = "LEAK-jql"`
+
+	selection := markLeaves(t, searchBody(0, 1, 0, 10001), "issues[].id")
+	worklogs := markLeaves(t, worklogsBody(
+		testWorklog{started: "2026-01-02T09:00:00.000+0100", seconds: 3600},
+		testWorklog{started: "2025-11-02T09:00:00.000+0100", seconds: 60},
+	), "worklogs[].started")
+	project := markLeaves(t, testProjectBody, "id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name")
+	for _, document := range []string{selection, worklogs, project} {
+		require.Contains(t, document, leakMarker)
+	}
+
+	secretInvalid := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
+	fake := newFakeJira(withRoutes(syncRoutes(), map[string][]fakeResponse{
+		getRoute("/project/PROJ", nil):                                  {{body: project}},
+		getRoute(searchPath, validationQuery("("+secretDefinition+")")): {{body: testValidationBody}},
+		getRoute(searchPath, validationQuery(secretInvalid)): {
+			{status: http.StatusBadRequest, body: `{"errorMessages":["The value 'LEAK-400' does not exist for the field 'labels'."],"errors":{"jql":"LEAK-400"}}`},
+		},
+		http.MethodGet + " " + testAPIRoot + searchPath: {{body: selection}},
+		worklogRouteKey(10001): {
+			{body: worklogs},
+			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
+		},
+	}))
+	src, _ := newTestSource(t, fake, withProjects(testProjectKey, testOtherKey), withConcurrency(1),
+		withHours(defaultHoursCloseDay, map[string]string{"secret": "${secret}"}),
+		func(s *settings) { s.definitions["secret"] = secretDefinition })
+
+	typesToSync := map[string]source.MappingExtras{worklogTotalType: {
+		"configured": {},
+		"invalid":    {"categories": map[string]any{"invalid": "${secret} AND ${bug}"}},
+	}}
+
+	ctx, logs := contextWithLogger(t)
+	results := make(chan source.Data, 100)
+	err := src.StartSyncProcess(ctx, typesToSync, results)
+	close(results)
+
+	require.ErrorIs(t, err, ErrJiraSource)
+	assert.ErrorContains(t, err, "mapping invalid: category invalid: the query is invalid")
+	assert.ErrorContains(t, err, "worklogTotal: month 2026-01: work item 10001: jira API returned status 500")
+	assertNoMarker(t, err.Error())
+
+	sentSecret := false
+	for _, request := range fake.recorded() {
+		if request.query.Get("validateQuery") == "" && strings.Contains(request.query.Get("jql"), leakMarker) {
+			sentSecret = true
+		}
+	}
+	assert.True(t, sentSecret, "the selections send the category query holding the marked definition")
+
+	data := collectData(t, results)
+	assert.Equal(t, map[string]int{worklogTotalType: 1}, countByType(data))
+	for _, d := range data {
+		encoded, marshalErr := json.Marshal(d)
+		require.NoError(t, marshalErr)
+		assertNoMarker(t, string(encoded))
+	}
+	assert.Equal(t, int64(3600), valueAt(t, data[0], "totalSeconds"))
+
+	assert.Contains(t, logs.String(), "an hours item cannot be computed, it is withheld")
+	assertNoMarker(t, logs.String())
+	assert.NotContains(t, logs.String(), "10600", "no worklog id is logged")
+}

@@ -36,6 +36,7 @@ var extraKeys = map[string][]string{
 	qualitySignalsType:  signalsExtraKeys,
 	securitySignalsType: signalsExtraKeys,
 	issueAggregateType:  signalsExtraKeys,
+	worklogTotalType:    {extraCategories},
 }
 
 // signalsExtraKeys lists the extra keys of the signals data types.

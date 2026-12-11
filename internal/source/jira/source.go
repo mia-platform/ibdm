@@ -47,6 +47,8 @@ type Source struct {
 	slaDays map[string]int
 	// maxConcurrency is the number of projects a sync reads at once.
 	maxConcurrency int
+	// hours configures the worklogTotal data type.
+	hours hoursSettings
 
 	// syncLock keeps a second sync from starting while one runs.
 	syncLock sync.Mutex
@@ -76,6 +78,12 @@ func newSource(s settings) (*Source, error) {
 		priorities:     uniqueInOrder(s.priorities),
 		slaDays:        maps.Clone(s.slaDays),
 		maxConcurrency: s.maxConcurrency,
+		hours: hoursSettings{
+			enabled:    s.hours.enabled,
+			timeZone:   s.hours.timeZone,
+			closeDay:   s.hours.closeDay,
+			categories: maps.Clone(s.hours.categories),
+		},
 	}, nil
 }
 

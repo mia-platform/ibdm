@@ -83,6 +83,14 @@ func (r *syncRun) syncProject(ctx context.Context, reads syncReads, key string) 
 		return
 	}
 
+	r.syncContent(ctx, reads, project)
+}
+
+// syncContent reads and emits the requested data types of the content of project, a live
+// project, in the fixed order of knownTypes. A failing part is handed to fail and the next part
+// runs.
+func (r *syncRun) syncContent(ctx context.Context, reads syncReads, project jiraProject) {
+	key := project.Key
 	if reads.component.enabled && ctx.Err() == nil {
 		if err := r.syncComponents(ctx, project, reads.component.targets); err != nil {
 			r.fail(ctx, key, componentType, nil, err)
@@ -100,5 +108,9 @@ func (r *syncRun) syncProject(ctx context.Context, reads syncReads, key string) 
 
 	if len(reads.signals) > 0 && ctx.Err() == nil {
 		r.syncSignals(ctx, project, reads.signals)
+	}
+
+	if len(reads.hours) > 0 && ctx.Err() == nil {
+		r.syncHours(ctx, project, reads.hours)
 	}
 }

@@ -36,6 +36,12 @@ const (
 	// defaultIssuesJQL selects the work items emitted by the issue data type when a mapping does
 	// not choose them.
 	defaultIssuesJQL = "issuetype = Story"
+
+	// defaultHoursCloseDay is the last day of a month on which the hours of the previous month
+	// are still recomputed.
+	defaultHoursCloseDay = 5
+	// maxHoursCloseDay is the latest close day, so that every month has that day.
+	maxHoursCloseDay = 28
 )
 
 // defaultDefinitions are the named JQL fragments the queries of the mappings refer to with
@@ -82,6 +88,23 @@ type settings struct {
 	// slaDays maps a priority name to the number of days after which an open work item of that
 	// priority is out of its service level. A priority without an entry has no threshold.
 	slaDays map[string]int
+	// hours configures the worklogTotal data type.
+	hours hoursSettings
+}
+
+// hoursSettings configures the monthly worklog totals of the worklogTotal data type.
+type hoursSettings struct {
+	// enabled tells whether worklogs are read at all: when false, the worklogTotal data type is
+	// never read, even when a mapping selects it.
+	enabled bool
+	// timeZone is the IANA time zone the months are cut in. When empty, the time zone the
+	// server reports is used.
+	timeZone string
+	// closeDay is the last day of a month on which the previous month is still recomputed.
+	closeDay int
+	// categories maps the name of a category to the JQL selecting its work items, placeholders
+	// included, used when a mapping does not choose its own.
+	categories map[string]string
 }
 
 // issueSettings is the default work item selection of the issue data type.
@@ -119,6 +142,7 @@ func newSettings(baseURL string, token credential, projectKeys ...string) settin
 		issues:      issueSettings{jql: defaultIssuesJQL},
 		priorities:  slices.Clone(defaultPriorities),
 		slaDays:     map[string]int{},
+		hours:       hoursSettings{closeDay: defaultHoursCloseDay, categories: map[string]string{}},
 	}
 }
 
@@ -150,7 +174,38 @@ func (s settings) validate() error {
 	if err := validateDefinitions(s.definitions); err != nil {
 		return err
 	}
-	return validatePriorities(s.priorities, s.slaDays)
+	if err := validatePriorities(s.priorities, s.slaDays); err != nil {
+		return err
+	}
+	return s.hours.validate()
+}
+
+// validate checks the hours settings when hours are enabled: they are not used otherwise. The
+// errors never contain a time zone or a query.
+func (h hoursSettings) validate() error {
+	if !h.enabled {
+		return nil
+	}
+
+	if h.closeDay < 1 || h.closeDay > maxHoursCloseDay {
+		return fmt.Errorf("%w: the hours close day must be between 1 and %d", ErrInvalidSettings, maxHoursCloseDay)
+	}
+	if h.timeZone != "" {
+		if _, err := time.LoadLocation(h.timeZone); err != nil {
+			return fmt.Errorf("%w: the hours time zone is not a known IANA time zone", ErrInvalidSettings)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(h.categories)) {
+		switch {
+		case name == "":
+			return fmt.Errorf("%w: an hours category has an empty name", ErrInvalidSettings)
+		case !metricNamePattern.MatchString(name):
+			return fmt.Errorf("%w: the name of hours category %s must start with a lowercase letter and hold only letters and digits", ErrInvalidSettings, name)
+		case strings.TrimSpace(h.categories[name]) == "":
+			return fmt.Errorf("%w: hours category %s has an empty query", ErrInvalidSettings, name)
+		}
+	}
+	return nil
 }
 
 // validatePriorities checks that no priority name is empty and that every service level

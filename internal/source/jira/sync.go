@@ -24,7 +24,7 @@ const (
 
 // knownTypes lists every data type the source can emit, in the order a sync reads them for a
 // project.
-var knownTypes = []string{projectType, componentType, issueType, qualitySignalsType, securitySignalsType, issueAggregateType}
+var knownTypes = []string{projectType, componentType, issueType, qualitySignalsType, securitySignalsType, issueAggregateType, worklogTotalType}
 
 // summaryKeys names the count of every data type in the line that ends a sync.
 var summaryKeys = map[string]string{
@@ -34,6 +34,7 @@ var summaryKeys = map[string]string{
 	qualitySignalsType:  "qualitySignals",
 	securitySignalsType: "securitySignals",
 	issueAggregateType:  "issueAggregates",
+	worklogTotalType:    "worklogTotals",
 }
 
 // StartSyncProcess implements source.SyncableSource. It checks the connection, validates the
@@ -53,6 +54,10 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 
 	requested := false
 	for dataType := range typesToSync {
+		if dataType == worklogTotalType && !s.hours.enabled {
+			log.Info("hours are disabled, the worklogTotal data type is not read", "type", dataType)
+			continue
+		}
 		if _, ok := summaryKeys[dataType]; ok {
 			requested = true
 			continue
@@ -68,16 +73,25 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 		return err
 	}
 
+	var window hoursWindow
+	if _, ok := typesToSync[worklogTotalType]; ok && s.hours.enabled {
+		var err error
+		if window, err = s.hoursWindowAt(timeSource()); err != nil {
+			return handleErr(err)
+		}
+	}
+
 	workCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
 	run := &syncRun{
-		source:    s,
-		results:   results,
-		log:       log,
-		cancel:    cancel,
-		emitted:   make(map[string]int),
-		validated: make(map[string]error),
+		source:      s,
+		results:     results,
+		log:         log,
+		cancel:      cancel,
+		emitted:     make(map[string]int),
+		validated:   make(map[string]error),
+		hoursWindow: window,
 	}
 	reads := run.prepare(workCtx, typesToSync)
 	if reads.readsAnything() && workCtx.Err() == nil {
@@ -113,11 +127,13 @@ type syncReads struct {
 	issues    []issueGroup
 	// signals lists the signals items of every signals data type, in the order of signalsTypes.
 	signals []signalsGroup
+	// hours lists the hours items, read only when hours are enabled.
+	hours []hoursGroup
 }
 
 // readsAnything reports whether anything is read for the projects.
 func (p syncReads) readsAnything() bool {
-	return p.project.enabled || p.component.enabled || len(p.issues) > 0 || len(p.signals) > 0
+	return p.project.enabled || p.component.enabled || len(p.issues) > 0 || len(p.signals) > 0 || len(p.hours) > 0
 }
 
 // syncRun is the state of one sync, shared by the workers reading the projects.
@@ -136,8 +152,11 @@ type syncRun struct {
 	emitted         map[string]int
 	failedParts     int
 	invalidMappings int
-	// withheld counts the signals items not emitted because a read failed.
+	// withheld counts the signals and hours items not emitted because a read failed.
 	withheld int
+	// hoursWindow holds the months whose hours the sync computes, fixed when it starts so that
+	// every project gets the same months.
+	hoursWindow hoursWindow
 	// validated holds the outcome of the validation of every query, so that each distinct
 	// query is validated once. Only the preparation, which runs alone, reads and writes it.
 	validated map[string]error
@@ -162,6 +181,9 @@ func (r *syncRun) prepare(ctx context.Context, typesToSync map[string]source.Map
 			continue
 		}
 		reads.signals = append(reads.signals, r.prepareSignals(ctx, dataType, extras)...)
+	}
+	if extras, ok := typesToSync[worklogTotalType]; ok && r.source.hours.enabled && ctx.Err() == nil {
+		reads.hours = r.prepareHours(ctx, extras)
 	}
 	return reads
 }
