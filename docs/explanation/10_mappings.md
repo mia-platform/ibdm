@@ -139,8 +139,9 @@ them. Pass `--allow-shared-item-types` to start anyway: every shared item type i
 warning, and avoiding colliding identifiers is the responsibility of whoever writes the mappings.
 
 The generic relationship item type, `mia-platform.eu/v1` `relationships`, is the one exception: any
-number of mappings may write it. A relationship identifier hashes its source, relationship type and
-target URNs, so mappings relating different kinds of items cannot produce the same one. Apart from
+number of mappings may write it. A relationship identifier hashes its source and relationship type
+URNs, together with its target URN when the source can relate to more than one target, so mappings
+relating different kinds of items cannot produce the same one. Apart from
 it, the internal mappings never share an item type with each other, and an external mapping cannot
 write a system item type, so the check only ever concerns your external mappings.
 

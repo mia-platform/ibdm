@@ -1,0 +1,28 @@
+apiVersion: jira.mia-platform.eu/v1
+itemFamily: components
+type: component
+syncable: true
+mappings:
+  identifier: |-
+    {{ toJSON (list "jira-component" .site.key .component.id) | sha256sum }}
+  metadata:
+    title: '{{ .component.name | toJSON }}'
+  spec:
+    site: '{{ .site | toJSON }}'
+    id: '{{ .component.id | toJSON }}'
+    name: '{{ .component.name | toJSON }}'
+    archived: '{{ .component.archived | toJSON }}'
+    project: '{{ .project | toJSON }}'
+  extra:
+    - apiVersion: mia-platform.eu/v1
+      itemFamily: relationships
+      deletePolicy: "cascade"
+      identifier: |-
+        {{ $src := printf "urn:mia-platform-catalog:jira.mia-platform.eu:v1:Component:%s" (toJSON (list "jira-component" .site.key .component.id) | sha256sum) -}}
+        {{- $type := "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu" -}}
+        {{- printf "%s-%s" $src $type | sha256sum }}
+      sourceRef: |-
+        urn:mia-platform-catalog:jira.mia-platform.eu:v1:Component:{{ toJSON (list "jira-component" .site.key .component.id) | sha256sum }}
+      targetRef: |-
+        urn:mia-platform-catalog:jira.mia-platform.eu:v1:Project:{{ toJSON (list "jira-project" .site.key .project.id) | sha256sum }}
+      typeRef: "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"

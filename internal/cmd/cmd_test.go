@@ -19,6 +19,7 @@ import (
 
 	"github.com/mia-platform/ibdm/internal/mappings"
 	"github.com/mia-platform/ibdm/internal/source/gcp"
+	"github.com/mia-platform/ibdm/internal/source/jira"
 )
 
 func TestCmds(t *testing.T) {
@@ -90,6 +91,20 @@ func TestCmds(t *testing.T) {
 			expectedUsage:        false,
 			expectedError:        gcp.ErrGCPSource,
 			expectedErrorMessage: "gcp source: missing environment variable: GOOGLE_CLOUD_SYNC_PARENT\n",
+		},
+		"run command with jira internal mappings builds the jira source": {
+			cmd:                  RunCmd(),
+			args:                 []string{"jira", "--" + includeInternalMappingsFlagName + "=all"},
+			expectedUsage:        false,
+			expectedError:        jira.ErrJiraSource,
+			expectedErrorMessage: "jira source: missing environment variable: JIRA_URL, JIRA_TOKEN, JIRA_PROJECT_KEYS\n",
+		},
+		"sync command with jira internal mappings builds the jira source": {
+			cmd:                  SyncCmd(),
+			args:                 []string{"jira", "--" + includeInternalMappingsFlagName + "=all"},
+			expectedUsage:        false,
+			expectedError:        jira.ErrJiraSource,
+			expectedErrorMessage: "jira source: missing environment variable: JIRA_URL, JIRA_TOKEN, JIRA_PROJECT_KEYS\n",
 		},
 	}
 
@@ -186,15 +201,12 @@ func TestMappingsListCmd(t *testing.T) {
 func TestIntegrationsMatchInternalMappings(t *testing.T) {
 	t.Parallel()
 
-	// TODO: remove jiraSource from this list in the change that bundles the Jira mappings.
-	withoutMappings := []string{jiraSource}
 	syncOnlySources := []string{jenkinsSource}
-	syncSources := slices.Sorted(slices.Values(append(mappings.Sources(), withoutMappings...)))
-	eventSources := slices.DeleteFunc(slices.Clone(syncSources), func(name string) bool {
+	eventSources := slices.DeleteFunc(mappings.Sources(), func(name string) bool {
 		return slices.Contains(syncOnlySources, name)
 	})
 
-	require.Equal(t, syncSources, slices.Sorted(maps.Keys(availableSyncSources)))
+	require.Equal(t, mappings.Sources(), slices.Sorted(maps.Keys(availableSyncSources)))
 	require.Equal(t, eventSources, slices.Sorted(maps.Keys(availableEventSources)))
 }
 

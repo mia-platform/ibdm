@@ -1,0 +1,18 @@
+apiVersion: jira.mia-platform.eu/v1
+itemFamily: projects
+type: project
+syncable: true
+mappings:
+  identifier: |-
+    {{ toJSON (list "jira-project" .site.key .project.id) | sha256sum }}
+  metadata:
+    title: '{{ .project.name | toJSON }}'
+  spec:
+    site: '{{ .site | toJSON }}'
+    id: '{{ .project.id | toJSON }}'
+    key: '{{ .project.key | toJSON }}'
+    name: '{{ .project.name | toJSON }}'
+    projectTypeKey: '{{ .project.projectTypeKey | toJSON }}'
+    category: '{{ .project.category | toJSON }}'
+    url: '{{ .project.url | toJSON }}'
+    status: '{{ .project.status | toJSON }}'
