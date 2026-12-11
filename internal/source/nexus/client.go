@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+
+	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
 const (
@@ -47,10 +49,14 @@ func newClient(cfg config) (*client, error) {
 	}, nil
 }
 
-// doRequest executes an authenticated GET request against the Nexus REST API
-// and returns the response. The caller is responsible for closing the body.
-func (c *client) doRequest(ctx context.Context, path string, queryParams url.Values) (*http.Response, error) {
-	u := c.baseURL.JoinPath(apiBasePath, path)
+// doRequest executes an authenticated GET request against the Nexus REST API path made of
+// segments, each escaped as a single path segment, and returns the response. The caller is
+// responsible for closing the body.
+func (c *client) doRequest(ctx context.Context, segments []string, queryParams url.Values) (*http.Response, error) {
+	u, err := urlpath.Join(c.baseURL.JoinPath(apiBasePath), segments...)
+	if err != nil {
+		return nil, err
+	}
 	if queryParams != nil {
 		u.RawQuery = queryParams.Encode()
 	}
@@ -77,7 +83,7 @@ type componentsPageResponse struct {
 
 // listRepositories fetches all repositories from the Nexus instance.
 func (c *client) listRepositories(ctx context.Context) ([]repositoriesResponse, error) {
-	resp, err := c.doRequest(ctx, "/v1/repositories", nil)
+	resp, err := c.doRequest(ctx, []string{"v1", "repositories"}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -97,9 +103,7 @@ func (c *client) listRepositories(ctx context.Context) ([]repositoriesResponse, 
 
 // getRepository fetches a single repository by name.
 func (c *client) getRepository(ctx context.Context, name string) (repositoriesResponse, error) {
-	path := "/v1/repositories/" + url.PathEscape(name)
-
-	resp, err := c.doRequest(ctx, path, nil)
+	resp, err := c.doRequest(ctx, []string{"v1", "repositories", name}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +130,7 @@ func (c *client) listComponentsPage(ctx context.Context, repository, continuatio
 		params.Set("continuationToken", continuationToken)
 	}
 
-	resp, err := c.doRequest(ctx, "/v1/components", params)
+	resp, err := c.doRequest(ctx, []string{"v1", "components"}, params)
 	if err != nil {
 		return nil, err
 	}
@@ -153,9 +157,7 @@ func readErrorResponse(resp *http.Response) error {
 
 // getComponent fetches a single component by its REST API ID.
 func (c *client) getComponent(ctx context.Context, id string) (map[string]any, error) {
-	path := "/v1/components/" + url.PathEscape(id)
-
-	resp, err := c.doRequest(ctx, path, nil)
+	resp, err := c.doRequest(ctx, []string{"v1", "components", id}, nil)
 	if err != nil {
 		return nil, err
 	}

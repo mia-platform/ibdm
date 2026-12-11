@@ -44,8 +44,10 @@ performed during private-key JWT client authentication:
 
 - `OIDC_DISCOVERY_PATH`: the well-known path suffix joined to `MIA_CATALOG_ISSUER` to fetch the OIDC
 	discovery document, it defaults to `.well-known/openid-configuration` and should only be changed
-	when the issuer serves its discovery document at a non-standard path. It has no effect when
-	`MIA_CATALOG_ISSUER_METADATA` or `MIA_CATALOG_TOKEN_ENDPOINT` is set, as those skip discovery
+	when the issuer serves its discovery document at a non-standard path. Each `/` separated segment
+	is sent as written, with any reserved character escaped, and a `.` or `..` segment is rejected at
+	startup. It has no effect when `MIA_CATALOG_ISSUER_METADATA` or `MIA_CATALOG_TOKEN_ENDPOINT` is
+	set, as those skip discovery
 
 ## Local Output
 

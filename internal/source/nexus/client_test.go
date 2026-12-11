@@ -9,11 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
 func testClient(t *testing.T, handler http.Handler) *client {
@@ -84,7 +87,7 @@ func TestDoRequest(t *testing.T) {
 
 	testCases := map[string]struct {
 		handler      http.HandlerFunc
-		path         string
+		segments     []string
 		queryParams  url.Values
 		expectErr    bool
 		expectStatus int
@@ -99,7 +102,7 @@ func TestDoRequest(t *testing.T) {
 				assert.Equal(t, "application/json", r.Header.Get("Accept"))
 				w.WriteHeader(http.StatusOK)
 			},
-			path:         "/v1/repositories",
+			segments:     []string{"v1", "repositories"},
 			expectStatus: http.StatusOK,
 		},
 		"request with query parameters": {
@@ -108,7 +111,7 @@ func TestDoRequest(t *testing.T) {
 				assert.Equal(t, "abc123", r.URL.Query().Get("continuationToken"))
 				w.WriteHeader(http.StatusOK)
 			},
-			path: "/v1/components",
+			segments: []string{"v1", "components"},
 			queryParams: url.Values{
 				"repository":        {"maven-central"},
 				"continuationToken": {"abc123"},
@@ -120,7 +123,7 @@ func TestDoRequest(t *testing.T) {
 				assert.Equal(t, "/service/rest/v1/repositories", r.URL.Path)
 				w.WriteHeader(http.StatusOK)
 			},
-			path:         "/v1/repositories",
+			segments:     []string{"v1", "repositories"},
 			expectStatus: http.StatusOK,
 		},
 	}
@@ -130,7 +133,7 @@ func TestDoRequest(t *testing.T) {
 			t.Parallel()
 			c := testClient(t, tc.handler)
 
-			resp, err := c.doRequest(t.Context(), tc.path, tc.queryParams)
+			resp, err := c.doRequest(t.Context(), tc.segments, tc.queryParams)
 			if tc.expectErr {
 				require.Error(t, err)
 				return
@@ -429,4 +432,60 @@ func TestContextCancellation(t *testing.T) {
 
 	_, err := c.listRepositories(ctx)
 	require.Error(t, err)
+}
+
+func TestGetComponentPathSegments(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		componentID  string
+		expectedPath string
+		expectedErr  error
+	}{
+		"component id is the last segment": {
+			componentID:  "bWF2ZW4tcmVsZWFzZXM6MTIz",
+			expectedPath: "/service/rest/v1/components/bWF2ZW4tcmVsZWFzZXM6MTIz",
+		},
+		"parent reference with slash stays in its segment": {
+			componentID:  "../../v1/security/users",
+			expectedPath: "/service/rest/v1/components/..%2F..%2Fv1%2Fsecurity%2Fusers",
+		},
+		"escaped parent reference is sent literally": {
+			componentID:  "%2e%2e",
+			expectedPath: "/service/rest/v1/components/%252e%252e",
+		},
+		"parent segment is rejected before any request": {
+			componentID: "..",
+			expectedErr: urlpath.ErrInvalidSegment,
+		},
+		"empty id is rejected before any request": {
+			componentID: "",
+			expectedErr: urlpath.ErrInvalidSegment,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var requests atomic.Int32
+			var receivedPath atomic.Value
+			c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				receivedPath.Store(r.URL.EscapedPath())
+				w.Header().Set("Content-Type", "application/json")
+				_, err := w.Write([]byte(`{"id":"my-component"}`))
+				assert.NoError(t, err)
+			}))
+
+			_, err := c.getComponent(t.Context(), tc.componentID)
+			if tc.expectedErr != nil {
+				require.ErrorIs(t, err, tc.expectedErr)
+				assert.Zero(t, requests.Load())
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectedPath, receivedPath.Load())
+		})
+	}
 }

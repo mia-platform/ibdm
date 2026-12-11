@@ -8,6 +8,7 @@ ignoreRegExpList:
   - "//\\s*go:generate.*"
   - "//\\s*nolint:.*"
   - "\\bk8s[a-z]+\\b"
+  - "%[0-9A-Fa-f]{2}"
 words:
   - anchore
   - apim

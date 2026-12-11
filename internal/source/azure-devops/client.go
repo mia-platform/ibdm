@@ -7,6 +7,8 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+
+	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
 type client struct {
@@ -29,11 +31,16 @@ func newClient(organizationURL, personalToken string) (*client, error) {
 	}, nil
 }
 
-func (c *client) doRequest(ctx context.Context, method string, path string, queryParam url.Values) (*http.Response, error) {
-	url := c.organizationURL.JoinPath(path)
-	url.RawQuery = queryParam.Encode()
+// doRequest sends a request to the organization URL followed by segments, each escaped as a
+// single path segment, and returns the response. The caller is responsible for closing the body.
+func (c *client) doRequest(ctx context.Context, method string, segments []string, queryParam url.Values) (*http.Response, error) {
+	requestURL, err := urlpath.Join(c.organizationURL, segments...)
+	if err != nil {
+		return nil, err
+	}
+	requestURL.RawQuery = queryParam.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, method, url.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, method, requestURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}

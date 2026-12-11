@@ -18,6 +18,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
+
+	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
 const (
@@ -217,6 +219,72 @@ func TestNewSourceCustomDiscoveryPath(t *testing.T) {
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
+}
+
+func TestNewSourceRejectsDotSegmentsInDiscoveryPath(t *testing.T) {
+	// Not parallel: mutates the process environment via t.Setenv.
+	_, jwkKey := generateTestKey(t)
+
+	testCases := map[string]string{
+		"parent segment":                 "../admin/openid-configuration",
+		"parent segment in the middle":   ".well-known/../../admin",
+		"current segment":                "./openid-configuration",
+		"parent segment with no slashes": "..",
+	}
+
+	for name, discoveryPath := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("OIDC_DISCOVERY_PATH", discoveryPath)
+
+			source, err := NewSource(t.Context(), clientID, "https://issuer.example.com/realms/my-realm", "", "", "", jwkKey)
+			require.ErrorIs(t, err, ErrConfig)
+			require.ErrorIs(t, err, urlpath.ErrInvalidSegment)
+			assert.Nil(t, source)
+		})
+	}
+}
+
+func TestNewSourceEscapesDiscoveryPathSegments(t *testing.T) {
+	// Not parallel: mutates the process environment via t.Setenv.
+	_, jwkKey := generateTestKey(t)
+
+	testCases := map[string]struct {
+		discoveryPath string
+		expectedPath  string
+	}{
+		"default path": {
+			discoveryPath: ".well-known/openid-configuration",
+			expectedPath:  "/realms/my-realm/.well-known/openid-configuration",
+		},
+		"escaped parent reference is sent literally": {
+			discoveryPath: "%2e%2e/%2e%2e/admin",
+			expectedPath:  "/realms/my-realm/%252e%252e/%252e%252e/admin",
+		},
+		"query characters stay in the path": {
+			discoveryPath: "discovery?redirect=elsewhere",
+			expectedPath:  "/realms/my-realm/discovery%3Fredirect=elsewhere",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("OIDC_DISCOVERY_PATH", tc.discoveryPath)
+
+			var receivedPath atomic.Value
+			testServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				receivedPath.Store(r.URL.EscapedPath())
+				http.NotFound(w, r)
+			}))
+			t.Cleanup(testServer.Close)
+
+			source, err := NewSource(t.Context(), clientID, testServer.URL+"/realms/my-realm", "", "", "", jwkKey)
+			require.NoError(t, err)
+
+			_, err = source.Token()
+			require.ErrorIs(t, err, ErrDiscovery)
+			assert.Equal(t, tc.expectedPath, receivedPath.Load())
+		})
+	}
 }
 
 func TestNewSourceCustomDiscoveryURL(t *testing.T) {
