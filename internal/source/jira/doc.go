@@ -78,19 +78,54 @@
 // The failures are logged and returned together at the end. A Retry-After longer than the
 // maximum wait stops the sync at once.
 //
+// The webhook keeps the items current between syncs. Jira Data Center 11.0 signs every delivery
+// with the configured secret: the X-Hub-Signature header carries sha256= and the hex HMAC-SHA256
+// of the raw body, and a delivery without a valid signature is refused. The secret is required to
+// set up the webhook, which first checks the connection and validates the mappings as a sync
+// does. A valid delivery is answered at once and handled in the background; Jira sends deliveries
+// asynchronously and does not retry them, so a change sent while the webhook is down is lost
+// until the next sync. Only the events of the configured projects are handled, whatever the
+// scope of the webhook registered in Jira:
+//
+//   - project_created and project_updated: the project is read again and emitted.
+//   - project_deleted: deletes are emitted for the project, for its qualitySignals,
+//     securitySignals and issueAggregate items of project scope and for its hours items of the
+//     open months; its components, work items, items of component scope and hours of frozen
+//     months stay.
+//   - jira:issue_created and jira:issue_updated: the work item is read again with the allowed
+//     fields and, for every group of mappings sharing a query, emitted when the query still
+//     selects it and deleted otherwise. The match is asked of Jira's search right after the
+//     event, so it reflects what the search index holds at that moment. A work item Jira no
+//     longer finds, deleted or no longer visible to the account, is deleted from every group,
+//     and so is a work item whose change log shows it moved to a project outside the configured
+//     ones; nothing is recomputed for that project.
+//   - jira:issue_deleted: a delete of the work item is emitted for every group of mappings.
+//   - worklog_created, worklog_updated and worklog_deleted: they change only the hours of the
+//     month the worklog started in, nothing when that month is frozen.
+//
+// Every work item and worklog event also asks for a recompute of the signals and hours of its
+// project. The recomputes are gathered per project: the first change starts the recompute
+// delay, the changes that arrive before it ends join it, and the recompute then runs once, with
+// the same computation as a sync, which also gives the search index of the site time to catch
+// up. When the webhook stops, the recomputes still waiting are dropped and those running stop.
+// Jira sends no component events, and some metrics change with the passing of time alone: at
+// start, the webhook logs the selected mappings it does not keep current, which need a sync.
+//
 // Every item is identified within its site by the site key: the configured base URL without
 // scheme, default port and trailing slash, with a lowercase host. Jira ids are unique only within
 // one site, so the mappings combine them with the site key.
 //
 // The source passes on no personal data. Projects, components, worklogs and webhook payloads are
-// decoded into structs that hold only the allowed fields, so people, descriptions and comments
-// are dropped while decoding: a worklog keeps only its start time and its duration. Work items
+// decoded into structs that hold only the allowed fields, so people, descriptions and comments are
+// dropped while decoding: a worklog keeps only its start time and its duration, and a webhook
+// payload only the event name, the ids of what changed, the start time of a worklog and the names
+// of the fields in a change log, never their values. Work items
 // keep a fixed list of system fields; a mapping may ask for more fields by id or by name, and a
-// custom field is read only when its type in the field list of the site is on a fixed allow
-// table. User and group pickers, free text, Jira Service Management fields and every unknown
-// field are refused.
+// custom field is read only when its type in the field list of the site is on a fixed allow table.
+// User and group pickers, free text, Jira Service Management fields and every unknown field are
+// refused.
 //
-// Errors and log lines never carry the token, request headers, URL queries, JQL or response
-// bodies: an error response contributes at most Jira's own error messages, bounded in size, and
-// only their number for a 400, whose messages echo the query.
+// Errors and log lines never carry the token, the webhook secret, request headers, URL queries,
+// JQL, webhook bodies or response bodies: an error response contributes at most Jira's own error
+// messages, bounded in size, and only their number for a 400, whose messages echo the query.
 package jira

@@ -42,6 +42,13 @@ const (
 	defaultHoursCloseDay = 5
 	// maxHoursCloseDay is the latest close day, so that every month has that day.
 	maxHoursCloseDay = 28
+
+	// defaultWebhookPath is the path the webhook is served at.
+	defaultWebhookPath = "/jira/webhook"
+	// defaultRecomputeDelay is how long the changes of a project are gathered before its
+	// signals and hours are recomputed, which also gives the search index of the site time to
+	// catch up with them.
+	defaultRecomputeDelay = 60 * time.Second
 )
 
 // defaultDefinitions are the named JQL fragments the queries of the mappings refer to with
@@ -90,6 +97,20 @@ type settings struct {
 	slaDays map[string]int
 	// hours configures the worklogTotal data type.
 	hours hoursSettings
+	// webhook configures the webhook that keeps the items current between syncs.
+	webhook webhookSettings
+}
+
+// webhookSettings configures the webhook Jira calls on every change.
+type webhookSettings struct {
+	// path is the path the webhook is served at.
+	path string
+	// secret is the secret Jira signs every delivery with. Only the webhook needs it, so it is
+	// checked when the webhook is set up, not when the source is built.
+	secret credential
+	// recomputeDelay is how long the changes of a project are gathered before its signals and
+	// hours are recomputed.
+	recomputeDelay time.Duration
 }
 
 // hoursSettings configures the monthly worklog totals of the worklogTotal data type.
@@ -143,6 +164,7 @@ func newSettings(baseURL string, token credential, projectKeys ...string) settin
 		priorities:  slices.Clone(defaultPriorities),
 		slaDays:     map[string]int{},
 		hours:       hoursSettings{closeDay: defaultHoursCloseDay, categories: map[string]string{}},
+		webhook:     webhookSettings{path: defaultWebhookPath, recomputeDelay: defaultRecomputeDelay},
 	}
 }
 
@@ -166,6 +188,10 @@ func (s settings) validate() error {
 		return fmt.Errorf("%w: the maximum number of attempts must be at least 1", ErrInvalidSettings)
 	case s.retry.maxWait < 0:
 		return fmt.Errorf("%w: the maximum retry wait must not be negative", ErrInvalidSettings)
+	case !strings.HasPrefix(s.webhook.path, "/"):
+		return fmt.Errorf("%w: the webhook path must start with /", ErrInvalidSettings)
+	case s.webhook.recomputeDelay <= 0:
+		return fmt.Errorf("%w: the recompute delay must be positive", ErrInvalidSettings)
 	}
 
 	if err := validateProjectKeys(s.projectKeys); err != nil {

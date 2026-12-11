@@ -462,7 +462,7 @@ func TestDecodeWebhookPayload(t *testing.T) {
 				"changelog": {"items": [{"field": "summary", "fromString": "my old summary", "toString": "my summary"}]},
 				"comment": {"body": "my comment"}
 			}`,
-			expected: `{"webhookEvent":"jira:issue_updated","issue":{"id":"10001"},"project":null,"worklog":null}`,
+			expected: `{"webhookEvent":"jira:issue_updated","issue":{"id":"10001","fields":{"project":{"id":"10000","key":"PROJ"}}},"project":null,"worklog":null,"changelog":{"items":[{"field":"summary","fieldId":""}]}}`,
 		},
 		"project event": {
 			body: `{
@@ -471,7 +471,7 @@ func TestDecodeWebhookPayload(t *testing.T) {
 				"project": {"self": "https://jira.example.com/rest/api/2/project/10000", "id": 10000, "key": "PROJ",
 					"name": "My Project", "projectLead": {"name": "my-user", "displayName": "My User"}, "assigneeType": "admin.assignee.type.unassigned"}
 			}`,
-			expected: `{"webhookEvent":"project_updated","issue":null,"project":{"id":"10000","key":"PROJ"},"worklog":null}`,
+			expected: `{"webhookEvent":"project_updated","issue":null,"project":{"id":"10000","key":"PROJ"},"worklog":null,"changelog":null}`,
 		},
 		"worklog event": {
 			body: `{
@@ -481,7 +481,7 @@ func TestDecodeWebhookPayload(t *testing.T) {
 					"comment": "my worklog comment", "started": "2026-01-15T09:00:00.000+0100", "timeSpentSeconds": 3600,
 					"id": "10600", "issueId": "10001"}
 			}`,
-			expected: `{"webhookEvent":"worklog_created","issue":null,"project":null,"worklog":{"issueId":"10001"}}`,
+			expected: `{"webhookEvent":"worklog_created","issue":null,"project":null,"worklog":{"issueId":"10001","started":"2026-01-15T08:00:00Z"},"changelog":null}`,
 		},
 	}
 

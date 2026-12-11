@@ -16,6 +16,7 @@ words:
   - buildx
   - contoso
   - createif
+  - debouncer
   - diber
   - epss
   - fabrikam

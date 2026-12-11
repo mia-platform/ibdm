@@ -190,15 +190,16 @@ func TestDecodersDropEveryNotAllowedString(t *testing.T) {
 			document: `{"timestamp":1768471200000,"webhookEvent":"jira:issue_updated","user":{"name":"my-user","displayName":"My User"},
 				"issue":{"id":"10001","key":"PROJ-2","fields":{"summary":"my summary","assignee":{"name":"my-user"},"project":{"id":"10000","key":"PROJ"}}},
 				"changelog":{"items":[{"field":"summary","fromString":"my old summary","toString":"my summary"}]},"comment":{"body":"my comment"}}`,
-			allowed: []string{"webhookEvent", "issue.id"},
+			allowed: []string{"webhookEvent", "issue.id", "issue.fields.project.id", "issue.fields.project.key", "changelog.items[].field"},
 		},
 		"project event": {
 			document: `{"webhookEvent":"project_created","project":{"id":10000,"key":"PROJ","name":"My Project","projectLead":{"name":"my-user"}}}`,
 			allowed:  []string{"webhookEvent", "project.key"},
 		},
 		"worklog event": {
-			document: `{"webhookEvent":"worklog_updated","worklog":{"author":{"name":"my-user"},"comment":"my comment","id":"10600","issueId":"10001"}}`,
-			allowed:  []string{"webhookEvent", "worklog.issueId"},
+			document: `{"webhookEvent":"worklog_updated","worklog":{"author":{"name":"my-user"},"comment":"my comment","id":"10600","issueId":"10001",
+				"started":"2026-01-15T09:00:00.000+0100"}}`,
+			allowed: []string{"webhookEvent", "worklog.issueId", "worklog.started"},
 		},
 	}
 	for name, payload := range payloads {
@@ -485,4 +486,118 @@ func TestHoursLeakNoString(t *testing.T) {
 	assert.Contains(t, logs.String(), "an hours item cannot be computed, it is withheld")
 	assertNoMarker(t, logs.String())
 	assert.NotContains(t, logs.String(), "10600", "no worklog id is logged")
+}
+
+func TestWebhookLeaksNoString(t *testing.T) {
+	t.Parallel()
+
+	const secretDefinition = `labels = "LEAK-jql"`
+
+	fullIssue := markLeaves(t, testFullIssue, allowedIssuePaths("")...)
+	issuePage := markLeaves(t, `{"startAt":0,"maxResults":2,"total":1,"warningMessages":[],"issues":[`+testFullIssue+`]}`,
+		allowedIssuePaths("issues[].")...)
+	project := markLeaves(t, testProjectBody, "id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name")
+	worklogs := markLeaves(t, worklogsBody(testWorklog{started: "2026-01-12T09:00:00.000+0100", seconds: 3600}), "worklogs[].started")
+	for _, document := range []string{fullIssue, issuePage, project, worklogs} {
+		require.Contains(t, document, leakMarker)
+	}
+
+	secretInvalid := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
+	everyAllowedField := []any{
+		"issuetype", "status", "priority", "resolution", "created", "updated", "resolutiondate", "duedate", "labels",
+		"components", "fixVersions", "versions", "parent", "project", "securitylevel",
+		"customfield_10008", "customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
+	}
+
+	routes := map[string][]fakeResponse{
+		getRoute("/serverInfo", nil):   {{status: http.StatusUnauthorized, body: `{"errorMessages":["You are not authenticated."],"details":"LEAK-401"}`}},
+		getRoute("/field", nil):        {{body: markedFieldList(t)}},
+		getRoute("/project/PROJ", nil): {{body: project}},
+		getRoute("/project/OPS", nil): {
+			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
+		},
+		getRoute(searchPath, validationQuery(secretInvalid)): {
+			{status: http.StatusBadRequest, body: `{"errorMessages":["The value 'LEAK-400' does not exist for the field 'labels'."],"errors":{"jql":"LEAK-400"}}`},
+		},
+		http.MethodGet + " " + testAPIRoot + searchPath:     {{body: issuePage}},
+		http.MethodGet + " " + testAPIRoot + "/issue/10001": {{body: fullIssue}},
+		worklogRouteKey(10001): {
+			{status: http.StatusTooManyRequests, headers: map[string]string{"Retry-After": "1"}, body: `{"message":"LEAK-429"}`},
+			{body: worklogs},
+		},
+	}
+	typesToStream := map[string]source.MappingExtras{
+		projectType: {"projects": {}},
+		issueType: {
+			"every-field":    {"fields": everyAllowedField},
+			"secret-listing": {"jql": "${secret}"},
+			"secret-invalid": {"jql": "${secret} AND ${bug}"},
+		},
+		qualitySignalsType: {"quality": {"metrics": []any{map[string]any{"name": "secret", "jql": "${secret}", "aggregation": "count", "groupBy": "label"}}}},
+		worklogTotalType:   {"hours": {}},
+	}
+	h := newWebhookHarness(t, routes, typesToStream, func(s *settings) {
+		s.definitions["secret"] = secretDefinition
+		s.hours.timeZone = testTimeZone
+	})
+
+	issuePaths := []string{"webhookEvent", "issue.id", "issue.fields.project.id", "issue.fields.project.key"}
+	deliveries := []string{
+		markLeaves(t, projectEvent(eventProjectCreated, testProjectID, testProjectKey), "webhookEvent", "project.key"),
+		markLeaves(t, projectEvent(eventProjectUpdated, testOtherProjectID, testOtherKey), "webhookEvent", "project.key"),
+		markLeaves(t, issueEvent(eventIssueCreated, 10001, testProjectID, testProjectKey), issuePaths...),
+		markLeaves(t, issueEvent(eventIssueUpdated, 10001, testProjectID, testProjectKey), issuePaths...),
+		markLeaves(t, issueEvent(eventIssueDeleted, 10001, testProjectID, testProjectKey), issuePaths...),
+		markLeaves(t, worklogEvent(eventWorklogCreated, 10001, "2026-01-12T09:00:00.000+0100"), "webhookEvent", "worklog.issueId", "worklog.started"),
+		markLeaves(t, worklogEvent(eventWorklogUpdated, 10001, "2026-01-12T09:00:00.000+0100"), "webhookEvent", "worklog.issueId", "worklog.started"),
+		markLeaves(t, worklogEvent(eventWorklogDeleted, 10001, "2026-01-12T09:00:00.000+0100"), "webhookEvent", "worklog.issueId", "worklog.started"),
+		markLeaves(t, movedEvent("10009", "OTHER", true),
+			"webhookEvent", "issue.id", "issue.fields.project.id", "issue.fields.project.key", "changelog.items[].field"),
+	}
+	for _, body := range deliveries {
+		require.Contains(t, body, leakMarker)
+		h.deliver(body)
+	}
+	h.fire()
+	h.deliver(markLeaves(t, projectEvent(eventProjectDeleted, testProjectID, testProjectKey), "webhookEvent", "project.key"))
+
+	refused := markLeaves(t, issueEvent(eventIssueUpdated, 10001, testProjectID, testProjectKey), issuePaths...)
+	errs := []error{
+		h.stream.handle(h.ctx, h.ctx, http.Header{signatureHeader: {"sha256=LEAK-signature"}}, []byte(refused)),
+		h.stream.handle(h.ctx, h.ctx, sign(`{"webhookEvent":"LEAK-body`), []byte(`{"webhookEvent":"LEAK-body`)),
+	}
+	for _, err := range errs {
+		require.Error(t, err)
+		assertNoMarker(t, err.Error())
+		assert.NotContains(t, err.Error(), testWebhookSecret)
+	}
+
+	data := h.emitted()
+	counts := countByType(data)
+	assert.Positive(t, counts[projectType])
+	assert.Positive(t, counts[issueType])
+	assert.Positive(t, counts[qualitySignalsType])
+	assert.Positive(t, counts[worklogTotalType])
+	for _, d := range data {
+		encoded, err := json.Marshal(d)
+		require.NoError(t, err)
+		assertNoMarker(t, string(encoded))
+	}
+	issue := findData(t, data, issueType, "issue.id", "10001")
+	assert.NotNil(t, issue.Values["fields"])
+
+	logs := h.logs.String()
+	assert.Contains(t, logs, "a mapping is invalid, it is skipped")
+	assert.Contains(t, logs, "the project cannot be read, it is not emitted")
+	assert.Contains(t, logs, "jira is rate limiting the requests, retrying")
+	assertNoMarker(t, logs)
+	assert.NotContains(t, logs, testToken)
+	assert.NotContains(t, logs, testWebhookSecret)
+
+	printed := fmt.Sprintf("%v %+v %#v %v %+v %#v", h.src, h.src, h.src, h.stream, h.stream, h.stream)
+	assert.NotContains(t, printed, testToken)
+	assert.NotContains(t, printed, testWebhookSecret)
+	encoded, err := json.Marshal(h.src.webhook.secret)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), testWebhookSecret)
 }

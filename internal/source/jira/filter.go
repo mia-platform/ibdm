@@ -170,19 +170,48 @@ type worklogPage struct {
 }
 
 // webhookPayload is a webhook delivery reduced to the event name and the ids that tell what
-// changed: the bodies of work items, worklogs and people are dropped.
+// changed, plus the start time of a worklog, which tells the month it counts in, and the names
+// of the fields a work item change touched: the bodies of work items, worklogs and people, and
+// the values in the change log, are dropped.
 type webhookPayload struct {
 	WebhookEvent string `json:"webhookEvent"`
 	Issue        *struct {
-		ID flexibleID `json:"id"`
+		ID     flexibleID `json:"id"`
+		Fields struct {
+			Project *idKey `json:"project"`
+		} `json:"fields"`
 	} `json:"issue"`
-	Project *struct {
-		ID  flexibleID `json:"id"`
-		Key string     `json:"key"`
-	} `json:"project"`
+	Project *idKey `json:"project"`
 	Worklog *struct {
 		IssueID flexibleID `json:"issueId"`
+		Started *jiraTime  `json:"started"`
 	} `json:"worklog"`
+	// Changelog keeps only the names and ids of the fields a change touched, never their old or
+	// new values, nor who changed them.
+	Changelog *struct {
+		Items []changelogField `json:"items"`
+	} `json:"changelog"`
+}
+
+// changelogField is an item of the change log of a work item event, reduced to the field it
+// changed.
+type changelogField struct {
+	Field   string `json:"field"`
+	FieldID string `json:"fieldId"`
+}
+
+// changesProject reports whether the change log of the event shows a change of the project of
+// the work item, that is a move to another project.
+func (p webhookPayload) changesProject() bool {
+	if p.Changelog == nil {
+		return false
+	}
+	for _, item := range p.Changelog.Items {
+		if strings.EqualFold(item.Field, fieldProject) || item.FieldID == fieldProject {
+			return true
+		}
+	}
+	return false
 }
 
 // decodeWebhookPayload decodes a webhook delivery. The error never carries the body.

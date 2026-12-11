@@ -20,7 +20,10 @@ const loggerName = "ibdm:source:jira"
 // timeSource returns the current time. Tests replace it to get deterministic timestamps.
 var timeSource = time.Now
 
-var _ source.SyncableSource = &Source{}
+var (
+	_ source.SyncableSource = &Source{}
+	_ source.WebhookSource  = &Source{}
+)
 
 // Source reads one Jira Data Center site.
 type Source struct {
@@ -49,6 +52,10 @@ type Source struct {
 	maxConcurrency int
 	// hours configures the worklogTotal data type.
 	hours hoursSettings
+	// webhook configures the webhook.
+	webhook webhookSettings
+	// afterFunc starts the timers of the webhook recomputes. Tests replace it with a fake clock.
+	afterFunc afterFunc
 
 	// syncLock keeps a second sync from starting while one runs.
 	syncLock sync.Mutex
@@ -84,6 +91,8 @@ func newSource(s settings) (*Source, error) {
 			closeDay:   s.hours.closeDay,
 			categories: maps.Clone(s.hours.categories),
 		},
+		webhook:   s.webhook,
+		afterFunc: realAfterFunc,
 	}, nil
 }
 
