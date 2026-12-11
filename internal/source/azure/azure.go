@@ -28,7 +28,25 @@ import (
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
-type eventHandler func(context.Context, *azeventhubs.ReceivedEventData)
+// eventHandler handles one event received from the Event Hub. It returns an error when it stopped
+// before sending every item of the event, and nil when the event is handled and can be
+// checkpointed, also when the event cannot be read and is skipped.
+type eventHandler func(context.Context, *azeventhubs.ReceivedEventData) error
+
+// partitionClient is the part of a partition client of the Event Hub processor that the event
+// stream uses.
+type partitionClient interface {
+	PartitionID() string
+	ReceiveEvents(ctx context.Context, count int, options *azeventhubs.ReceiveEventsOptions) ([]*azeventhubs.ReceivedEventData, error)
+	UpdateCheckpoint(ctx context.Context, latestEvent *azeventhubs.ReceivedEventData, options *azeventhubs.UpdateCheckpointOptions) error
+	Close(ctx context.Context) error
+}
+
+// nextPartitionClientFunc returns the next partition client assigned to the event stream, or nil
+// when the event stream is stopping.
+type nextPartitionClientFunc func(context.Context) partitionClient
+
+var _ partitionClient = &azeventhubs.ProcessorPartitionClient{}
 
 var (
 	// ErrAzureSource is the sentinel error for all Azure Source errors.
@@ -238,7 +256,13 @@ func (s *Source) StartEventStream(ctx context.Context, typesToFilter map[string]
 	if err != nil {
 		return handleError(err)
 	}
-	defer eventHubClient.Close(ctx)
+	// the client is closed after every partition client has stopped, with a context that is not
+	// cancelled, so that a cancelled stream still closes it.
+	defer func() {
+		if err := eventHubClient.Close(context.WithoutCancel(ctx)); err != nil {
+			logger.Error("failed to close event hub client", "error", err.Error())
+		}
+	}()
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -247,9 +271,19 @@ func (s *Source) StartEventStream(ctx context.Context, typesToFilter map[string]
 	})
 
 	eventHandler := partitionEventHandler(client, typesToFilter, dataChannel)
-	go startPartitionClients(ctx, processor, eventHandler)
+	partitionsStopped := make(chan struct{})
+	go func() {
+		defer close(partitionsStopped)
+		startPartitionClients(ctx, processorPartitionClients(processor), eventHandler)
+	}()
+
 	logger.Debug("starting azure event hub processor")
 	err = processor.Run(ctx)
+
+	// the partition clients stop only when the context is done, also when the processor stopped
+	// on an error: wait for them, so that nothing sends on dataChannel once this returns.
+	cancel()
+	<-partitionsStopped
 	s.eventStreamContext.Swap(nil)
 	return handleError(err)
 }
@@ -286,12 +320,12 @@ func partitionEventHandler(client *armresources.Client, typesToFilter map[string
 	// subject, so it is left out of the set the subject type is resolved against.
 	typesSlice := slices.DeleteFunc(slices.Sorted(maps.Keys(typesToFilter)), isSubTypeKey)
 
-	return func(ctx context.Context, receivedData *azeventhubs.ReceivedEventData) {
+	return func(ctx context.Context, receivedData *azeventhubs.ReceivedEventData) error {
 		logger := logger.FromContext(ctx).WithName(logName)
 		cloudEvents := make([]messaging.CloudEvent, 0)
 		if err := json.Unmarshal(receivedData.Body, &cloudEvents); err != nil {
 			logger.Error("failed to unmarshal received event data", "error", err.Error())
-			return
+			return nil
 		}
 
 		for _, envelope := range cloudEvents {
@@ -319,7 +353,9 @@ func partitionEventHandler(client *armresources.Client, typesToFilter map[string
 			logger.Trace("handling resource", "resourceType", resourceType, "eventType", envelope.Type, "apiVersionGroups", len(groups))
 			switch envelope.Type {
 			case azsystemevents.TypeResourceWriteSuccess:
-				emitUpsertedResource(ctx, client, resID, resourceType, typesToFilter, groups, *envelope.Time, dataChannel)
+				if err := emitUpsertedResource(ctx, client, resID, resourceType, typesToFilter, groups, *envelope.Time, dataChannel); err != nil {
+					return err
+				}
 			case azsystemevents.TypeResourceDeleteSuccess:
 				logger.Trace("deleting resource", "resourceType", resourceType)
 				// the event carries only the resource id, so no sub-type check can run here and a
@@ -330,12 +366,16 @@ func partitionEventHandler(client *armresources.Client, typesToFilter map[string
 				// nothing is fetched, so a single delete reaches every mapping able to fetch the resource
 				resourceData[0].Mappings = extras.Target(groupedMappings(groups))
 				for _, data := range resourceData {
-					dataChannel <- data
+					if err := send(ctx, dataChannel, data); err != nil {
+						return err
+					}
 				}
 			default:
 				logger.Trace("skipping resource", "resourceType", resourceType, "eventType", envelope.Type)
 			}
 		}
+
+		return nil
 	}
 }
 
@@ -343,8 +383,9 @@ func partitionEventHandler(client *armresources.Client, typesToFilter map[string
 // api-version, and emits the item of each fetch to the mappings of its group only. The sub-type
 // items are emitted once, together with the item of the first fetch that succeeds: emitting them
 // for every fetch would write the same sub-type item once per api-version, and whichever fetch
-// came last would decide its content. A failed fetch is logged and skips its group only.
-func emitUpsertedResource(ctx context.Context, client *armresources.Client, resID *arm.ResourceID, resourceType string, typesToFilter map[string]source.MappingExtras, groups []source.MappingGroup, timestamp time.Time, dataChannel chan<- source.Data) {
+// came last would decide its content. A failed fetch is logged and skips its group only. It returns
+// an error only when ctx is done before every item is sent.
+func emitUpsertedResource(ctx context.Context, client *armresources.Client, resID *arm.ResourceID, resourceType string, typesToFilter map[string]source.MappingExtras, groups []source.MappingGroup, timestamp time.Time, dataChannel chan<- source.Data) error {
 	logger := logger.FromContext(ctx).WithName(logName)
 	extras := typesToFilter[resourceType]
 
@@ -355,7 +396,7 @@ func emitUpsertedResource(ctx context.Context, client *armresources.Client, resI
 		switch {
 		case errors.Is(err, context.Canceled):
 			logger.Debug("stopping processing due to context cancellation")
-			return
+			return err
 		case err != nil:
 			logger.Error("failed to get resource from Azure", "error", err.Error(), "resourceID", resID.String(), "apiVersion", group.Key)
 			continue
@@ -376,9 +417,13 @@ func emitUpsertedResource(ctx context.Context, client *armresources.Client, resI
 
 		resourceData[0].Mappings = extras.Target(group.Mappings)
 		for _, data := range resourceData {
-			dataChannel <- data
+			if err := send(ctx, dataChannel, data); err != nil {
+				return err
+			}
 		}
 	}
+
+	return nil
 }
 
 // groupedMappings returns the names of the mappings belonging to any of groups.
@@ -455,45 +500,69 @@ func handleError(err error) error {
 	return fmt.Errorf("%w: %w", ErrAzureSource, err)
 }
 
-func startPartitionClients(ctx context.Context, processor *azeventhubs.Processor, handleEvent eventHandler) {
-	logger := logger.FromContext(ctx).WithName(logName)
+// processorPartitionClients returns the partition clients processor assigns to the event stream.
+func processorPartitionClients(processor *azeventhubs.Processor) nextPartitionClientFunc {
+	return func(ctx context.Context) partitionClient {
+		// a nil *ProcessorPartitionClient must be returned as a nil interface
+		if pc := processor.NextPartitionClient(ctx); pc != nil {
+			return pc
+		}
+		return nil
+	}
+}
+
+// startPartitionClients receives the events of every partition client returned by next, each in its
+// own goroutine, until next returns nil. It returns when every partition client has stopped.
+func startPartitionClients(ctx context.Context, next nextPartitionClientFunc, handleEvent eventHandler) {
+	var partitions sync.WaitGroup
+	defer partitions.Wait()
+
 	for {
-		partitionClient := processor.NextPartitionClient(ctx)
-		if partitionClient == nil {
-			break
+		pc := next(ctx)
+		if pc == nil {
+			return
 		}
 
-		go func(ctx context.Context, pc *azeventhubs.ProcessorPartitionClient) {
-			defer pc.Close(ctx)
-			logger.Trace("starting partition client", "partitionID", partitionClient.PartitionID())
+		partitions.Go(func() { receivePartitionEvents(ctx, pc, handleEvent) })
+	}
+}
 
-			for {
-				receiveCtx, cancelReceive := context.WithTimeout(ctx, 30*time.Second)
-				events, err := pc.ReceiveEvents(receiveCtx, 10, nil)
-				cancelReceive()
+// receivePartitionEvents handles the events of pc, checkpointing each one after it is handled, until
+// ctx is done or receiving fails. An event whose items were not all sent is not checkpointed, so the
+// next reader of the partition receives it again.
+func receivePartitionEvents(ctx context.Context, pc partitionClient, handleEvent eventHandler) {
+	logger := logger.FromContext(ctx).WithName(logName)
+	defer pc.Close(ctx)
+	logger.Trace("starting partition client", "partitionID", pc.PartitionID())
 
-				switch {
-				case errors.Is(err, context.Canceled):
-					logger.Debug("stopping partition client due to context cancellation", "partitionID", pc.PartitionID())
-					return
-				case err != nil && !errors.Is(err, context.DeadlineExceeded):
-					var eventHubError *azeventhubs.Error
-					if errors.As(err, &eventHubError) && eventHubError.Code == azeventhubs.ErrorCodeOwnershipLost {
-						logger.Error("closing partition client for ownership lost", "partitionID", pc.PartitionID())
-						return
-					}
+	for {
+		receiveCtx, cancelReceive := context.WithTimeout(ctx, 30*time.Second)
+		events, err := pc.ReceiveEvents(receiveCtx, 10, nil)
+		cancelReceive()
 
-					logger.Error("partition client receive failed", "error", err.Error(), "partitionID", pc.PartitionID())
-					return
-				}
-
-				for _, event := range events {
-					handleEvent(ctx, event)
-					if err := partitionClient.UpdateCheckpoint(ctx, event, nil); err != nil && !errors.Is(err, context.Canceled) {
-						logger.Error("failed to update checkpoint", "error", err.Error(), "partitionID", pc.PartitionID())
-					}
-				}
+		switch {
+		case errors.Is(err, context.Canceled):
+			logger.Debug("stopping partition client due to context cancellation", "partitionID", pc.PartitionID())
+			return
+		case err != nil && !errors.Is(err, context.DeadlineExceeded):
+			var eventHubError *azeventhubs.Error
+			if errors.As(err, &eventHubError) && eventHubError.Code == azeventhubs.ErrorCodeOwnershipLost {
+				logger.Error("closing partition client for ownership lost", "partitionID", pc.PartitionID())
+				return
 			}
-		}(ctx, partitionClient)
+
+			logger.Error("partition client receive failed", "error", err.Error(), "partitionID", pc.PartitionID())
+			return
+		}
+
+		for _, event := range events {
+			if err := handleEvent(ctx, event); err != nil {
+				logger.Debug("stopping partition client before checkpointing an event not fully handled", "partitionID", pc.PartitionID(), "error", err.Error())
+				return
+			}
+			if err := pc.UpdateCheckpoint(ctx, event, nil); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("failed to update checkpoint", "error", err.Error(), "partitionID", pc.PartitionID())
+			}
+		}
 	}
 }
