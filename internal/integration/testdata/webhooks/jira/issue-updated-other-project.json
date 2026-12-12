@@ -1,14 +1,15 @@
 {
   "timestamp": 1768471200000,
   "webhookEvent": "jira:issue_updated",
-  "user": {"name": "LEAK-user-name", "displayName": "LEAK-user-display-name"},
+  "matchedWebhookIds": [1],
+  "user": {"accountId": "LEAK-user-account-id", "displayName": "LEAK-user-display-name"},
   "issue": {
     "id": "10090",
-    "self": "https://jira.example.com/rest/api/2/issue/10090",
+    "self": "https://example.atlassian.net/rest/api/2/issue/10090",
     "key": "OTHER-1",
     "fields": {
       "summary": "LEAK-other-summary",
-      "project": {"self": "https://jira.example.com/rest/api/2/project/10009", "id": "10009", "key": "OTHER", "name": "Other Project"}
+      "project": {"self": "https://example.atlassian.net/rest/api/2/project/10009", "id": "10009", "key": "OTHER", "name": "Other Project"}
     }
   },
   "changelog": {"id": "10501", "items": [{"field": "status", "fieldtype": "jira", "fieldId": "status", "from": "1", "fromString": "LEAK-from", "to": "3", "toString": "LEAK-to"}]}

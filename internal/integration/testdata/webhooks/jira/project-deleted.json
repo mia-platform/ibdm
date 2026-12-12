@@ -1,11 +1,12 @@
 {
   "timestamp": 1768471200000,
   "webhookEvent": "project_deleted",
+  "matchedWebhookIds": [1],
   "project": {
-    "self": "https://jira.example.com/rest/api/2/project/10001",
+    "self": "https://example.atlassian.net/rest/api/2/project/10001",
     "id": 10001,
     "key": "OPS",
     "name": "Operations",
-    "projectLead": {"name": "LEAK-project-lead", "displayName": "LEAK-project-lead-name"}
+    "projectLead": {"accountId": "LEAK-project-lead-account-id", "displayName": "LEAK-project-lead-name"}
   }
 }

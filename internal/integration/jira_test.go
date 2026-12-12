@@ -30,6 +30,7 @@ const (
 	jiraSearchPath  = "/rest/api/2/search/jql"
 	jiraParsePath   = "/rest/api/2/jql/parse"
 	jiraWorklogPath = "/rest/api/2/issue/10001/worklog"
+	jiraEmail       = "jira-reader@example.com"
 	jiraToken       = "example-token"
 	jiraSecret      = "example-secret"
 
@@ -137,7 +138,7 @@ func jiraReplacements(t *testing.T, items []map[string]any, upstream *fakeUpstre
 func jiraEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
 	env := catalog.env()
 	env["JIRA_URL"] = upstream.baseURL()
-	env["JIRA_EMAIL"] = "jira-reader@example.com"
+	env["JIRA_EMAIL"] = jiraEmail
 	env["JIRA_TOKEN"] = jiraToken
 	env["JIRA_PROJECT_KEYS"] = "PROJ,OPS"
 	env["JIRA_SLA_DAYS"] = `{"Highest": 2, "High": 7}`
@@ -485,7 +486,7 @@ func jiraWorklogRoute(id string, worklogs map[time.Time]int) route {
 	entries := make([]string, 0, len(worklogs))
 	for started, seconds := range worklogs {
 		entries = append(entries, fmt.Sprintf(
-			`{"author":{"name":"LEAK-worklog-author"},"comment":"LEAK-worklog-comment","started":%q,"timeSpentSeconds":%d,"id":"%d"}`,
+			`{"author":{"accountId":"LEAK-worklog-author"},"comment":"LEAK-worklog-comment","started":%q,"timeSpentSeconds":%d,"id":"%d"}`,
 			started.Format("2006-01-02T15:04:05.000-0700"), seconds, 20000+len(entries)))
 	}
 	body := fmt.Sprintf(`{"startAt":0,"maxResults":5000,"total":%d,"worklogs":[%s]}`, len(entries), strings.Join(entries, ","))
@@ -564,14 +565,18 @@ func TestJiraWebhook(t *testing.T) {
 
 	testCases := map[string]struct {
 		args          []string
+		overrides     func(t *testing.T) []route
 		payload       string
 		secret        string
 		unsigned      bool
 		expectedCode  int
 		expectedItems int
-		timeout       time.Duration
-		golden        string
-		check         func(t *testing.T, items []map[string]any, proc *process)
+		// settle waits for late items after the expected ones, for the cases that must write
+		// nothing else.
+		settle  bool
+		timeout time.Duration
+		golden  string
+		check   func(t *testing.T, items []map[string]any, proc *process)
 	}{
 		"a signed work item update writes the work item": {
 			args:          []string{"--include-internal-mappings=projects,issues"},
@@ -645,6 +650,42 @@ func TestJiraWebhook(t *testing.T) {
 					"the start-up lines name the components and the quality signals")
 			},
 		},
+		"an archived project is written with its status, and nothing is deleted": {
+			args: []string{"--include-internal-mappings=projects,components,issues,qualitysignals,securitysignals"},
+			overrides: func(t *testing.T) []route {
+				t.Helper()
+				return []route{jiraRoute(t, "/rest/api/2/project/search", map[string]string{"keys": "OPS"}, http.StatusOK, nil, "projects-ops-archived.json")}
+			},
+			payload:       "project-archived.json",
+			expectedCode:  http.StatusOK,
+			expectedItems: 1,
+			settle:        true,
+			golden:        "jira/webhook-project-archived",
+			check: func(t *testing.T, items []map[string]any, _ *process) {
+				t.Helper()
+				assert.Equal(t, map[string]int{jiraLabel(jiraProjectsFamily): 1}, countItems(items), "the project alone, read again")
+				assert.Equal(t, "upsert", items[0]["operation"])
+				assert.Equal(t, "archived", jiraSpec(t, items, jiraProjectsFamily, "OPS")["status"])
+			},
+		},
+		"a project moved to the recycle bin is written as deleted, and nothing is deleted": {
+			args: []string{"--include-internal-mappings=projects,components,issues,qualitysignals,securitysignals"},
+			overrides: func(t *testing.T) []route {
+				t.Helper()
+				return []route{jiraRoute(t, "/rest/api/2/project/search", map[string]string{"keys": "OPS"}, http.StatusOK, nil, "projects-ops-deleted.json")}
+			},
+			payload:       "project-soft-deleted.json",
+			expectedCode:  http.StatusOK,
+			expectedItems: 1,
+			settle:        true,
+			golden:        "jira/webhook-project-soft-deleted",
+			check: func(t *testing.T, items []map[string]any, _ *process) {
+				t.Helper()
+				assert.Equal(t, map[string]int{jiraLabel(jiraProjectsFamily): 1}, countItems(items), "the project alone, read again")
+				assert.Equal(t, "upsert", items[0]["operation"])
+				assert.Equal(t, "deleted", jiraSpec(t, items, jiraProjectsFamily, "OPS")["status"])
+			},
+		},
 		"an event of a project outside the configured ones is ignored": {
 			args:         []string{"--include-internal-mappings=all"},
 			payload:      "issue-updated-other-project.json",
@@ -668,7 +709,11 @@ func TestJiraWebhook(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			upstream := newFakeUpstream(t, loadRoutes(t, jiraUpstreamDir))
+			var overrides []route
+			if test.overrides != nil {
+				overrides = test.overrides(t)
+			}
+			upstream := newFakeUpstream(t, jiraRoutes(t, overrides...))
 			catalog := newFakeCatalog(t)
 			proc := startIBDM(t, jiraEnv(upstream, catalog), append([]string{"run", "jira"}, test.args...)...)
 			startRequests := len(upstream.received())
@@ -696,6 +741,10 @@ func TestJiraWebhook(t *testing.T) {
 				timeout = webhookTimeout
 			}
 			items := catalog.waitFor(t, test.expectedItems, timeout)
+			if test.settle {
+				time.Sleep(webhookGracePeriod)
+				items = catalog.received()
+			}
 			require.Len(t, items, test.expectedItems)
 			assertNoJiraLeak(t, items, proc.stderr.String())
 			test.check(t, items, proc)

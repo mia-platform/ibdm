@@ -1,4 +1,4 @@
-# Fake Jira site with two projects:
+# Fake Jira Cloud site with two projects:
 #
 #   PROJ (id 10000)  category Platform; components api and web; the Stories PROJ-1, child of the
 #                    epic PROJ-10, and PROJ-2; the open Bugs PROJ-3 (High) and PROJ-4 (Medium);
@@ -9,9 +9,10 @@
 # on its jql parameter alone, so one route answers every page size and field list.
 #
 # The bodies carry what Jira returns besides the allowed fields: people, descriptions,
-# summaries, comments, free text and user picker fields. Every such value holds the LEAK- marker,
-# which must never reach the Catalog or the logs. The bodies carry the fictional
-# jira.example.com URLs: the source only calls JIRA_URL.
+# summaries, comments, free text and user picker fields; people are Atlassian accounts, known by
+# their accountId. Every such value holds the LEAK- marker, which must never reach the Catalog or
+# the logs. The bodies carry the fictional example.atlassian.net URLs: the source only calls
+# JIRA_URL.
 routes:
   - method: GET
     path: /rest/api/2/serverInfo

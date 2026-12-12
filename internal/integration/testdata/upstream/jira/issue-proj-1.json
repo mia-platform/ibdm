@@ -1,18 +1,18 @@
 {
   "expand": "operations,versionedRepresentations,editmeta,changelog,renderedFields",
   "id": "10001",
-  "self": "https://jira.example.com/rest/api/2/issue/10001",
+  "self": "https://example.atlassian.net/rest/api/2/issue/10001",
   "key": "PROJ-1",
   "fields": {
     "summary": "LEAK-summary-proj1",
     "description": "LEAK-description-proj1",
     "assignee": {
-      "name": "LEAK-assignee-proj1",
+      "accountId": "LEAK-assignee-proj1",
       "displayName": "LEAK-assignee-name-proj1",
       "emailAddress": "LEAK-assignee-proj1@example.com"
     },
     "reporter": {
-      "name": "LEAK-reporter-proj1",
+      "accountId": "LEAK-reporter-proj1",
       "displayName": "LEAK-reporter-name-proj1"
     },
     "comment": {
@@ -20,7 +20,7 @@
         {
           "body": "LEAK-comment-proj1",
           "author": {
-            "name": "LEAK-comment-author-proj1"
+            "accountId": "LEAK-comment-author-proj1"
           }
         }
       ],
@@ -29,14 +29,14 @@
       "startAt": 0
     },
     "issuetype": {
-      "self": "https://jira.example.com/rest/api/2/issuetype/10001",
+      "self": "https://example.atlassian.net/rest/api/2/issuetype/10001",
       "id": "10001",
       "name": "Story",
       "description": "LEAK-issuetype-description-proj1",
       "subtask": false
     },
     "status": {
-      "self": "https://jira.example.com/rest/api/2/status/1",
+      "self": "https://example.atlassian.net/rest/api/2/status/1",
       "name": "In Progress",
       "description": "LEAK-status-description-proj1",
       "id": "1",
@@ -48,7 +48,7 @@
       }
     },
     "priority": {
-      "self": "https://jira.example.com/rest/api/2/priority/3",
+      "self": "https://example.atlassian.net/rest/api/2/priority/3",
       "name": "Medium",
       "id": "3"
     },
@@ -62,7 +62,7 @@
     ],
     "components": [
       {
-        "self": "https://jira.example.com/rest/api/2/component/10100",
+        "self": "https://example.atlassian.net/rest/api/2/component/10100",
         "id": "10100",
         "name": "api"
       }
@@ -70,7 +70,7 @@
     "fixVersions": [],
     "versions": [],
     "security": {
-      "self": "https://jira.example.com/rest/api/2/securitylevel/10000",
+      "self": "https://example.atlassian.net/rest/api/2/securitylevel/10000",
       "id": "10000",
       "name": "Internal",
       "description": "LEAK-security-description-proj1"
@@ -78,7 +78,7 @@
     "parent": {
       "id": "10020",
       "key": "PROJ-10",
-      "self": "https://jira.example.com/rest/api/2/issue/10020",
+      "self": "https://example.atlassian.net/rest/api/2/issue/10020",
       "fields": {
         "summary": "LEAK-epic-summary",
         "status": {"name": "LEAK-epic-status", "statusCategory": {"key": "indeterminate", "name": "LEAK-epic-status-category"}},
@@ -87,7 +87,7 @@
       }
     },
     "project": {
-      "self": "https://jira.example.com/rest/api/2/project/10000",
+      "self": "https://example.atlassian.net/rest/api/2/project/10000",
       "id": "10000",
       "key": "PROJ",
       "name": "LEAK-project-name-in-issue",
@@ -95,7 +95,7 @@
     },
     "customfield_10010": 3,
     "customfield_10013": {
-      "name": "LEAK-reviewer-proj1",
+      "accountId": "LEAK-reviewer-proj1",
       "displayName": "LEAK-reviewer-name-proj1"
     },
     "customfield_10014": "LEAK-notes-proj1"

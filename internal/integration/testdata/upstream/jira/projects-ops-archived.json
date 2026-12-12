@@ -1,0 +1,31 @@
+{
+  "self": "https://example.atlassian.net/rest/api/2/project/search?maxResults=50&startAt=0",
+  "maxResults": 50,
+  "startAt": 0,
+  "total": 1,
+  "isLast": true,
+  "values": [
+    {
+      "self": "https://example.atlassian.net/rest/api/2/project/10001",
+      "id": "10001",
+      "key": "OPS",
+      "name": "Operations",
+      "description": "",
+      "lead": {
+        "accountId": "LEAK-ops-lead-account-id",
+        "displayName": "LEAK-ops-lead-display-name"
+      },
+      "projectTypeKey": "business",
+      "archived": true,
+      "archivedDate": "2026-01-15T10:00:00.000+0100",
+      "archivedBy": {
+        "accountId": "LEAK-ops-archived-by-account-id",
+        "displayName": "LEAK-ops-archived-by-display-name"
+      },
+      "deleted": false,
+      "isPrivate": false,
+      "simplified": false,
+      "style": "classic"
+    }
+  ]
+}

@@ -4,18 +4,18 @@
     {
       "expand": "operations,versionedRepresentations,editmeta,changelog,renderedFields",
       "id": "10010",
-      "self": "https://jira.example.com/rest/api/2/issue/10010",
+      "self": "https://example.atlassian.net/rest/api/2/issue/10010",
       "key": "OPS-1",
       "fields": {
         "summary": "LEAK-summary-ops1",
         "description": "LEAK-description-ops1",
         "assignee": {
-          "name": "LEAK-assignee-ops1",
+          "accountId": "LEAK-assignee-ops1",
           "displayName": "LEAK-assignee-name-ops1",
           "emailAddress": "LEAK-assignee-ops1@example.com"
         },
         "reporter": {
-          "name": "LEAK-reporter-ops1",
+          "accountId": "LEAK-reporter-ops1",
           "displayName": "LEAK-reporter-name-ops1"
         },
         "comment": {
@@ -23,7 +23,7 @@
             {
               "body": "LEAK-comment-ops1",
               "author": {
-                "name": "LEAK-comment-author-ops1"
+                "accountId": "LEAK-comment-author-ops1"
               }
             }
           ],
@@ -32,14 +32,14 @@
           "startAt": 0
         },
         "issuetype": {
-          "self": "https://jira.example.com/rest/api/2/issuetype/10001",
+          "self": "https://example.atlassian.net/rest/api/2/issuetype/10001",
           "id": "10001",
           "name": "Story",
           "description": "LEAK-issuetype-description-ops1",
           "subtask": false
         },
         "status": {
-          "self": "https://jira.example.com/rest/api/2/status/1",
+          "self": "https://example.atlassian.net/rest/api/2/status/1",
           "name": "To Do",
           "description": "LEAK-status-description-ops1",
           "id": "1",
@@ -51,7 +51,7 @@
           }
         },
         "priority": {
-          "self": "https://jira.example.com/rest/api/2/priority/3",
+          "self": "https://example.atlassian.net/rest/api/2/priority/3",
           "name": "High",
           "id": "3"
         },
@@ -63,7 +63,7 @@
         "labels": [],
         "components": [
           {
-            "self": "https://jira.example.com/rest/api/2/component/10102",
+            "self": "https://example.atlassian.net/rest/api/2/component/10102",
             "id": "10102",
             "name": "infra"
           }
@@ -72,7 +72,7 @@
         "versions": [],
         "parent": null,
         "project": {
-          "self": "https://jira.example.com/rest/api/2/project/10001",
+          "self": "https://example.atlassian.net/rest/api/2/project/10001",
           "id": "10001",
           "key": "OPS",
           "name": "LEAK-project-name-in-issue",
@@ -80,7 +80,7 @@
         },
         "customfield_10010": null,
         "customfield_10013": {
-          "name": "LEAK-reviewer-ops1",
+          "accountId": "LEAK-reviewer-ops1",
           "displayName": "LEAK-reviewer-name-ops1"
         },
         "customfield_10014": "LEAK-notes-ops1"

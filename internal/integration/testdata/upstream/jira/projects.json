@@ -1,12 +1,12 @@
 {
-  "self": "https://jira.example.com/rest/api/2/project/search?maxResults=50&startAt=0",
+  "self": "https://example.atlassian.net/rest/api/2/project/search?maxResults=50&startAt=0",
   "maxResults": 50,
   "startAt": 0,
   "total": 2,
   "isLast": true,
   "values": [
     {
-      "self": "https://jira.example.com/rest/api/2/project/10001",
+      "self": "https://example.atlassian.net/rest/api/2/project/10001",
       "id": "10001",
       "key": "OPS",
       "name": "Operations",
@@ -24,7 +24,7 @@
       "style": "classic"
     },
     {
-      "self": "https://jira.example.com/rest/api/2/project/10000",
+      "self": "https://example.atlassian.net/rest/api/2/project/10000",
       "id": "10000",
       "key": "PROJ",
       "name": "My Project",
@@ -36,7 +36,7 @@
       },
       "projectTypeKey": "software",
       "projectCategory": {
-        "self": "https://jira.example.com/rest/api/2/projectCategory/10000",
+        "self": "https://example.atlassian.net/rest/api/2/projectCategory/10000",
         "id": "10000",
         "name": "Platform",
         "description": "LEAK-category-description"

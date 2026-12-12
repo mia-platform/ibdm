@@ -1,0 +1,13 @@
+{
+  "timestamp": 1768471200000,
+  "webhookEvent": "project_archived",
+  "matchedWebhookIds": [1],
+  "project": {
+    "self": "https://example.atlassian.net/rest/api/2/project/10001",
+    "id": 10001,
+    "key": "OPS",
+    "name": "Operations",
+    "projectLead": {"accountId": "LEAK-project-lead-account-id", "displayName": "LEAK-project-lead-name"},
+    "assigneeType": "admin.assignee.type.unassigned"
+  }
+}

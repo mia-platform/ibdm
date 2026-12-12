@@ -1,0 +1,48 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "data": {
+        "category": null,
+        "id": "10001",
+        "key": "OPS",
+        "name": "Operations",
+        "projectTypeKey": "business",
+        "site": {
+          "key": "<upstream>",
+          "url": "http://<upstream>"
+        },
+        "status": "archived",
+        "url": "http://<upstream>/browse/OPS"
+      },
+      "itemFamily": "projects",
+      "metadata": {
+        "title": "Operations"
+      },
+      "name": "<jira-id project OPS>",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/rest/api/2/field"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/project/search",
+      "query": "keys=OPS&maxResults=50&startAt=0&status=live&status=archived&status=deleted"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/serverInfo"
+    },
+    {
+      "method": "POST",
+      "path": "/rest/api/2/jql/parse",
+      "query": "validation=strict",
+      "body": "{\"queries\":[\"issuetype = Story\",\"(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)\",\"(issuetype = Bug) AND (statusCategory != Done)\",\"(labels = security OR level is not EMPTY) AND (statusCategory != Done)\"]}"
+    }
+  ]
+}

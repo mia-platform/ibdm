@@ -1,12 +1,12 @@
 {
-  "self": "https://jira.example.com/rest/api/2/project/OPS/component?maxResults=50&startAt=0",
+  "self": "https://example.atlassian.net/rest/api/2/project/OPS/component?maxResults=50&startAt=0",
   "maxResults": 50,
   "startAt": 0,
   "total": 1,
   "isLast": true,
   "values": [
     {
-      "self": "https://jira.example.com/rest/api/2/component/10102",
+      "self": "https://example.atlassian.net/rest/api/2/component/10102",
       "id": "10102",
       "name": "infra",
       "assigneeType": "PROJECT_DEFAULT",
