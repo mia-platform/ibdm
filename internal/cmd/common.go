@@ -48,7 +48,7 @@ const (
 	jenkinsSource          = "jenkins"
 	jenkinsDescription     = "Jenkins integration"
 	jiraSource             = "jira"
-	jiraDescription        = "Jira Data Center integration"
+	jiraDescription        = "Jira Cloud integration"
 	k8sSource              = "k8s"
 	k8sDescription         = "Kubernetes integration"
 	nexusSource            = "nexus"

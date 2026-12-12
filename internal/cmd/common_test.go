@@ -88,8 +88,24 @@ func TestSourceFromNameK8s(t *testing.T) {
 func TestSourceFromNameJira(t *testing.T) {
 	// not parallel: the jira source reads its configuration from the environment.
 	t.Run("configured", func(t *testing.T) {
-		t.Setenv("JIRA_URL", "https://jira.example.com")
+		t.Setenv("JIRA_URL", "https://example.atlassian.net")
+		t.Setenv("JIRA_AUTH_METHOD", "")
+		t.Setenv("JIRA_CLOUD_ID", "")
 		t.Setenv("JIRA_EMAIL", "jira-reader@example.com")
+		t.Setenv("JIRA_TOKEN", "my-token")
+		t.Setenv("JIRA_PROJECT_KEYS", "PROJ")
+
+		source, err := sourceFromIntegrationName(jiraSource)
+		require.NoError(t, err)
+		require.NotNil(t, source)
+		assert.IsType(t, (*jira.Source)(nil), source)
+	})
+
+	t.Run("configured with a scoped token", func(t *testing.T) {
+		t.Setenv("JIRA_URL", "https://example.atlassian.net")
+		t.Setenv("JIRA_AUTH_METHOD", "scoped-token")
+		t.Setenv("JIRA_CLOUD_ID", "11111111-2222-3333-4444-555555555555")
+		t.Setenv("JIRA_EMAIL", "")
 		t.Setenv("JIRA_TOKEN", "my-token")
 		t.Setenv("JIRA_PROJECT_KEYS", "PROJ")
 
@@ -101,13 +117,16 @@ func TestSourceFromNameJira(t *testing.T) {
 
 	t.Run("not configured", func(t *testing.T) {
 		t.Setenv("JIRA_URL", "")
+		t.Setenv("JIRA_AUTH_METHOD", "")
+		t.Setenv("JIRA_EMAIL", "")
+		t.Setenv("JIRA_CLOUD_ID", "")
 		t.Setenv("JIRA_TOKEN", "")
 		t.Setenv("JIRA_PROJECT_KEYS", "")
 
 		source, err := sourceFromIntegrationName(jiraSource)
 		require.ErrorIs(t, err, jira.ErrJiraSource)
 		require.ErrorIs(t, err, jira.ErrMissingEnvVariable)
-		require.EqualError(t, err, "jira source: missing environment variable: JIRA_URL, JIRA_TOKEN, JIRA_PROJECT_KEYS")
+		require.EqualError(t, err, "jira source: missing environment variable: JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_PROJECT_KEYS")
 		assert.Nil(t, source)
 	})
 }

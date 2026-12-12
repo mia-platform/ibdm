@@ -17,7 +17,7 @@ import (
 
 // configEnvNames lists every variable the configuration reads.
 var configEnvNames = []string{
-	urlEnvName, emailEnvName, tokenEnvName, projectKeysEnvName, definitionsEnvName, prioritiesEnvName,
+	urlEnvName, authMethodEnvName, emailEnvName, cloudIDEnvName, tokenEnvName, projectKeysEnvName, definitionsEnvName, prioritiesEnvName,
 	slaDaysEnvName, issuesJQLEnvName, issuesFieldsEnvName, "JIRA_HOURS_ENABLED", hoursTimeZoneEnvName,
 	hoursCloseDayEnvName, hoursCategoriesEnvName, webhookPathEnvName, webhookSecretEnvName,
 	recomputeDelayEnvName, httpTimeoutEnvName, pageSizeEnvName, maxConcurrencyEnvName,
@@ -27,7 +27,7 @@ var configEnvNames = []string{
 // requiredEnv returns the required variables with fictional values.
 func requiredEnv() map[string]string {
 	return map[string]string{
-		urlEnvName:         "https://jira.example.com",
+		urlEnvName:         testCloudSiteURL,
 		emailEnvName:       testEmail,
 		tokenEnvName:       testToken,
 		projectKeysEnvName: "PROJ",
@@ -59,7 +59,7 @@ func TestLoadSettingsFromEnvDefaults(t *testing.T) {
 	resolved, err := loadSettingsFromEnv()
 	require.NoError(t, err)
 
-	expected := newSettings("https://jira.example.com", testAuth(), testProjectKey)
+	expected := newSettings(testCloudSiteURL, testAuth(), testProjectKey)
 	expected.issues.fields = []string{}
 	assert.Equal(t, expected, resolved)
 
@@ -80,7 +80,7 @@ func TestLoadSettingsFromEnvDefaults(t *testing.T) {
 
 func TestLoadSettingsFromEnvEveryVariable(t *testing.T) {
 	setConfigEnv(t, map[string]string{
-		urlEnvName:              " https://jira.example.com/jira/ ",
+		urlEnvName:              " https://example.atlassian.net/jira/ ",
 		emailEnvName:            " jira-reader@example.com\n",
 		tokenEnvName:            " my-token\n",
 		projectKeysEnvName:      "PROJ, OPS ,MY_PROJ2",
@@ -97,7 +97,7 @@ func TestLoadSettingsFromEnvEveryVariable(t *testing.T) {
 		webhookSecretEnvName:    "example-secret\n",
 		recomputeDelayEnvName:   "2m",
 		httpTimeoutEnvName:      "45s",
-		pageSizeEnvName:         "1000",
+		pageSizeEnvName:         "5000",
 		maxConcurrencyEnvName:   "16",
 		retryMaxAttemptsEnvName: "10",
 		retryMaxWaitEnvName:     "0s",
@@ -107,11 +107,11 @@ func TestLoadSettingsFromEnvEveryVariable(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, settings{
-		siteURL:        "https://jira.example.com/jira/",
+		siteURL:        "https://example.atlassian.net/jira/",
 		gatewayURL:     defaultGatewayURL,
 		auth:           testAuth(),
 		httpTimeout:    45 * time.Second,
-		pageSize:       1000,
+		pageSize:       5000,
 		maxConcurrency: 16,
 		retry:          retrySettings{maxAttempts: 10, maxWait: 0},
 		projectKeys:    []string{"PROJ", "OPS", "MY_PROJ2"},
@@ -140,12 +140,13 @@ func TestLoadSettingsFromEnvEveryVariable(t *testing.T) {
 
 	src, err := newSource(resolved)
 	require.NoError(t, err, "resolved settings always build a source")
-	assert.Equal(t, "jira.example.com/jira", src.site.key)
+	assert.Equal(t, "example.atlassian.net/jira", src.site.key)
 }
 
 func TestLoadSettingsFromEnvBoundsAccepted(t *testing.T) {
 	testCases := map[string]map[string]string{
 		"smallest page size":           {pageSizeEnvName: "1"},
+		"largest page size":            {pageSizeEnvName: "5000"},
 		"smallest concurrency":         {maxConcurrencyEnvName: "1"},
 		"one attempt":                  {retryMaxAttemptsEnvName: "1"},
 		"shortest recompute delay":     {recomputeDelayEnvName: "5s"},
@@ -196,11 +197,11 @@ func TestLoadSettingsFromEnvMissingRequired(t *testing.T) {
 	}
 
 	t.Run("blank values count as missing", func(t *testing.T) {
-		setConfigEnv(t, map[string]string{urlEnvName: "  ", tokenEnvName: " \n", projectKeysEnvName: " , "})
+		setConfigEnv(t, map[string]string{urlEnvName: "  ", emailEnvName: " ", tokenEnvName: " \n", projectKeysEnvName: " , "})
 
 		_, err := loadSettingsFromEnv()
 		require.ErrorIs(t, err, ErrMissingEnvVariable)
-		require.EqualError(t, err, "missing environment variable: JIRA_URL, JIRA_TOKEN, JIRA_PROJECT_KEYS")
+		require.EqualError(t, err, "missing environment variable: JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_PROJECT_KEYS")
 	})
 }
 
@@ -346,12 +347,12 @@ func TestLoadSettingsFromEnvInvalidValues(t *testing.T) {
 		value    string
 		expected string
 	}{
-		"url without scheme":       {urlEnvName, "jira.example.com", "JIRA_URL: must use http or https"},
-		"url with credentials":     {urlEnvName, "https://someone:hunter2@jira.example.com", "JIRA_URL: must not carry credentials"},
-		"url with a query":         {urlEnvName, "https://jira.example.com/?token=hunter2", "JIRA_URL: must not have a query"},
-		"url with a fragment":      {urlEnvName, "https://jira.example.com/#hunter2", "JIRA_URL: must not have a fragment"},
+		"url without scheme":       {urlEnvName, "example.atlassian.net", "JIRA_URL: must use https"},
+		"url with credentials":     {urlEnvName, "https://someone:hunter2@example.atlassian.net", "JIRA_URL: must not carry credentials"},
+		"url with a query":         {urlEnvName, "https://example.atlassian.net/?token=hunter2", "JIRA_URL: must not have a query"},
+		"url with a fragment":      {urlEnvName, "https://example.atlassian.net/#hunter2", "JIRA_URL: must not have a fragment"},
 		"url without host":         {urlEnvName, "https:///jira", "JIRA_URL: has no host"},
-		"url that does not parse":  {urlEnvName, "https://jira.example.com/%zz", "JIRA_URL: is not a valid URL"},
+		"url that does not parse":  {urlEnvName, "https://example.atlassian.net/%zz", "JIRA_URL: is not a valid URL"},
 		"lowercase project key":    {projectKeysEnvName, "PROJ,ops", "JIRA_PROJECT_KEYS: item 2 is not a project key: an uppercase letter followed by uppercase letters, digits or underscores"},
 		"project key with a digit": {projectKeysEnvName, "9PROJ", "JIRA_PROJECT_KEYS: item 1 is not a project key: an uppercase letter followed by uppercase letters, digits or underscores"},
 		"empty project key":        {projectKeysEnvName, "PROJ,,OPS", "JIRA_PROJECT_KEYS: item 2 is not a project key: an uppercase letter followed by uppercase letters, digits or underscores"},
@@ -372,8 +373,8 @@ func TestLoadSettingsFromEnvInvalidValues(t *testing.T) {
 		},
 		"http timeout zero":          {httpTimeoutEnvName, "0s", "JIRA_HTTP_TIMEOUT must be a positive duration"},
 		"http timeout negative":      {httpTimeoutEnvName, "-5s", "JIRA_HTTP_TIMEOUT must be a positive duration"},
-		"page size 0":                {pageSizeEnvName, "0", "JIRA_PAGE_SIZE must be between 1 and 1000"},
-		"page size 1001":             {pageSizeEnvName, "1001", "JIRA_PAGE_SIZE must be between 1 and 1000"},
+		"page size 0":                {pageSizeEnvName, "0", "JIRA_PAGE_SIZE must be between 1 and 5000"},
+		"page size 5001":             {pageSizeEnvName, "5001", "JIRA_PAGE_SIZE must be between 1 and 5000"},
 		"concurrency 0":              {maxConcurrencyEnvName, "0", "JIRA_MAX_CONCURRENCY must be between 1 and 16"},
 		"concurrency 17":             {maxConcurrencyEnvName, "17", "JIRA_MAX_CONCURRENCY must be between 1 and 16"},
 		"attempts 0":                 {retryMaxAttemptsEnvName, "0", "JIRA_RETRY_MAX_ATTEMPTS must be between 1 and 10"},
@@ -413,26 +414,32 @@ func TestConfigErrorsNeverHoldTheValue(t *testing.T) {
 	const marker = "LEAKMARKER"
 
 	testCases := map[string]map[string]string{
-		"url credentials":       {urlEnvName: "https://" + marker + ":" + marker + "@jira.example.com"},
-		"url query":             {urlEnvName: "https://jira.example.com/?q=" + marker},
-		"url that cannot parse": {urlEnvName: "https://jira.example.com/" + marker + "%zz"},
-		"project key":           {projectKeysEnvName: "PROJ," + marker + "-1"},
-		"definitions json":      {definitionsEnvName: `{"critical": "summary ~ ` + marker + `"`},
-		"definitions type":      {definitionsEnvName: `{"critical": {"` + marker + `": 1}}`},
-		"definition name":       {definitionsEnvName: `{"` + marker + `-x": "labels = a"}`},
-		"definition query":      {definitionsEnvName: `{"critical": "${` + marker + `}"}`},
-		"sla days":              {slaDaysEnvName: `{"` + marker + `": "` + marker + `"}`},
-		"sla days zero":         {slaDaysEnvName: `{"` + marker + `": 0}`},
-		"categories":            {hoursCategoriesEnvName: `{"` + marker + `": "labels = a"}`},
-		"time zone":             {hoursTimeZoneEnvName: marker},
-		"page size":             {pageSizeEnvName: marker},
-		"timeout":               {httpTimeoutEnvName: marker},
-		"webhook path":          {webhookPathEnvName: marker},
-		"priorities":            {prioritiesEnvName: marker + ",,"},
-		"issue fields":          {issuesFieldsEnvName: marker + ", "},
-		"missing token":         {tokenEnvName: "", urlEnvName: "https://jira.example.com/" + marker},
-		"missing email":         {emailEnvName: "", urlEnvName: "https://jira.example.com/" + marker},
-		"email with a colon":    {emailEnvName: marker + ":" + testEmail},
+		"url credentials":         {urlEnvName: "https://" + marker + ":" + marker + "@example.atlassian.net"},
+		"url query":               {urlEnvName: "https://example.atlassian.net/?q=" + marker},
+		"url that cannot parse":   {urlEnvName: "https://example.atlassian.net/" + marker + "%zz"},
+		"url over http":           {urlEnvName: "http://" + marker + ".example.com"},
+		"auth method":             {authMethodEnvName: marker},
+		"cloud id":                {authMethodEnvName: string(authMethodScopedToken), emailEnvName: "", cloudIDEnvName: marker},
+		"cloud id with api token": {cloudIDEnvName: marker},
+		"email with scoped token": {authMethodEnvName: string(authMethodScopedToken), emailEnvName: marker, cloudIDEnvName: testCloudID},
+		"project key":             {projectKeysEnvName: "PROJ," + marker + "-1"},
+		"definitions json":        {definitionsEnvName: `{"critical": "summary ~ ` + marker + `"`},
+		"definitions type":        {definitionsEnvName: `{"critical": {"` + marker + `": 1}}`},
+		"definition name":         {definitionsEnvName: `{"` + marker + `-x": "labels = a"}`},
+		"definition query":        {definitionsEnvName: `{"critical": "${` + marker + `}"}`},
+		"sla days":                {slaDaysEnvName: `{"` + marker + `": "` + marker + `"}`},
+		"sla days zero":           {slaDaysEnvName: `{"` + marker + `": 0}`},
+		"categories":              {hoursCategoriesEnvName: `{"` + marker + `": "labels = a"}`},
+		"time zone":               {hoursTimeZoneEnvName: marker},
+		"page size":               {pageSizeEnvName: marker},
+		"timeout":                 {httpTimeoutEnvName: marker},
+		"webhook path":            {webhookPathEnvName: marker},
+		"priorities":              {prioritiesEnvName: marker + ",,"},
+		"issue fields":            {issuesFieldsEnvName: marker + ", "},
+		"missing token":           {tokenEnvName: "", urlEnvName: "https://example.atlassian.net/" + marker},
+		"missing email":           {emailEnvName: "", urlEnvName: "https://example.atlassian.net/" + marker},
+		"missing cloud id":        {authMethodEnvName: string(authMethodScopedToken), emailEnvName: "", urlEnvName: "https://example.atlassian.net/" + marker},
+		"email with a colon":      {emailEnvName: marker + ":" + testEmail},
 	}
 
 	for name, overrides := range testCases {
@@ -443,6 +450,7 @@ func TestConfigErrorsNeverHoldTheValue(t *testing.T) {
 			require.ErrorIs(t, err, ErrJiraSource)
 			assert.NotContains(t, err.Error(), marker)
 			assert.NotContains(t, err.Error(), testToken)
+			assert.NotContains(t, err.Error(), testEmail)
 		})
 	}
 }
@@ -452,7 +460,7 @@ func TestNewSourceFromEnv(t *testing.T) {
 
 	src, err := NewSource()
 	require.NoError(t, err)
-	assert.Equal(t, "jira.example.com", src.site.key)
+	assert.Equal(t, "example.atlassian.net", src.site.key)
 	assert.Equal(t, []string{testProjectKey}, src.projectKeys)
 	assert.Equal(t, 2, src.maxConcurrency)
 	assert.Equal(t, 50, src.client.pageSize)
@@ -461,7 +469,7 @@ func TestNewSourceFromEnv(t *testing.T) {
 	_, err = NewSource()
 	require.ErrorIs(t, err, ErrJiraSource)
 	require.ErrorIs(t, err, ErrInvalidEnvVariable)
-	require.EqualError(t, err, "jira source: invalid environment value: JIRA_PAGE_SIZE must be between 1 and 1000")
+	require.EqualError(t, err, "jira source: invalid environment value: JIRA_PAGE_SIZE must be between 1 and 5000")
 }
 
 func TestConfigNeverPrintsTheCredentials(t *testing.T) {

@@ -97,14 +97,14 @@ func TestCmds(t *testing.T) {
 			args:                 []string{"jira", "--" + includeInternalMappingsFlagName + "=all"},
 			expectedUsage:        false,
 			expectedError:        jira.ErrJiraSource,
-			expectedErrorMessage: "jira source: missing environment variable: JIRA_URL, JIRA_TOKEN, JIRA_PROJECT_KEYS\n",
+			expectedErrorMessage: "jira source: missing environment variable: JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_PROJECT_KEYS\n",
 		},
 		"sync command with jira internal mappings builds the jira source": {
 			cmd:                  SyncCmd(),
 			args:                 []string{"jira", "--" + includeInternalMappingsFlagName + "=all"},
 			expectedUsage:        false,
 			expectedError:        jira.ErrJiraSource,
-			expectedErrorMessage: "jira source: missing environment variable: JIRA_URL, JIRA_TOKEN, JIRA_PROJECT_KEYS\n",
+			expectedErrorMessage: "jira source: missing environment variable: JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_PROJECT_KEYS\n",
 		},
 	}
 

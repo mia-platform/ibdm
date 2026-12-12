@@ -26,9 +26,14 @@
 // without it, and the server time zone is unknown. The check then performs an authenticated read
 // of the field list, so that refused credentials stop the start at once.
 //
-// NewSource reads the configuration from the JIRA_* environment variables: JIRA_URL (the site
-// URL), JIRA_EMAIL, JIRA_TOKEN and JIRA_PROJECT_KEYS are required, the others have defaults and
-// bounds. Lists are comma
+// NewSource reads the configuration from the JIRA_* environment variables. JIRA_URL, the site
+// URL, JIRA_TOKEN, the API token, and JIRA_PROJECT_KEYS are always required. JIRA_URL must use
+// https; plain http is accepted only for a loopback address, such as a local test server.
+// JIRA_AUTH_METHOD chooses the authentication method, api-token by default or scoped-token: with
+// api-token, JIRA_EMAIL, the email of the account, is required and JIRA_CLOUD_ID must not be set;
+// with scoped-token, JIRA_CLOUD_ID, the cloud id of the site as a UUID, is required and
+// JIRA_EMAIL must not be set. The other variables have defaults and bounds; JIRA_PAGE_SIZE, the
+// page size of the reads with fields, is 100 by default, from 1 to 5000. Lists are comma
 // separated; JIRA_DEFINITIONS, JIRA_SLA_DAYS and JIRA_HOURS_CATEGORIES hold JSON objects, because
 // their JQL values contain commas, colons and quotes. JIRA_WEBHOOK_SECRET is required by the
 // webhook only, so a sync runs without it. A configuration error names the variable, never its

@@ -46,8 +46,8 @@ const (
 	retryMaxAttemptsEnvName = "JIRA_RETRY_MAX_ATTEMPTS"
 	retryMaxWaitEnvName     = "JIRA_RETRY_MAX_WAIT"
 
-	// maxPageSize is the largest page size a listing may ask for.
-	maxPageSize = 1000
+	// maxPageSize is the largest page size a listing may ask for: the largest page Jira serves.
+	maxPageSize = idPageSize
 	// maxMaxConcurrency is the largest number of requests that may be in flight at once.
 	maxMaxConcurrency = 16
 	// maxRetryMaxAttempts is the largest number of attempts of one request.
@@ -72,7 +72,9 @@ var projectKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 // that a list syntax could not carry.
 type config struct {
 	URL         string     `env:"JIRA_URL"`
+	AuthMethod  string     `env:"JIRA_AUTH_METHOD"  envDefault:"api-token"`
 	Email       credential `env:"JIRA_EMAIL"`
+	CloudID     string     `env:"JIRA_CLOUD_ID"`
 	Token       credential `env:"JIRA_TOKEN"`
 	ProjectKeys []string   `env:"JIRA_PROJECT_KEYS" envSeparator:","`
 
@@ -147,14 +149,19 @@ func parseError(err error) error {
 // errors name the variable and never its value. The webhook secret is not required here: only the
 // webhook needs it, and it checks it when it is set up.
 func (c config) resolve() (settings, error) {
-	if err := c.checkRequired(); err != nil {
+	method, err := c.authMethod()
+	if err != nil {
 		return settings{}, err
 	}
-	if c.Email.isEmpty() {
-		return settings{}, fmt.Errorf("%w: %s", ErrMissingEnvVariable, emailEnvName)
+	if err := c.checkRequired(method); err != nil {
+		return settings{}, err
+	}
+	auth, err := c.auth(method)
+	if err != nil {
+		return settings{}, err
 	}
 	siteURL := strings.TrimSpace(c.URL)
-	if problem := urlProblem(siteURL); problem != "" {
+	if problem := siteURLProblem(siteURL); problem != "" {
 		return settings{}, fmt.Errorf("%w: %s: %s", ErrInvalidEnvVariable, urlEnvName, problem)
 	}
 
@@ -166,7 +173,7 @@ func (c config) resolve() (settings, error) {
 		return settings{}, err
 	}
 
-	s := newSettings(siteURL, newAPITokenAuth(c.Email, c.Token), projectKeys...)
+	s := newSettings(siteURL, auth, projectKeys...)
 	s.httpTimeout = c.HTTPTimeout
 	s.pageSize = c.PageSize
 	s.maxConcurrency = c.MaxConcurrency
@@ -192,12 +199,14 @@ func (c config) resolve() (settings, error) {
 	return s, nil
 }
 
-// checkRequired reports every required variable that is not set.
-func (c config) checkRequired() error {
+// checkRequired reports every variable that is not set and that every configuration, or the
+// authentication method, requires.
+func (c config) checkRequired(method authMethod) error {
 	missing := make([]string, 0)
 	if strings.TrimSpace(c.URL) == "" {
 		missing = append(missing, urlEnvName)
 	}
+	missing = append(missing, c.missingAuth(method)...)
 	if c.Token.isEmpty() {
 		missing = append(missing, tokenEnvName)
 	}
