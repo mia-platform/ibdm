@@ -236,7 +236,7 @@ func TestSysdigWebhook(t *testing.T) {
 
 			// No signature header: Sysdig notifications are not signed.
 			body := webhookPayload(t, "sysdig", test.payload)
-			require.Equal(t, http.StatusNoContent, postWebhook(t, proc, sysdigWebhookPath, http.Header{}, body))
+			require.Equal(t, http.StatusOK, postWebhook(t, proc, sysdigWebhookPath, http.Header{}, body))
 
 			if test.expectedItems == 0 {
 				assertNothingArrives(t, catalog)

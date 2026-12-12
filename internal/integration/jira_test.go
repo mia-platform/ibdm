@@ -563,7 +563,7 @@ func TestJiraWebhook(t *testing.T) {
 		"a signed work item update writes the work item": {
 			args:          []string{"--include-internal-mappings=projects,issues"},
 			payload:       "issue-updated.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 2,
 			golden:        "jira/webhook-issue-updated",
 			check: func(t *testing.T, items []map[string]any, _ *process) {
@@ -578,7 +578,7 @@ func TestJiraWebhook(t *testing.T) {
 		"a work item update recomputes the signals of its project after the delay": {
 			args:          []string{"--include-internal-mappings=issues,qualitysignals"},
 			payload:       "issue-updated.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 4,
 			timeout:       jiraRecomputeTimeout,
 			golden:        "jira/webhook-issue-updated-recompute",
@@ -597,7 +597,7 @@ func TestJiraWebhook(t *testing.T) {
 		"a deleted work item is deleted": {
 			args:          []string{"--include-internal-mappings=issues"},
 			payload:       "issue-deleted.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 2,
 			golden:        "jira/webhook-issue-deleted",
 			check: func(t *testing.T, items []map[string]any, _ *process) {
@@ -614,7 +614,7 @@ func TestJiraWebhook(t *testing.T) {
 		"a deleted project deletes its project and signals items": {
 			args:          []string{"--include-internal-mappings=projects,components,qualitysignals,securitysignals"},
 			payload:       "project-deleted.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 5,
 			golden:        "jira/webhook-project-deleted",
 			check: func(t *testing.T, items []map[string]any, proc *process) {
@@ -635,7 +635,7 @@ func TestJiraWebhook(t *testing.T) {
 		"an event of a project outside the configured ones is ignored": {
 			args:         []string{"--include-internal-mappings=all"},
 			payload:      "issue-updated-other-project.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 		},
 		"a badly signed delivery is refused": {
 			args:         []string{"--include-internal-mappings=all"},

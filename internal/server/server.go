@@ -96,7 +96,8 @@ func newServer(ctx context.Context, cfg config) *impServer {
 }
 
 // AddRoute registers handler on the webhook listener. Paths match regardless of case and of a
-// trailing slash. The handler is answered with 204 when it returns nil, and with 500 otherwise.
+// trailing slash. The handler is answered with 200 and an empty body when it returns nil, and
+// with 500 otherwise.
 func (s *impServer) AddRoute(method string, path string, handler func(ctx context.Context, headers http.Header, body []byte) error) error {
 	if err := validateRoute(method, path); err != nil {
 		return fmt.Errorf("%w: %s %q: %w", ErrInvalidRoute, method, path, err)
@@ -161,7 +162,9 @@ func (s *impServer) webhookHandler(handler func(ctx context.Context, headers htt
 			writeError(w, log, http.StatusInternalServerError, msgWebhookError)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		// 200 rather than 204: some providers count only 200 as a delivered webhook, and every
+		// provider accepts it.
+		w.WriteHeader(http.StatusOK)
 	})
 }
 

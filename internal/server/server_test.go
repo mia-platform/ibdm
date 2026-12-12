@@ -196,7 +196,7 @@ func TestAddRoute(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/github/webhook",
 			body:           "payload",
-			expectedCode:   http.StatusNoContent,
+			expectedCode:   http.StatusOK,
 			expectedCalled: true,
 		},
 		"handler error": {
@@ -212,21 +212,21 @@ func TestAddRoute(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/GitHub/WebHook",
 			body:           "payload",
-			expectedCode:   http.StatusNoContent,
+			expectedCode:   http.StatusOK,
 			expectedCalled: true,
 		},
 		"path matches with a trailing slash": {
 			method:         http.MethodPost,
 			target:         "/github/webhook/",
 			body:           "payload",
-			expectedCode:   http.StatusNoContent,
+			expectedCode:   http.StatusOK,
 			expectedCalled: true,
 		},
 		"query string is ignored": {
 			method:         http.MethodPost,
 			target:         "/github/webhook?token=fictional-secret-value",
 			body:           "payload",
-			expectedCode:   http.StatusNoContent,
+			expectedCode:   http.StatusOK,
 			expectedCalled: true,
 		},
 		"unknown path": {
@@ -243,7 +243,7 @@ func TestAddRoute(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/github/webhook",
 			body:           strings.Repeat("a", testMaxBodySize),
-			expectedCode:   http.StatusNoContent,
+			expectedCode:   http.StatusOK,
 			expectedCalled: true,
 		},
 		"body over the limit": {
@@ -276,6 +276,9 @@ func TestAddRoute(t *testing.T) {
 				require.Equal(t, test.expectedBody, response.Body.String())
 				require.Equal(t, "application/json", response.Header().Get("Content-Type"))
 			}
+			if test.expectedCode == http.StatusOK {
+				require.Empty(t, response.Body.String())
+			}
 			if test.expectedCode == http.StatusMethodNotAllowed {
 				require.Equal(t, http.MethodPost, response.Header().Get("Allow"))
 			}
@@ -294,7 +297,7 @@ func TestAddRouteRegisteredWithMixedCase(t *testing.T) {
 	})
 
 	response := serve(srv, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/my-org/webhook", nil))
-	require.Equal(t, http.StatusNoContent, response.Code)
+	require.Equal(t, http.StatusOK, response.Code)
 	require.True(t, called)
 }
 
@@ -310,7 +313,7 @@ func TestWebhookHandlerReceivesHeaderCopy(t *testing.T) {
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/webhook", nil)
 	req.Header.Set("X-Event", "push")
-	require.Equal(t, http.StatusNoContent, serve(srv, req).Code)
+	require.Equal(t, http.StatusOK, serve(srv, req).Code)
 
 	req.Header.Set("X-Event", "changed after the response")
 	require.Equal(t, "push", received.Get("X-Event"))
@@ -366,7 +369,7 @@ func TestWebhookHandlerContextOutlivesRequest(t *testing.T) {
 	response, err := client.Do(req)
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
-	require.Equal(t, http.StatusNoContent, response.StatusCode)
+	require.Equal(t, http.StatusOK, response.StatusCode)
 
 	// The request is over on both sides: work started by the handler must still run.
 	close(release)
@@ -541,7 +544,7 @@ func TestServerHardening(t *testing.T) {
 		mustAddRoute(t, srv, http.MethodPost, "/webhook", func(context.Context, http.Header, []byte) error { return nil })
 
 		ok := serve(srv, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/webhook", strings.NewReader(strings.Repeat("a", 10))))
-		require.Equal(t, http.StatusNoContent, ok.Code)
+		require.Equal(t, http.StatusOK, ok.Code)
 		tooLarge := serve(srv, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/webhook", strings.NewReader(strings.Repeat("a", 11))))
 		require.Equal(t, http.StatusRequestEntityTooLarge, tooLarge.Code)
 	})
