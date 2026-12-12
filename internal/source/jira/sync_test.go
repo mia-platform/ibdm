@@ -25,8 +25,9 @@ const (
 	fieldRequest          = testAPIRoot + "/field"
 	projectRequest        = testAPIRoot + "/project/PROJ"
 	otherProjectRequest   = testAPIRoot + "/project/OPS"
-	componentsRequest     = testAPIRoot + "/project/PROJ/components"
-	otherComponentRequest = testAPIRoot + "/project/OPS/components"
+	projectSearchRequest  = testAPIRoot + projectSearchPath
+	componentsRequest     = testAPIRoot + "/project/PROJ/component"
+	otherComponentRequest = testAPIRoot + "/project/OPS/component"
 	searchRequest         = testAPIRoot + searchPath
 	parseRequest          = testAPIRoot + jqlParsePath
 
@@ -101,17 +102,17 @@ func TestStartSyncProcessEmitsEveryType(t *testing.T) {
 
 		assert.Equal(t, map[string]any{
 			"project":   map[string]any{"id": "10000", "key": "PROJ"},
-			"component": map[string]any{"id": "10100", "name": "api", "archived": false},
+			"component": map[string]any{"id": "10100", "name": "api"},
 			"site":      site,
 		}, findData(t, result.data, componentType, "component.id", "10100").Values)
 		assert.Equal(t, map[string]any{
 			"project":   map[string]any{"id": "10000", "key": "PROJ"},
-			"component": map[string]any{"id": "10101", "name": "web", "archived": true},
+			"component": map[string]any{"id": "10101", "name": "web"},
 			"site":      site,
 		}, findData(t, result.data, componentType, "component.id", "10101").Values)
 		assert.Equal(t, map[string]any{
 			"project":   map[string]any{"id": "10001", "key": "OPS"},
-			"component": map[string]any{"id": "10102", "name": "infra", "archived": false},
+			"component": map[string]any{"id": "10102", "name": "infra"},
 			"site":      site,
 		}, findData(t, result.data, componentType, "component.id", "10102").Values)
 	})
@@ -133,8 +134,8 @@ func TestStartSyncProcessEmitsEveryType(t *testing.T) {
 				"fixVersions":   []any{},
 				"versions":      []any{},
 				"securityLevel": nil,
-				"parent":        nil,
-				"epic":          map[string]any{"key": "PROJ-1"},
+				"parent":        map[string]any{"id": "10009", "key": "PROJ-9"},
+				"epic":          map[string]any{"key": "PROJ-9"},
 			},
 			"fields":       map[string]any{},
 			"fieldsByName": map[string]any{},
@@ -159,7 +160,7 @@ func TestStartSyncProcessRequestsOnlyWhatIsNeeded(t *testing.T) {
 	t.Parallel()
 
 	connection := []string{serverInfoRequest, fieldRequest}
-	projects := append(slices.Clone(connection), projectRequest, otherProjectRequest)
+	projects := append(slices.Clone(connection), projectSearchRequest)
 
 	testCases := map[string]struct {
 		types         []string
@@ -216,19 +217,11 @@ func TestStartSyncProcessIsolatesFailures(t *testing.T) {
 		target        error
 	}{
 		"components of one project fail": {
-			overrides:     map[string][]fakeResponse{getRoute("/project/PROJ/components", nil): {failingResponse}},
+			overrides:     map[string][]fakeResponse{getRoute("/project/PROJ/component", nil): {failingResponse}},
 			expectedTypes: map[string]int{projectType: 2, componentType: 1, issueType: 4},
-			expectedError: "project PROJ: component: jira API returned status 500 for /project/PROJ/components",
+			expectedError: "project PROJ: component: jira API returned status 500 for /project/PROJ/component",
 		},
-		"a project cannot be read": {
-			overrides:     map[string][]fakeResponse{getRoute("/project/OPS", nil): {failingResponse}},
-			expectedTypes: map[string]int{projectType: 1, componentType: 2, issueType: 3},
-			expectedError: "project OPS: project: jira API returned status 500 for /project/OPS",
-		},
-		"a configured key is not found": {
-			overrides: map[string][]fakeResponse{getRoute("/project/GONE", nil): {{
-				status: http.StatusNotFound, body: `{"errorMessages":["No project could be found with key 'GONE'."]}`,
-			}}},
+		"a configured key is not returned by the project search": {
 			projects:      []string{testProjectKey, "GONE", testOtherKey},
 			expectedTypes: map[string]int{projectType: 2, componentType: 3, issueType: 4},
 			expectedError: "project GONE: not found or not visible",
@@ -639,7 +632,7 @@ func rateLimitedSite(t *testing.T, beforeAnswer func()) (http.Handler, *fakeJira
 	t.Helper()
 
 	fake := newFakeJira(withRoutes(syncRoutes(), map[string][]fakeResponse{
-		getRoute("/project/PROJ/components", nil): {failingResponse},
+		getRoute("/project/PROJ/component", nil): {failingResponse},
 	}))
 	otherArrived := make(chan struct{})
 	var once sync.Once

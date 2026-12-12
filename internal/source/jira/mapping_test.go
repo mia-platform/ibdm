@@ -309,7 +309,7 @@ func TestBuiltInMappingsRenderEverySyncEmission(t *testing.T) {
 
 		assertRendered(t, findItem(t, items, componentType, hashOf(t, "jira-component", testSiteKey, "10101")), "web", `{
 			"site": {"key": "jira.example.com", "url": "https://jira.example.com"},
-			"id": "10101", "name": "web", "archived": true,
+			"id": "10101", "name": "web",
 			"project": {"id": "10000", "key": "PROJ"}
 		}`)
 	})
@@ -326,8 +326,8 @@ func TestBuiltInMappingsRenderEverySyncEmission(t *testing.T) {
 			"priority": {"name": "Medium"}, "resolution": null,
 			"created": "2026-01-10T08:30:00Z", "updated": "2026-01-15T10:00:00Z", "resolved": null, "due": null,
 			"labels": ["backend"], "components": [{"id": "10100", "name": "api"}],
-			"fixVersions": [], "versions": [], "securityLevel": null, "parent": null,
-			"epic": {"key": "PROJ-1"},
+			"fixVersions": [], "versions": [], "securityLevel": null, "parent": {"id": "10009", "key": "PROJ-9"},
+			"epic": {"key": "PROJ-9"},
 			"fields": {}, "fieldsByName": {}
 		}`)
 	})

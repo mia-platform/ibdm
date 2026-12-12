@@ -57,11 +57,8 @@
     },
     {
       "method": "GET",
-      "path": "/rest/api/2/project/OPS"
-    },
-    {
-      "method": "GET",
-      "path": "/rest/api/2/project/PROJ"
+      "path": "/rest/api/2/project/search",
+      "query": "keys=OPS&keys=PROJ&maxResults=50&startAt=0&status=live&status=archived&status=deleted"
     },
     {
       "method": "GET",

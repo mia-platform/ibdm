@@ -11,7 +11,6 @@ mappings:
     site: '{{ .site | toJSON }}'
     id: '{{ .component.id | toJSON }}'
     name: '{{ .component.name | toJSON }}'
-    archived: '{{ .component.archived | toJSON }}'
     project: '{{ .project | toJSON }}'
   extra:
     - apiVersion: mia-platform.eu/v1

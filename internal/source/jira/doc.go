@@ -34,14 +34,20 @@
 // webhook only, so a sync runs without it. A configuration error names the variable, never its
 // value.
 //
-// A sync reads the configured projects and emits these data types, each carrying the site
-// reference (site.key and site.url):
+// A sync reads the configured projects with the project search, 50 keys per call, asking for
+// every status, and emits these data types, each carrying the site reference (site.key and
+// site.url):
 //
-//   - project: the project, with its category and its status, live or archived. An archived
-//     project is emitted and nothing else is read for it.
-//   - component: a component of a project, with the project reference.
-//   - issue: a work item of a project selected by a JQL query, with its allowed fields and the
-//     project reference. A mapping may set its own query (extra key jql) and the fields it reads
+//   - project: the project, with its category and its status: live, archived, or deleted when it
+//     is in the recycle bin. A project that is not live is emitted and nothing else is read for
+//     it. A configured key the search does not return is not found or not visible to the
+//     account, a failure of the sync. When Jira refuses the status filter of the search, which it
+//     documents as experimental, the projects are read one by one instead.
+//   - component: a Jira component of a project, not a Compass one, with the project reference.
+//   - issue: a work item of a project selected by a JQL query, with its allowed fields, its
+//     parent, its epic and the project reference. The parent is the work item Jira gives as
+//     parent, an epic or the parent of a sub-task; the epic is the parent when the parent is an
+//     epic, and null otherwise, sub-tasks included. A mapping may set its own query (extra key jql) and the fields it reads
 //     besides the fixed ones (extra key fields); every key it does not set takes the value of
 //     the configuration.
 //   - qualitySignals, securitySignals and issueAggregate: metrics computed on the work items of a
@@ -152,7 +158,9 @@
 // dropped while decoding: a worklog keeps only its start time and its duration, and a webhook
 // payload only the event name, the ids of what changed, the start time of a worklog and the names
 // of the fields in a change log, never their values. Work items
-// keep a fixed list of system fields; a mapping may ask for more fields by id or by name, and a
+// keep a fixed list of system fields; their parent keeps only its id, its key and, to tell an
+// epic, the hierarchy level of its issue type, which is not passed on. A mapping may ask for
+// more fields by id or by name, and a
 // custom field is read only when its type in the field list of the site is on a fixed allow table.
 // User and group pickers, free text, Jira Service Management fields and every unknown field are
 // refused.

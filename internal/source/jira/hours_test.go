@@ -153,7 +153,7 @@ func TestHoursDisabledReadNoWorklog(t *testing.T) {
 
 		require.NoError(t, result.err)
 		assert.Equal(t, map[string]int{projectType: 2}, countByType(result.data))
-		assert.Equal(t, []string{fieldRequest, otherProjectRequest, projectRequest, serverInfoRequest}, sortedPaths(result.fake), "neither a search nor a worklog is read")
+		assert.Equal(t, []string{fieldRequest, projectSearchRequest, serverInfoRequest}, sortedPaths(result.fake), "neither a search nor a worklog is read")
 		summary := entriesWithMessage(t, result.logs, "sync completed")
 		require.Len(t, summary, 1)
 		assert.InDelta(t, 0, summary[0]["worklogTotals"], 0)
@@ -752,7 +752,7 @@ func TestHoursSkipArchivedProjects(t *testing.T) {
 
 	require.NoError(t, result.err)
 	assert.Empty(t, result.data)
-	assert.Equal(t, []string{serverInfoRequest, fieldRequest, projectRequest}, result.fake.paths())
+	assert.Equal(t, []string{serverInfoRequest, fieldRequest, projectSearchRequest}, result.fake.paths())
 }
 
 func TestProjectHoursIsTheRecomputeOfAProjectMonth(t *testing.T) {

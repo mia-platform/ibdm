@@ -120,6 +120,9 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !found && r.Method == http.MethodPost && r.URL.Path == testAPIRoot+jqlParsePath {
 		response, found = f.parseAnswer(body), true
 	}
+	if !found && r.Method == http.MethodGet && r.URL.Path == testAPIRoot+projectSearchPath {
+		response, found = f.projectSearchAnswer(r.URL.Query()), true
+	}
 	f.mu.Unlock()
 
 	defer func() {
@@ -187,6 +190,33 @@ func (f *fakeJira) parseAnswer(body []byte) fakeResponse {
 		panic(err)
 	}
 	return fakeResponse{body: string(encoded)}
+}
+
+// projectSearchAnswer answers a project search with no route of its own: the only page holds,
+// for every key asked for, the body of the route of the project with that key when it answers
+// with success. It must be called with f.mu held.
+func (f *fakeJira) projectSearchAnswer(query url.Values) fakeResponse {
+	values := make([]json.RawMessage, 0, len(query["keys"]))
+	for _, key := range query["keys"] {
+		responses := f.routes[getRoute(projectPath+key, nil)]
+		if len(responses) == 0 || (responses[0].status != 0 && responses[0].status != http.StatusOK) {
+			continue
+		}
+		values = append(values, json.RawMessage(responses[0].body))
+	}
+	return fakeResponse{body: projectSearchPage(0, true, values...)}
+}
+
+// projectSearchPage returns a page of a project search starting at startAt holding projects, the
+// last page when last is set.
+func projectSearchPage(startAt int, last bool, projects ...json.RawMessage) string {
+	encoded, err := json.Marshal(map[string]any{
+		"startAt": startAt, "maxResults": projectSearchBatchSize, "total": len(projects), "isLast": last, "values": projects,
+	})
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded)
 }
 
 // parsedQueries returns the queries of every validation request received, one list per request.

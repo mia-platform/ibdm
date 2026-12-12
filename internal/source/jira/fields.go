@@ -21,9 +21,6 @@ const (
 	urlCustomType = standardCustomTypePrefix + "url"
 	// labelsCustomType is the custom type of a labels field, the only list of strings allowed.
 	labelsCustomType = standardCustomTypePrefix + "labels"
-	// epicLinkCustomType is the custom type of the Epic Link field, which links a work item of a
-	// company-managed project to its epic.
-	epicLinkCustomType = "com.pyxis.greenhopper.jira:gh-epic-link"
 	// serviceManagementCustomTypePrefix starts the custom types of Jira Service Management,
 	// which carry requests, participants and approvals: none of them is allowed.
 	serviceManagementCustomTypePrefix = "com.atlassian.servicedesk"
@@ -34,7 +31,6 @@ const (
 
 // The schema types and item types of the field list that the allow table reads.
 const (
-	schemaAny             = "any"
 	schemaArray           = "array"
 	schemaComponent       = "component"
 	schemaDate            = "date"
@@ -102,8 +98,6 @@ const (
 	kindName
 	// kindStatus decodes a status into its name and the key of its category.
 	kindStatus
-	// kindEpicLink decodes the Epic Link value, a work item key, into a key reference.
-	kindEpicLink
 )
 
 // systemFieldKinds lists the system fields of a work item the source reads, with how each is
@@ -170,10 +164,6 @@ func customFieldKind(schema fieldSchema) valueKind {
 		return kindIDName
 	case schemaProject:
 		return kindIDKey
-	case schemaAny:
-		if schema.Custom == epicLinkCustomType {
-			return kindEpicLink
-		}
 	case schemaArray:
 		return customListKind(schema)
 	}
@@ -203,22 +193,15 @@ type fieldCatalogue struct {
 	byID map[string]fieldDefinition
 	// idsByName lists the ids of the fields carrying each name, sorted: names are not unique.
 	idsByName map[string][]string
-	// epicLinkID is the id of the Epic Link field, empty when the site has none or more than one.
-	epicLinkID string
 }
 
-// newFieldCatalogue builds the catalogue of the field list definitions. The Epic Link field is
-// found by its custom type, since its id differs from site to site; with more than one such
-// field the epic of a work item cannot be told, and none is used.
-func newFieldCatalogue(ctx context.Context, definitions []fieldDefinition) *fieldCatalogue {
-	log := logger.FromContext(ctx).WithName(loggerName)
-
+// newFieldCatalogue builds the catalogue of the field list definitions.
+func newFieldCatalogue(definitions []fieldDefinition) *fieldCatalogue {
 	catalogue := &fieldCatalogue{
 		byID:      make(map[string]fieldDefinition, len(definitions)),
 		idsByName: make(map[string][]string),
 	}
 
-	var epicLinkIDs []string
 	for _, definition := range definitions {
 		if definition.ID == "" {
 			continue
@@ -230,22 +213,9 @@ func newFieldCatalogue(ctx context.Context, definitions []fieldDefinition) *fiel
 		if definition.Name != "" {
 			catalogue.idsByName[definition.Name] = append(catalogue.idsByName[definition.Name], definition.ID)
 		}
-		if definition.Custom && definition.Schema.Custom == epicLinkCustomType {
-			epicLinkIDs = append(epicLinkIDs, definition.ID)
-		}
 	}
 	for name := range catalogue.idsByName {
 		slices.Sort(catalogue.idsByName[name])
-	}
-
-	slices.Sort(epicLinkIDs)
-	switch len(epicLinkIDs) {
-	case 0:
-		log.Debug("the site has no epic link field, work items have no epic")
-	case 1:
-		catalogue.epicLinkID = epicLinkIDs[0]
-	default:
-		log.Warn("the site has several epic link fields, work items have no epic", "fields", strings.Join(epicLinkIDs, ", "))
 	}
 
 	return catalogue
@@ -334,13 +304,9 @@ func (c *fieldCatalogue) resolveField(entry string) (selectedField, error) {
 }
 
 // requestFields returns the ids of the fields to ask Jira for when reading work items with
-// selection: the allowed system fields, the Epic Link field when the site has one, and the
-// selected fields, sorted and without duplicates.
+// selection: the allowed system fields and the selected fields, sorted and without duplicates.
 func (c *fieldCatalogue) requestFields(selection fieldSelection) []string {
 	ids := slices.Collect(maps.Keys(systemFieldKinds))
-	if c.epicLinkID != "" {
-		ids = append(ids, c.epicLinkID)
-	}
 	for _, field := range selection.fields {
 		ids = append(ids, field.id)
 	}

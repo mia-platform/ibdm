@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ const (
 	queryFields          = "fields"
 	queryNextPageToken   = "nextPageToken"
 	queryReconcileIssues = "reconcileIssues"
+	queryStartAt         = "startAt"
 
 	// idField is the field asked for when a search needs no other field, so that Jira never
 	// falls back to a default field set.
@@ -31,9 +33,15 @@ const (
 	idPageSize = 5000
 )
 
-// errRepeatedPageToken is returned by a search whose response hands back the page token of the
-// page just read: following it would never end.
-var errRepeatedPageToken = errors.New("jira returned the same page token twice")
+var (
+	// errRepeatedPageToken is returned by a search whose response hands back the page token of the
+	// page just read: following it would never end.
+	errRepeatedPageToken = errors.New("jira returned the same page token twice")
+
+	// errStalledListing is returned by a listing paged by startAt whose response does not move
+	// past the page just read: following it would never end.
+	errStalledListing = errors.New("jira returned a page that does not advance the listing")
+)
 
 // pageInfo is the paging part of a Jira response paged by startAt and maxResults, as the
 // listings other than the work item search are. Some endpoints report the end with isLast, the
@@ -58,6 +66,46 @@ func (p pageInfo) next(count int) (int, bool) {
 		return next, !*p.IsLast
 	}
 	return next, next < p.Total
+}
+
+// valuesPage is a page of a listing paged by startAt that holds its results in values.
+type valuesPage[T any] struct {
+	pageInfo
+
+	Values []T `json:"values"`
+}
+
+// listPages reads the listing at path, relative to the API root, with query, paged by startAt,
+// and calls yield with every page of results until Jira reports the last page. The page size is
+// the one query asks for, or Jira's default. Errors name path, never the query.
+func listPages[T any](ctx context.Context, c *client, path string, query url.Values, yield func([]T) error) error {
+	startAt := 0
+	for {
+		pageQuery := maps.Clone(query)
+		if pageQuery == nil {
+			pageQuery = url.Values{}
+		}
+		pageQuery.Set(queryStartAt, strconv.Itoa(startAt))
+
+		var page valuesPage[T]
+		if err := c.getJSON(ctx, path, pageQuery, &page); err != nil {
+			return err
+		}
+		if len(page.Values) > 0 {
+			if err := yield(page.Values); err != nil {
+				return err
+			}
+		}
+
+		next, more := page.next(len(page.Values))
+		if !more {
+			return nil
+		}
+		if next <= startAt {
+			return fmt.Errorf("%w: %s", errStalledListing, path)
+		}
+		startAt = next
+	}
 }
 
 // searchResponse is a page of a work item search. The search reports no total: the last page has

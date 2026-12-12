@@ -1,0 +1,52 @@
+{
+  "self": "https://jira.example.com/rest/api/2/project/search?maxResults=50&startAt=0",
+  "maxResults": 50,
+  "startAt": 0,
+  "total": 2,
+  "isLast": true,
+  "values": [
+    {
+      "self": "https://jira.example.com/rest/api/2/project/10001",
+      "id": "10001",
+      "key": "OPS",
+      "name": "Operations",
+      "description": "",
+      "lead": {
+        "accountId": "LEAK-ops-lead-account-id",
+        "displayName": "LEAK-ops-lead-display-name"
+      },
+      "projectTypeKey": "business",
+      "archived": false,
+      "expand": "description,lead,issueTypes,url,projectKeys,permissions,insight",
+      "deleted": false,
+      "isPrivate": false,
+      "simplified": false,
+      "style": "classic"
+    },
+    {
+      "self": "https://jira.example.com/rest/api/2/project/10000",
+      "id": "10000",
+      "key": "PROJ",
+      "name": "My Project",
+      "description": "LEAK-project-description",
+      "lead": {
+        "accountId": "LEAK-lead-account-id",
+        "displayName": "LEAK-lead-display-name",
+        "emailAddress": "LEAK-lead@example.com"
+      },
+      "projectTypeKey": "software",
+      "projectCategory": {
+        "self": "https://jira.example.com/rest/api/2/projectCategory/10000",
+        "id": "10000",
+        "name": "Platform",
+        "description": "LEAK-category-description"
+      },
+      "archived": false,
+      "expand": "description,lead,issueTypes,url,projectKeys,permissions,insight",
+      "deleted": false,
+      "isPrivate": false,
+      "simplified": false,
+      "style": "classic"
+    }
+  ]
+}

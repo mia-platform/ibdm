@@ -12,12 +12,14 @@ import (
 )
 
 const (
+	// testEpicLinkID is the id of the Epic Link field of testFieldList, which the source does not
+	// read: the epic of a work item is its parent.
 	testEpicLinkID = "customfield_10008"
 	testTypePrefix = "com.atlassian.jira.plugin.system.customfieldtypes:"
 )
 
 // testFieldList is a field list of a fictional site: system fields, allowed and denied custom
-// fields, and two custom fields sharing the name Team.
+// fields, among them the Epic Link field, and two custom fields sharing the name Team.
 const testFieldList = `[
 	{"id":"summary","name":"Summary","custom":false,"schema":{"type":"string","system":"summary"}},
 	{"id":"description","name":"Description","custom":false,"schema":{"type":"string","system":"description"}},
@@ -42,7 +44,7 @@ func newTestCatalogue(t *testing.T) *fieldCatalogue {
 
 	var definitions []fieldDefinition
 	require.NoError(t, json.Unmarshal([]byte(testFieldList), &definitions))
-	return newFieldCatalogue(t.Context(), definitions)
+	return newFieldCatalogue(definitions)
 }
 
 func TestCustomFieldKind(t *testing.T) {
@@ -65,7 +67,7 @@ func TestCustomFieldKind(t *testing.T) {
 		"array of versions":              {schema: fieldSchema{Type: "array", Items: "version", Custom: testTypePrefix + "multiversion"}, expected: kindIDNameList},
 		"array of components":            {schema: fieldSchema{Type: "array", Items: "component", Custom: "com.example.app:components"}, expected: kindIDNameList},
 		"project":                        {schema: fieldSchema{Type: "project", Custom: testTypePrefix + "project"}, expected: kindIDKey},
-		"epic link":                      {schema: fieldSchema{Type: "any", Custom: epicLinkCustomType}, expected: kindEpicLink},
+		"denied epic link":               {schema: fieldSchema{Type: "any", Custom: "com.pyxis.greenhopper.jira:gh-epic-link"}, expected: kindDenied},
 		"denied single-line text":        {schema: fieldSchema{Type: "string", Custom: testTypePrefix + "textfield"}, expected: kindDenied},
 		"denied multi-line text":         {schema: fieldSchema{Type: "string", Custom: testTypePrefix + "textarea"}, expected: kindDenied},
 		"denied url of another app":      {schema: fieldSchema{Type: "string", Custom: "com.example.app:url"}, expected: kindDenied},
@@ -80,7 +82,7 @@ func TestCustomFieldKind(t *testing.T) {
 			expected: kindDenied,
 		},
 		"denied service management marker": {schema: fieldSchema{Type: "number", Custom: "com.example.app:sd-sla-field"}, expected: kindDenied},
-		"denied any without epic link":     {schema: fieldSchema{Type: "any", Custom: "com.example.app:anything"}, expected: kindDenied},
+		"denied any of another app":        {schema: fieldSchema{Type: "any", Custom: "com.example.app:anything"}, expected: kindDenied},
 		"denied unknown type":              {schema: fieldSchema{Type: "sprint-like", Custom: "com.example.app:sprint"}, expected: kindDenied},
 		"denied array of unknown items":    {schema: fieldSchema{Type: "array", Items: "attachment", Custom: "com.example.app:files"}, expected: kindDenied},
 	}
@@ -94,45 +96,13 @@ func TestCustomFieldKind(t *testing.T) {
 	}
 }
 
-func TestNewFieldCatalogueEpicLink(t *testing.T) {
+func TestNewFieldCatalogue(t *testing.T) {
 	t.Parallel()
-
-	t.Run("one epic link field is resolved by its custom type", func(t *testing.T) {
-		t.Parallel()
-
-		catalogue := newTestCatalogue(t)
-		assert.Equal(t, testEpicLinkID, catalogue.epicLinkID)
-	})
-
-	t.Run("no epic link field", func(t *testing.T) {
-		t.Parallel()
-
-		ctx, logs := contextWithLogger(t)
-		catalogue := newFieldCatalogue(ctx, []fieldDefinition{
-			{ID: "customfield_10008", Name: "Epic Link", Custom: true, Schema: fieldSchema{Type: "string", Custom: testTypePrefix + "textfield"}},
-		})
-		assert.Empty(t, catalogue.epicLinkID)
-		assert.Contains(t, logs.String(), "the site has no epic link field")
-	})
-
-	t.Run("several epic link fields leave the epic unresolved", func(t *testing.T) {
-		t.Parallel()
-
-		ctx, logs := contextWithLogger(t)
-		catalogue := newFieldCatalogue(ctx, []fieldDefinition{
-			{ID: "customfield_10009", Name: "Epic Link", Custom: true, Schema: fieldSchema{Type: "any", Custom: epicLinkCustomType}},
-			{ID: "customfield_10008", Name: "Epic", Custom: true, Schema: fieldSchema{Type: "any", Custom: epicLinkCustomType}},
-		})
-		assert.Empty(t, catalogue.epicLinkID)
-		output := logs.String()
-		assert.Contains(t, output, "the site has several epic link fields")
-		assert.Contains(t, output, "customfield_10008, customfield_10009")
-	})
 
 	t.Run("entries without id and repeated ids are skipped", func(t *testing.T) {
 		t.Parallel()
 
-		catalogue := newFieldCatalogue(t.Context(), []fieldDefinition{
+		catalogue := newFieldCatalogue([]fieldDefinition{
 			{Name: "No Id"},
 			{ID: "customfield_10010", Name: "Story Points", Custom: true, Schema: fieldSchema{Type: "number"}},
 			{ID: "customfield_10010", Name: "Story Points", Custom: true, Schema: fieldSchema{Type: "number"}},
@@ -169,9 +139,8 @@ func TestSelectFields(t *testing.T) {
 			},
 		},
 		"custom fields by id and by name": {
-			requested: []string{"customfield_10011", "Story Points", "Environment Kind", "Epic Link"},
+			requested: []string{"customfield_10011", "Story Points", "Environment Kind"},
 			expected: []selectedField{
-				{id: "customfield_10008", name: "Epic Link", kind: kindEpicLink},
 				{id: "customfield_10010", name: "Story Points", kind: kindNumber},
 				{id: "customfield_10011", name: "Target Date", kind: kindTime},
 				{id: "customfield_10012", name: "Environment Kind", kind: kindOption},
@@ -209,6 +178,8 @@ func TestSelectFieldsDenied(t *testing.T) {
 		},
 		"custom user picker":      {requested: []string{"customfield_10013"}, expected: []string{`field "customfield_10013" has a type the source does not read`}},
 		"custom single-line text": {requested: []string{"Notes"}, expected: []string{`field "Notes" has a type the source does not read`}},
+		"epic link by name":       {requested: []string{"Epic Link"}, expected: []string{`field "Epic Link" has a type the source does not read`}},
+		"epic link by id":         {requested: []string{testEpicLinkID}, expected: []string{`field "customfield_10008" has a type the source does not read`}},
 		"field id missing from the field list": {
 			requested: []string{"customfield_99999"},
 			expected:  []string{`field "customfield_99999" is unknown to the site`},
@@ -247,7 +218,7 @@ func TestSelectFieldsDenied(t *testing.T) {
 		for _, id := range denied {
 			definitions = append(definitions, fieldDefinition{ID: id, Name: id, Schema: fieldSchema{Type: "string", System: id}})
 		}
-		catalogue := newFieldCatalogue(t.Context(), definitions)
+		catalogue := newFieldCatalogue(definitions)
 
 		for _, id := range denied {
 			_, err := catalogue.selectFields(t.Context(), []string{id})
@@ -284,14 +255,13 @@ func TestRequestFields(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{
-		"components", "created", "customfield_10008", "customfield_10010", "duedate", "fixVersions", "issuetype",
+		"components", "created", "customfield_10010", "duedate", "fixVersions", "issuetype",
 		"labels", "parent", "priority", "project", "resolution", "resolutiondate", "security", "status",
 		"updated", "versions",
-	}, catalogue.requestFields(selection))
+	}, catalogue.requestFields(selection), "the Epic Link field of the site is not asked for")
 
-	withoutEpic := newFieldCatalogue(t.Context(), nil)
-	assert.NotContains(t, withoutEpic.requestFields(fieldSelection{}), "")
-	assert.Len(t, withoutEpic.requestFields(fieldSelection{}), len(systemFieldKinds))
+	empty := newFieldCatalogue(nil)
+	assert.Len(t, empty.requestFields(fieldSelection{}), len(systemFieldKinds))
 }
 
 func TestCheckConnectionReadsTheFieldCatalogue(t *testing.T) {
@@ -302,6 +272,5 @@ func TestCheckConnectionReadsTheFieldCatalogue(t *testing.T) {
 
 	require.NoError(t, src.CheckConnection(t.Context()))
 	require.NotNil(t, src.fields)
-	assert.Equal(t, testEpicLinkID, src.fields.epicLinkID)
 	assert.Contains(t, src.fields.byID, "customfield_10010")
 }

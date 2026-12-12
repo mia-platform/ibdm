@@ -48,7 +48,12 @@ const testFullIssue = `{
 		"fixVersions": [{"id": "10200", "name": "1.0.0", "description": "my version description", "released": false}],
 		"versions": [{"id": "10201", "name": "0.9.0", "description": "my version description"}],
 		"security": {"self": "https://jira.example.com/rest/api/2/securitylevel/10300", "id": "10300", "name": "Internal", "description": "my level description"},
-		"parent": {"id": "10000", "key": "PROJ-1", "fields": {"summary": "my parent summary", "assignee": {"name": "my-user"}}},
+		"parent": {"id": "10000", "key": "PROJ-1", "self": "https://jira.example.com/rest/api/2/issue/10000", "fields": {
+			"summary": "my parent summary", "assignee": {"name": "my-user"},
+			"status": {"id": "3", "name": "my parent status", "description": "my parent status description", "statusCategory": {"id": 4, "key": "indeterminate", "name": "my parent category"}},
+			"priority": {"id": "2", "name": "my parent priority", "iconUrl": "https://jira.example.com/high.png"},
+			"issuetype": {"id": "10000", "name": "Epic", "description": "my epic type description", "subtask": false, "hierarchyLevel": 1}
+		}},
 		"project": {"id": "10000", "key": "PROJ", "name": "My Project", "projectCategory": {"name": "my category"}},
 		"customfield_10008": "PROJ-1",
 		"customfield_10010": 5,
@@ -64,7 +69,7 @@ func TestDecodeIssue(t *testing.T) {
 
 	ctx, logs := contextWithLogger(t)
 	catalogue := newTestCatalogue(t)
-	selection, err := catalogue.selectFields(ctx, []string{"Story Points", "customfield_10011", "Environment Kind", "Epic Link", "labels"})
+	selection, err := catalogue.selectFields(ctx, []string{"Story Points", "customfield_10011", "Environment Kind", "labels"})
 	require.NoError(t, err)
 
 	record, err := catalogue.decodeIssue(ctx, []byte(testFullIssue), selection)
@@ -116,14 +121,12 @@ func TestDecodeIssue(t *testing.T) {
 		},
 		"project": {"id": "10000", "key": "PROJ"},
 		"fields": {
-			"customfield_10008": {"key": "PROJ-1"},
 			"customfield_10010": 5,
 			"customfield_10011": "2026-03-01T00:00:00Z",
 			"customfield_10012": {"id": "10400", "value": "staging"},
 			"labels": ["backend", "my-label"]
 		},
 		"fieldsByName": {
-			"Epic Link": {"key": "PROJ-1"},
 			"Story Points": 5,
 			"Target Date": "2026-03-01T00:00:00Z",
 			"Environment Kind": {"id": "10400", "value": "staging"},
@@ -133,9 +136,12 @@ func TestDecodeIssue(t *testing.T) {
 
 	output := logs.String()
 	assert.Contains(t, output, "fields of a work item are not allowed and were dropped")
-	assert.Contains(t, output, "assignee, attachment, comment, creator, customfield_10013, customfield_10014, description, environment, "+
+	assert.Contains(t, output, "assignee, attachment, comment, creator, customfield_10008, customfield_10013, customfield_10014, description, environment, "+
 		"issuelinks, lastViewed, reporter, subtasks, summary, timetracking, votes, watches, worklog")
-	for _, text := range []string{"my summary", "my-user", "My User", "my notes", "my parent summary", "my comment", "description\":"} {
+	for _, text := range []string{
+		"my summary", "my-user", "My User", "my notes", "my parent summary", "my parent status", "my parent priority",
+		"my parent category", "Epic", "hierarchyLevel", "my comment", "description\":",
+	} {
 		assert.NotContains(t, string(encoded), text)
 		assert.NotContains(t, output, text)
 	}
@@ -166,16 +172,75 @@ func TestDecodeIssueEmptyValues(t *testing.T) {
 	}`, string(encoded))
 }
 
-func TestDecodeIssueWithoutEpicLinkField(t *testing.T) {
+func TestDecodeIssueParentAndEpic(t *testing.T) {
 	t.Parallel()
 
-	catalogue := newFieldCatalogue(t.Context(), nil)
-	ctx, logs := contextWithLogger(t)
+	testCases := map[string]struct {
+		parent         string
+		expectedParent *idKey
+		expectedEpic   *keyRef
+	}{
+		"an epic is the parent and the epic": {
+			parent:         `{"id":"10009","key":"PROJ-9","fields":{"summary":"my summary","issuetype":{"name":"Epic","hierarchyLevel":1}}}`,
+			expectedParent: &idKey{ID: "10009", Key: "PROJ-9"},
+			expectedEpic:   &keyRef{Key: "PROJ-9"},
+		},
+		"a standard work item is the parent of a sub-task, not its epic": {
+			parent:         `{"id":"10003","key":"PROJ-3","fields":{"summary":"my summary","issuetype":{"name":"Story","hierarchyLevel":0}}}`,
+			expectedParent: &idKey{ID: "10003", Key: "PROJ-3"},
+		},
+		"a sub-task level on a parent is not an epic": {
+			parent:         `{"id":"10004","key":"PROJ-4","fields":{"issuetype":{"name":"Sub-task","hierarchyLevel":-1}}}`,
+			expectedParent: &idKey{ID: "10004", Key: "PROJ-4"},
+		},
+		"a level above the epic is not an epic": {
+			parent:         `{"id":"10005","key":"PROJ-5","fields":{"issuetype":{"name":"Initiative","hierarchyLevel":2}}}`,
+			expectedParent: &idKey{ID: "10005", Key: "PROJ-5"},
+		},
+		"a parent without hierarchy level is not an epic": {
+			parent:         `{"id":"10006","key":"PROJ-6","fields":{"issuetype":{"name":"Epic"}}}`,
+			expectedParent: &idKey{ID: "10006", Key: "PROJ-6"},
+		},
+		"a parent without fields is not an epic": {
+			parent:         `{"id":"10007","key":"PROJ-7"}`,
+			expectedParent: &idKey{ID: "10007", Key: "PROJ-7"},
+		},
+		"a parent with a null issue type is not an epic": {
+			parent:         `{"id":"10008","key":"PROJ-8","fields":{"issuetype":null}}`,
+			expectedParent: &idKey{ID: "10008", Key: "PROJ-8"},
+		},
+		"no parent": {
+			parent: `null`,
+		},
+	}
 
-	record, err := catalogue.decodeIssue(ctx, []byte(`{"id":"10001","key":"PROJ-2","fields":{"customfield_10008":"PROJ-1"}}`), fieldSelection{})
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			issue := `{"id":"10001","key":"PROJ-1","fields":{"parent":` + tc.parent + `}}`
+			record, err := newTestCatalogue(t).decodeIssue(t.Context(), []byte(issue), fieldSelection{})
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectedParent, record.Issue.Parent)
+			assert.Equal(t, tc.expectedEpic, record.Issue.Epic)
+
+			encoded, err := json.Marshal(record)
+			require.NoError(t, err)
+			assert.NotContains(t, string(encoded), "hierarchyLevel")
+			assert.NotContains(t, string(encoded), "my summary")
+		})
+	}
+}
+
+func TestDecodeIssueIgnoresTheEpicLinkField(t *testing.T) {
+	t.Parallel()
+
+	ctx, logs := contextWithLogger(t)
+	record, err := newTestCatalogue(t).decodeIssue(ctx, []byte(`{"id":"10001","key":"PROJ-2","fields":{"customfield_10008":"PROJ-1"}}`), fieldSelection{})
 	require.NoError(t, err)
 	assert.Nil(t, record.Issue.Epic)
-	assert.Contains(t, logs.String(), "customfield_10008")
+	assert.Contains(t, logs.String(), "fields of a work item are not allowed and were dropped")
+	assert.Contains(t, logs.String(), testEpicLinkID)
 }
 
 func TestDecodeIssueUndecodableSelectedField(t *testing.T) {
@@ -208,8 +273,11 @@ func TestDecodeIssueErrors(t *testing.T) {
 		"not a work item":     {issue: `["my summary"]`, expected: "failed to decode a work item"},
 		"invalid system date": {issue: `{"id":"10001","fields":{"created":"my secret words"}}`, expected: "failed to decode field created of work item 10001"},
 		"invalid status":      {issue: `{"id":"10001","fields":{"status":"my secret words"}}`, expected: "failed to decode field status of work item 10001"},
-		"invalid epic link":   {issue: `{"id":"10001","fields":{"customfield_10008":{"summary":"my secret words"}}}`, expected: "failed to decode field customfield_10008 of work item 10001"},
 		"invalid parent":      {issue: `{"id":"10001","fields":{"parent":"my secret words"}}`, expected: "failed to decode field parent of work item 10001"},
+		"invalid parent level": {
+			issue:    `{"id":"10001","fields":{"parent":{"id":"10009","key":"PROJ-9","fields":{"issuetype":{"name":"my secret words","hierarchyLevel":"1"}}}}}`,
+			expected: "failed to decode field parent of work item 10001",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -273,7 +341,6 @@ func TestDecodeValue(t *testing.T) {
 		"numeric id":    {kind: kindIDKey, raw: `{"id":10000,"key":"PROJ"}`, expected: `{"id":"10000","key":"PROJ"}`},
 		"name":          {kind: kindName, raw: `{"id":"2","name":"High","iconUrl":"x"}`, expected: `{"name":"High"}`},
 		"status":        {kind: kindStatus, raw: `{"name":"Done","description":"d","statusCategory":{"id":3,"key":"done","name":"Done"}}`, expected: `{"name":"Done","category":"done"}`},
-		"epic link":     {kind: kindEpicLink, raw: `"PROJ-1"`, expected: `{"key":"PROJ-1"}`},
 		"null":          {kind: kindOption, raw: `null`, expected: `null`},
 		"missing value": {kind: kindNumber, raw: ``, expected: `null`},
 	}
@@ -303,7 +370,6 @@ func TestDecodeValueErrors(t *testing.T) {
 		"invalid time":      {kind: kindTime, raw: `"my secret words"`},
 		"time not a string": {kind: kindTime, raw: `12`},
 		"status as string":  {kind: kindStatus, raw: `"my secret words"`},
-		"epic link object":  {kind: kindEpicLink, raw: `{"key":"PROJ-1"}`},
 		"id as object":      {kind: kindIDName, raw: `{"id":{"value":"my secret words"},"name":"x"}`},
 		"invalid json id":   {kind: kindIDName, raw: `{"id":tru,"name":"x"}`},
 	}
@@ -361,6 +427,11 @@ func TestDecodeProject(t *testing.T) {
 		"projectTypeKey": "software",
 		"projectCategory": {"self": "https://jira.example.com/rest/api/2/projectCategory/10000", "id": "10000", "name": "Platform", "description": "my category description"},
 		"archived": false,
+		"archivedBy": {"accountId": "my-account-id", "displayName": "My User"},
+		"deleted": true,
+		"deletedBy": {"accountId": "my-account-id", "displayName": "My User"},
+		"deletedDate": "2026-01-10T09:30:00.000+0100",
+		"retentionTillDate": "2026-03-11T09:30:00.000+0100",
 		"url": "https://docs.example.com",
 		"assigneeType": "PROJECT_LEAD",
 		"roles": {"Developers": "https://jira.example.com/rest/api/2/project/10000/role/10001"}
@@ -374,12 +445,13 @@ func TestDecodeProject(t *testing.T) {
 		Name:            "My Project",
 		ProjectTypeKey:  "software",
 		ProjectCategory: &idName{ID: "10000", Name: "Platform"},
+		Deleted:         true,
 	}, decoded)
 
 	encoded, err := json.Marshal(decoded)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"id":"10000","key":"PROJ","name":"My Project","projectTypeKey":"software",
-		"projectCategory":{"id":"10000","name":"Platform"},"archived":false}`, string(encoded))
+		"projectCategory":{"id":"10000","name":"Platform"},"archived":false,"deleted":true}`, string(encoded))
 }
 
 func TestDecodeComponent(t *testing.T) {
@@ -399,16 +471,18 @@ func TestDecodeComponent(t *testing.T) {
 		"isAssigneeTypeValid": true,
 		"project": "PROJ",
 		"projectId": 10000,
-		"archived": true
+		"issueCount": 3,
+		"ari": "ari:cloud:compass:11111111-2222-3333-4444-555555555555:component/my-component",
+		"metadata": {"key": "my metadata"}
 	}`
 
 	var decoded jiraComponent
 	require.NoError(t, json.Unmarshal([]byte(body), &decoded))
-	assert.Equal(t, jiraComponent{ID: "10100", Name: "api", ProjectID: "10000", Archived: true}, decoded)
+	assert.Equal(t, jiraComponent{ID: "10100", Name: "api", ProjectID: "10000"}, decoded)
 
 	encoded, err := json.Marshal(decoded)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"id":"10100","name":"api","projectId":"10000","archived":true}`, string(encoded))
+	assert.JSONEq(t, `{"id":"10100","name":"api","projectId":"10000"}`, string(encoded))
 }
 
 func TestDecodeWorklogs(t *testing.T) {

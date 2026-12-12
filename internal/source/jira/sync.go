@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -249,33 +248,6 @@ func (r *syncRun) resolveIssues(ctx context.Context, extras source.MappingExtras
 	return groups
 }
 
-// syncProjects reads the configured projects on at most maxConcurrency workers, and returns
-// once every worker has ended.
-func (r *syncRun) syncProjects(ctx context.Context, reads syncReads) {
-	keys := r.source.projectKeys
-	work := make(chan string)
-
-	var workers sync.WaitGroup
-	for range min(r.source.maxConcurrency, len(keys)) {
-		workers.Go(func() {
-			for key := range work {
-				r.syncProject(ctx, reads, key)
-			}
-		})
-	}
-
-feed:
-	for _, key := range keys {
-		select {
-		case work <- key:
-		case <-ctx.Done():
-			break feed
-		}
-	}
-	close(work)
-	workers.Wait()
-}
-
 // emit sends an upsert of dataType carrying values and the site reference, targeted at targets,
 // at the current time.
 func (r *syncRun) emit(ctx context.Context, dataType string, values map[string]any, targets []string) error {
@@ -354,10 +326,10 @@ func (r *syncRun) failWith(ctx context.Context, message, key, dataType string, m
 	return true
 }
 
-// failProject handles a project that cannot be read. A project Jira does not find is either
-// deleted or not visible to the token.
+// failProject handles a project that cannot be read. A project Jira does not find,
+// errProjectNotVisible, is either deleted or not visible to the token.
 func (r *syncRun) failProject(ctx context.Context, key string, err error) {
-	if code, ok := statusCode(err); !ok || code != http.StatusNotFound {
+	if !errors.Is(err, errProjectNotVisible) {
 		r.fail(ctx, key, projectType, nil, err)
 		return
 	}

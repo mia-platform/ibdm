@@ -42,8 +42,10 @@ type testItem struct {
 	issueType  string
 	labels     []string
 	components []string
-	parent     string
-	epic       string
+	// parent is the key of a standard work item parent; epic is the key of an epic parent. At
+	// most one is set.
+	parent string
+	epic   string
 }
 
 // json returns the work item as Jira returns it, with a summary and an assignee, which the
@@ -66,8 +68,13 @@ func (i testItem) json() string {
 	setIf("priority", map[string]any{"name": i.priority}, i.priority != "")
 	setIf("status", map[string]any{"name": i.status, "statusCategory": map[string]any{"key": i.category}}, i.status != "")
 	setIf("issuetype", map[string]any{"id": "10002", "name": i.issueType}, i.issueType != "")
-	setIf("parent", map[string]any{"id": "10000", "key": i.parent}, i.parent != "")
-	setIf(testEpicLinkID, i.epic, i.epic != "")
+	parentOf := func(key string, level int) map[string]any {
+		return map[string]any{"id": "10000", "key": key, "fields": map[string]any{
+			"summary": "my parent summary", "issuetype": map[string]any{"name": "my type", "hierarchyLevel": level},
+		}}
+	}
+	setIf("parent", parentOf(i.parent, 0), i.parent != "")
+	setIf("parent", parentOf(i.epic, epicHierarchyLevel), i.epic != "")
 	components := make([]any, 0, len(i.components))
 	for n, name := range i.components {
 		components = append(components, map[string]any{"id": strconv.Itoa(10100 + n), "name": name})
@@ -207,13 +214,20 @@ func TestSignalsAggregations(t *testing.T) {
 			),
 			expected: map[string]any{"total": 4, "groups": zeroPriorities(map[string]any{"High": 2, "(none)": 1, "Critical": 1})},
 		},
-		"count grouped by epic link": {
+		"count grouped by epic": {
 			metric: map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "count", "groupBy": "epic"},
-			routes: signalsListing(openBugs, []string{testEpicLinkID},
+			routes: signalsListing(openBugs, []string{"parent"},
 				testItem{id: 10001, epic: "PROJ-1"}, testItem{id: 10002, epic: "PROJ-1"},
-				testItem{id: 10003, epic: "PROJ-7"}, testItem{id: 10004},
+				testItem{id: 10003, epic: "PROJ-7"}, testItem{id: 10004, parent: "PROJ-8"}, testItem{id: 10005},
 			),
-			expected: map[string]any{"total": 4, "groups": map[string]any{"PROJ-1": 2, "PROJ-7": 1, "(none)": 1}},
+			expected: map[string]any{"total": 5, "groups": map[string]any{"PROJ-1": 2, "PROJ-7": 1, "(none)": 2}},
+		},
+		"count grouped by parent, epics included": {
+			metric: map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "count", "groupBy": "parent"},
+			routes: signalsListing(openBugs, []string{"parent"},
+				testItem{id: 10001, epic: "PROJ-1"}, testItem{id: 10002, parent: "PROJ-8"}, testItem{id: 10003},
+			),
+			expected: map[string]any{"total": 3, "groups": map[string]any{"PROJ-1": 1, "PROJ-8": 1, "(none)": 1}},
 		},
 		"count grouped by a field with several values": {
 			metric: map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "count", "groupBy": "label"},
@@ -704,7 +718,7 @@ func TestSignalsComponentScopeFailures(t *testing.T) {
 		t.Parallel()
 
 		result := runSync(t,
-			signalsRoutes(map[string][]fakeResponse{getRoute("/project/PROJ/components", nil): {failingResponse}}),
+			signalsRoutes(map[string][]fakeResponse{getRoute("/project/PROJ/component", nil): {failingResponse}}),
 			typesToSync, withProjects(testProjectKey))
 
 		require.ErrorIs(t, result.err, errComponentsUnreadable)
@@ -721,7 +735,7 @@ func TestSignalsComponentScopeFailures(t *testing.T) {
 
 		result := runSync(t,
 			signalsRoutes(map[string][]fakeResponse{
-				getRoute("/project/PROJ/components", nil): {{body: `[{"id":"10100 OR 1","name":"api"}]`}},
+				getRoute("/project/PROJ/component", nil): {{body: `{"startAt":0,"maxResults":50,"total":1,"isLast":true,"values":[{"id":"10100 OR 1","name":"api"}]}`}},
 			}),
 			typesToSync, withProjects(testProjectKey))
 
@@ -861,19 +875,24 @@ func TestSignalsWithoutMappingsAreInvalid(t *testing.T) {
 	assert.Equal(t, map[string]int{projectType: 1}, countByType(result.data))
 }
 
-func TestSignalsGroupedByEpicNeedAnEpicLinkField(t *testing.T) {
+func TestSignalsGroupedByEpicWithoutEpicLinkField(t *testing.T) {
 	t.Parallel()
 
 	withoutEpicLink := strings.Replace(testFieldList, "com.pyxis.greenhopper.jira:gh-epic-link", "com.example:epic", 1)
-	routes := signalsRoutes(map[string][]fakeResponse{getRoute("/field", nil): {{body: withoutEpicLink}}})
+	withoutEpicLink = strings.Replace(withoutEpicLink, `"Epic Link"`, `"Other"`, 1)
+	routes := signalsRoutes(
+		map[string][]fakeResponse{getRoute("/field", nil): {{body: withoutEpicLink}}},
+		signalsListing(projectScoped(testProjectID, testOpenBugs), []string{"parent"}, testItem{id: 10001, epic: "PROJ-1"}, testItem{id: 10002}),
+	)
 
 	result := runSync(t, routes,
 		aggregateMapping(map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "count", "groupBy": "epic"}),
 		withProjects(testProjectKey))
 
-	require.ErrorIs(t, result.err, errInvalidExtraValue)
-	assert.ErrorContains(t, result.err, "mapping aggregates: metric m: invalid extra value: groupBy epic needs exactly one epic link field on the site")
-	assert.Empty(t, result.data)
+	require.NoError(t, result.err)
+	aggregates := byType(result.data, issueAggregateType)
+	require.Len(t, aggregates, 1)
+	assert.Equal(t, map[string]any{"total": 2, "groups": map[string]any{"PROJ-1": 1, "(none)": 1}}, metricsOf(t, aggregates[0])["m"])
 }
 
 func TestSignalsStopWhenRateLimited(t *testing.T) {

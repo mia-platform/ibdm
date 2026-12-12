@@ -31,11 +31,14 @@ const (
 	// testOtherProjectBody is the project OPS, without a category.
 	testOtherProjectBody = `{"id":"10001","key":"OPS","name":"Operations","projectTypeKey":"business","archived":false}`
 
-	testProjectComponentsBody = `[
-		{"id":"10100","name":"api","description":"my description","lead":{"name":"my-user"},"assigneeType":"COMPONENT_LEAD","projectId":10000,"archived":false},
-		{"id":"10101","name":"web","projectId":10000,"archived":true}
-	]`
-	testOtherComponentsBody = `[{"id":"10102","name":"infra","project":"OPS","projectId":10001,"archived":false}]`
+	// testProjectComponentsBody is the only page of the components of PROJ, with a lead, an
+	// assignee and a description, which the source drops.
+	testProjectComponentsBody = `{"startAt":0,"maxResults":50,"total":2,"isLast":true,"values":[
+		{"id":"10100","name":"api","description":"my description","lead":{"accountId":"my-account-id","displayName":"My User"},
+			"assigneeType":"COMPONENT_LEAD","realAssignee":{"accountId":"my-account-id"},"projectId":10000,"issueCount":3},
+		{"id":"10101","name":"web","projectId":10000}
+	]}`
+	testOtherComponentsBody = `{"startAt":0,"maxResults":50,"total":1,"isLast":true,"values":[{"id":"10102","name":"infra","project":"OPS","projectId":10001}]}`
 
 	// testInvalidQueryOutcome is the outcome of an invalid query in a validation: Jira echoes
 	// the query.
@@ -47,13 +50,18 @@ const (
 // testIssueFields are the fields every listing of work items asks for with no field selected.
 var testIssueFields = func() []string {
 	fields := slices.Collect(maps.Keys(systemFieldKinds))
-	fields = append(fields, testEpicLinkID)
 	slices.Sort(fields)
 	return fields
 }()
 
-// issueJSON returns a work item of the project with projectID and projectKey, with a summary
-// and an assignee, which the source drops.
+// testEpicParent is the parent of the work items of issueJSON: the epic PROJ-9, with its summary,
+// status and priority, which the source drops.
+const testEpicParent = `{"id":"10009","key":"PROJ-9","fields":{"summary":"my epic summary",
+	"status":{"name":"In Progress","statusCategory":{"key":"indeterminate"}},"priority":{"name":"High"},
+	"issuetype":{"id":"10000","name":"Epic","hierarchyLevel":1}}}`
+
+// issueJSON returns a work item of the project with projectID and projectKey, child of the epic
+// testEpicParent, with a summary and an assignee, which the source drops.
 func issueJSON(id int, projectID, projectKey string) string {
 	return fmt.Sprintf(`{"id":"%d","key":"%s-%d","fields":{
 		"summary":"my summary","assignee":{"name":"my-user"},
@@ -62,8 +70,8 @@ func issueJSON(id int, projectID, projectKey string) string {
 		"priority":{"name":"Medium"},"resolution":null,
 		"created":"2026-01-10T09:30:00.000+0100","updated":"2026-01-15T10:00:00.000+0000","resolutiondate":null,"duedate":null,
 		"labels":["backend"],"components":[{"id":"10100","name":"api"}],"fixVersions":[],"versions":[],
-		"security":null,"parent":null,"project":{"id":"%s","key":"%s"},
-		"customfield_10008":"PROJ-1","customfield_10010":3}}`, id, projectKey, id-10000, projectID, projectKey)
+		"security":null,"parent":%s,"project":{"id":"%s","key":"%s"},
+		"customfield_10010":3}}`, id, projectKey, id-10000, testEpicParent, projectID, projectKey)
 }
 
 // issuePage returns a page of the listing of the work items with ids of the project with
@@ -124,13 +132,14 @@ var parseRoute = http.MethodPost + " " + testAPIRoot + jqlParsePath + "?" + url.
 
 // syncRoutes returns the routes of a site with the projects PROJ and OPS, their components and
 // their work items selected by the default query: three in PROJ, over two pages, and one in OPS.
+// The project search answers from the routes of the projects.
 func syncRoutes() map[string][]fakeResponse {
 	routes := connectionRoutes(fakeResponse{body: testServerInfo}, fakeResponse{body: testFieldList})
 	maps.Copy(routes, map[string][]fakeResponse{
-		getRoute("/project/PROJ", nil):            {{body: testProjectBody}},
-		getRoute("/project/OPS", nil):             {{body: testOtherProjectBody}},
-		getRoute("/project/PROJ/components", nil): {{body: testProjectComponentsBody}},
-		getRoute("/project/OPS/components", nil):  {{body: testOtherComponentsBody}},
+		getRoute("/project/PROJ", nil):           {{body: testProjectBody}},
+		getRoute("/project/OPS", nil):            {{body: testOtherProjectBody}},
+		getRoute("/project/PROJ/component", nil): {{body: testProjectComponentsBody}},
+		getRoute("/project/OPS/component", nil):  {{body: testOtherComponentsBody}},
 
 		listingRoute(testProjectID, defaultIssuesJQL, 0, testIssueFields):      {{body: issuePage(pageToken(1), testProjectID, testProjectKey, 10001, 10002)}},
 		listingRoute(testProjectID, defaultIssuesJQL, 1, testIssueFields):      {{body: issuePage("", testProjectID, testProjectKey, 10003)}},

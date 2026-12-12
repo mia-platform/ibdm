@@ -136,7 +136,8 @@ type jiraStatus struct {
 	} `json:"statusCategory"`
 }
 
-// jiraProject is a project reduced to the allowed fields: its lead and description are dropped.
+// jiraProject is a project reduced to the allowed fields: its lead, its description and who
+// archived or deleted it are dropped. Deleted tells a project in the recycle bin.
 type jiraProject struct {
 	ID              flexibleID `json:"id"`
 	Key             string     `json:"key"`
@@ -144,6 +145,7 @@ type jiraProject struct {
 	ProjectTypeKey  string     `json:"projectTypeKey"`
 	ProjectCategory *idName    `json:"projectCategory"`
 	Archived        bool       `json:"archived"`
+	Deleted         bool       `json:"deleted"`
 }
 
 // jiraComponent is a component reduced to the allowed fields: its lead, assignee and
@@ -152,7 +154,28 @@ type jiraComponent struct {
 	ID        flexibleID `json:"id"`
 	Name      string     `json:"name"`
 	ProjectID flexibleID `json:"projectId"`
-	Archived  bool       `json:"archived"`
+}
+
+// epicHierarchyLevel is the hierarchy level of the issue type of an epic.
+const epicHierarchyLevel = 1
+
+// jiraParent is the parent of a work item reduced to its id, its key and the hierarchy level of
+// its issue type, which tells an epic: its summary, status, priority and everything else are
+// dropped. The hierarchy level is never emitted.
+type jiraParent struct {
+	ID     flexibleID `json:"id"`
+	Key    string     `json:"key"`
+	Fields struct {
+		IssueType *struct {
+			HierarchyLevel *int `json:"hierarchyLevel"`
+		} `json:"issuetype"` //nolint:tagliatelle // Jira names the field issuetype
+	} `json:"fields"`
+}
+
+// isEpic reports whether the parent is an epic.
+func (p jiraParent) isEpic() bool {
+	issueType := p.Fields.IssueType
+	return issueType != nil && issueType.HierarchyLevel != nil && *issueType.HierarchyLevel == epicHierarchyLevel
 }
 
 // jiraWorklog is a worklog reduced to when it started and how long it lasted: its author and
@@ -223,8 +246,9 @@ func decodeWebhookPayload(body []byte) (webhookPayload, error) {
 	return payload, nil
 }
 
-// issueValues is a work item reduced to the allowed system fields and its epic. Absent values
-// are null and absent lists are empty, so every key is always present.
+// issueValues is a work item reduced to the allowed system fields and its epic, its parent when
+// the parent is an epic. Absent values are null and absent lists are empty, so every key is
+// always present.
 type issueValues struct {
 	ID            flexibleID   `json:"id"`
 	Key           string       `json:"key"`
@@ -273,7 +297,7 @@ func (c *fieldCatalogue) decodeIssue(ctx context.Context, data []byte, selection
 		return issueRecord{}, errors.New("failed to decode a work item")
 	}
 
-	values, project, err := c.decodeSystemFields(raw)
+	values, project, err := decodeSystemFields(raw)
 	if err != nil {
 		return issueRecord{}, err
 	}
@@ -285,12 +309,9 @@ func (c *fieldCatalogue) decodeIssue(ctx context.Context, data []byte, selection
 		FieldsByName: make(map[string]any, len(selection.fields)),
 	}
 
-	allowed := make(map[string]bool, len(systemFieldKinds)+len(selection.fields)+1)
+	allowed := make(map[string]bool, len(systemFieldKinds)+len(selection.fields))
 	for id := range systemFieldKinds {
 		allowed[id] = true
-	}
-	if c.epicLinkID != "" {
-		allowed[c.epicLinkID] = true
 	}
 
 	for _, field := range selection.fields {
@@ -320,10 +341,12 @@ func (c *fieldCatalogue) decodeIssue(ctx context.Context, data []byte, selection
 	return record, nil
 }
 
-// decodeSystemFields decodes the allowed system fields and the epic of raw.
-func (c *fieldCatalogue) decodeSystemFields(raw rawIssue) (issueValues, *idKey, error) {
+// decodeSystemFields decodes the allowed system fields and the epic of raw. The parent keeps its
+// id and key, and is also the epic when its issue type is an epic.
+func decodeSystemFields(raw rawIssue) (issueValues, *idKey, error) {
 	values := issueValues{ID: raw.ID, Key: raw.Key}
 	var project *idKey
+	var parent *jiraParent
 
 	targets := []struct {
 		id     string
@@ -341,7 +364,7 @@ func (c *fieldCatalogue) decodeSystemFields(raw rawIssue) (issueValues, *idKey, 
 		{fieldFixVersions, &values.FixVersions},
 		{fieldVersions, &values.Versions},
 		{fieldSecurityLevel, &values.SecurityLevel},
-		{fieldParent, &values.Parent},
+		{fieldParent, &parent},
 		{fieldProject, &project},
 	}
 	for _, target := range targets {
@@ -358,13 +381,10 @@ func (c *fieldCatalogue) decodeSystemFields(raw rawIssue) (issueValues, *idKey, 
 		values.Status = new(status.(issueStatus))
 	}
 
-	if c.epicLinkID != "" {
-		epic, err := decodeValue(kindEpicLink, raw.Fields[c.epicLinkID])
-		if err != nil {
-			return issueValues{}, nil, fmt.Errorf("failed to decode field %s of work item %s", c.epicLinkID, raw.ID)
-		}
-		if epic != nil {
-			values.Epic = new(epic.(keyRef))
+	if parent != nil {
+		values.Parent = &idKey{ID: parent.ID, Key: parent.Key}
+		if parent.isEpic() {
+			values.Epic = &keyRef{Key: parent.Key}
 		}
 	}
 
@@ -390,7 +410,6 @@ var valueDecoders = map[valueKind]func(json.RawMessage) (any, error){
 	kindIDKey:           decoderOf[idKey],
 	kindName:            decoderOf[nameRef],
 	kindStatus:          decodeStatus,
-	kindEpicLink:        decodeEpicLink,
 }
 
 // decodeValue decodes the value of a field of the given kind. A missing or null value is nil.
@@ -417,15 +436,6 @@ func decodeStatus(raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	return issueStatus{Name: status.Name, Category: status.StatusCategory.Key}, nil
-}
-
-// decodeEpicLink decodes the Epic Link value, a work item key.
-func decodeEpicLink(raw json.RawMessage) (any, error) {
-	key, err := decodeAs[string](raw)
-	if err != nil {
-		return nil, err
-	}
-	return keyRef{Key: key}, nil
 }
 
 // decodeAs decodes raw into a value of type T.

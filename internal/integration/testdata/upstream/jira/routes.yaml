@@ -1,8 +1,8 @@
 # Fake Jira site with two projects:
 #
-#   PROJ (id 10000)  category Platform; components api and web (archived); the Stories PROJ-1 and
-#                    PROJ-2; the open Bugs PROJ-3 (High) and PROJ-4 (Medium); the open security
-#                    Bug PROJ-5 (High); no open critical Bug
+#   PROJ (id 10000)  category Platform; components api and web; the Stories PROJ-1, child of the
+#                    epic PROJ-10, and PROJ-2; the open Bugs PROJ-3 (High) and PROJ-4 (Medium);
+#                    the open security Bug PROJ-5 (High); no open critical Bug
 #   OPS  (id 10001)  no category; component infra; the Story OPS-1; no open Bug
 #
 # The definitions and the work item query are the defaults of the source. Every query is matched
@@ -19,17 +19,18 @@ routes:
   - method: GET
     path: /rest/api/2/field
     body: fields.json
+  # The configured projects, read with one search asking for every status.
   - method: GET
-    path: /rest/api/2/project/PROJ
-    body: project-proj.json
+    path: /rest/api/2/project/search
+    query: {keys: OPS, status: live}
+    body: projects.json
   - method: GET
-    path: /rest/api/2/project/OPS
-    body: project-ops.json
-  - method: GET
-    path: /rest/api/2/project/PROJ/components
+    path: /rest/api/2/project/PROJ/component
+    query: {componentSource: jira, startAt: "0"}
     body: components-proj.json
   - method: GET
-    path: /rest/api/2/project/OPS/components
+    path: /rest/api/2/project/OPS/component
+    query: {componentSource: jira, startAt: "0"}
     body: components-ops.json
 
   # The validation of every distinct query, before the projects are read: one call holds the

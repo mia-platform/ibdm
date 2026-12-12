@@ -9,15 +9,26 @@ import (
 )
 
 const (
-	componentsPathSuffix = "/components"
+	componentPathSuffix = "/component"
+
+	queryComponentSource = "componentSource"
+	// componentSourceJira asks for the components of Jira itself, not those of Compass.
+	componentSourceJira = "jira"
 
 	keyName = "name"
 )
 
-// listComponents reads the components of the project with key. Jira returns them all at once.
+// listComponents reads the components of the project with key, following the pages Jira serves
+// with its default page size.
 func (c *client) listComponents(ctx context.Context, key string) ([]jiraComponent, error) {
+	query := url.Values{queryComponentSource: {componentSourceJira}}
+
 	var components []jiraComponent
-	if err := c.getJSON(ctx, projectPath+url.PathEscape(key)+componentsPathSuffix, nil, &components); err != nil {
+	err := listPages(ctx, c, projectPath+url.PathEscape(key)+componentPathSuffix, query, func(page []jiraComponent) error {
+		components = append(components, page...)
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return components, nil
@@ -28,9 +39,8 @@ func componentValues(project jiraProject, component jiraComponent) map[string]an
 	return map[string]any{
 		projectValuesKey: projectRef(project),
 		componentType: map[string]any{
-			keyID:      string(component.ID),
-			keyName:    component.Name,
-			"archived": component.Archived,
+			keyID:   string(component.ID),
+			keyName: component.Name,
 		},
 	}
 }

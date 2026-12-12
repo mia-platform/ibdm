@@ -303,14 +303,14 @@ func TestJiraSync(t *testing.T) {
 					jiraLabel(jiraIssuesFamily): 3,
 					jiraRelationsLabel:          3,
 				}, countItems(items), "the relationships point at the projects")
-				assert.Zero(t, upstream.calls(http.MethodGet, "/rest/api/2/project/PROJ/components"), "no component is read")
+				assert.Zero(t, upstream.calls(http.MethodGet, "/rest/api/2/project/PROJ/component"), "no component is read")
 			},
 		},
 		"a failing part is logged, the others are written, and the sync fails at the end": {
 			args: []string{"--include-internal-mappings=all"},
 			overrides: func(t *testing.T) []route {
 				t.Helper()
-				return []route{jiraRoute(t, "/rest/api/2/project/OPS/components", nil, http.StatusInternalServerError, nil, "error-server.json")}
+				return []route{jiraRoute(t, "/rest/api/2/project/OPS/component", nil, http.StatusInternalServerError, nil, "error-server.json")}
 			},
 			expectedExitCode: 1,
 			golden:           "jira/part-failure",

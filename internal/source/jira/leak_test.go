@@ -74,7 +74,7 @@ func allowedIssuePaths(prefix string) []string {
 		"fields.versions[].id", "fields.versions[].name",
 		"fields.parent.id", "fields.parent.key",
 		"fields.project.id", "fields.project.key",
-		"fields.customfield_10008", "fields.customfield_10011",
+		"fields.customfield_10011",
 		"fields.customfield_10012.id", "fields.customfield_10012.value",
 	}
 	for i, path := range paths {
@@ -124,7 +124,7 @@ func TestDecodersDropEveryNotAllowedString(t *testing.T) {
 
 	var definitions []fieldDefinition
 	require.NoError(t, json.Unmarshal([]byte(markedFieldList(t)), &definitions))
-	catalogue := newFieldCatalogue(ctx, definitions)
+	catalogue := newFieldCatalogue(definitions)
 
 	var requested []string
 	for _, definition := range definitions {
@@ -143,7 +143,9 @@ func TestDecodersDropEveryNotAllowedString(t *testing.T) {
 	encoded, err := json.Marshal(record)
 	require.NoError(t, err)
 	assertNoMarker(t, string(encoded))
-	assert.Contains(t, string(encoded), `"epic":{"key":"PROJ-1"}`)
+	assert.Contains(t, string(encoded), `"parent":{"id":"10000","key":"PROJ-1"}`)
+	assert.Contains(t, string(encoded), `"epic":{"key":"PROJ-1"}`, "the parent is an epic: its hierarchy level is read, never passed on")
+	assert.NotContains(t, string(encoded), "hierarchyLevel")
 
 	resources := map[string]struct {
 		document string
@@ -153,13 +155,17 @@ func TestDecodersDropEveryNotAllowedString(t *testing.T) {
 		"project": {
 			document: `{"self":"https://jira.example.com/rest/api/2/project/10000","id":"10000","key":"PROJ","name":"My Project",
 				"description":"my description","lead":{"name":"my-user","displayName":"My User"},"projectTypeKey":"software",
-				"projectCategory":{"id":"10000","name":"Platform","description":"my description"},"archived":false,"url":"https://docs.example.com"}`,
+				"projectCategory":{"id":"10000","name":"Platform","description":"my description"},"archived":true,"url":"https://docs.example.com",
+				"archivedBy":{"accountId":"my-account-id","displayName":"My User"},"archivedDate":"2026-01-10T09:30:00.000+0100",
+				"deleted":true,"deletedBy":{"accountId":"my-account-id","displayName":"My User"},"deletedDate":"2026-01-11T09:30:00.000+0100",
+				"retentionTillDate":"2026-03-11T09:30:00.000+0100"}`,
 			allowed: []string{"id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name"},
 			target:  &jiraProject{},
 		},
 		"component": {
-			document: `{"id":"10100","name":"api","description":"my description","lead":{"name":"my-user"},"leadUserName":"my-user",
-				"assigneeType":"COMPONENT_LEAD","assignee":{"name":"my-user"},"realAssignee":{"name":"my-user"},"project":"PROJ","projectId":10000}`,
+			document: `{"id":"10100","name":"api","description":"my description","lead":{"accountId":"my-account-id","displayName":"My User"},
+				"assigneeType":"COMPONENT_LEAD","assignee":{"accountId":"my-account-id"},"realAssignee":{"accountId":"my-account-id"},
+				"project":"PROJ","projectId":10000,"ari":"ari:cloud:compass:my-site:component/my-component","metadata":{"key":"my metadata"}}`,
 			allowed: []string{"id", "name"},
 			target:  &jiraComponent{},
 		},
@@ -246,7 +252,7 @@ func TestSyncLeaksNoString(t *testing.T) {
 	project := markLeaves(t, testProjectBody, "id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name")
 	otherProject := markLeaves(t, `{"id":"10001","key":"OPS","name":"Operations","projectTypeKey":"business","archived":false,
 		"description":"my description","lead":{"name":"my-user","emailAddress":"my-user@example.com"}}`, "id", "key", "name", "projectTypeKey")
-	components := markLeaves(t, testProjectComponentsBody, "[].id", "[].name")
+	components := markLeaves(t, testProjectComponentsBody, "values[].id", "values[].name")
 	secretQuery := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
 	for _, document := range []string{issuePage, project, otherProject, components} {
 		require.Contains(t, document, leakMarker)
@@ -257,11 +263,11 @@ func TestSyncLeaksNoString(t *testing.T) {
 		getRoute("/field", nil):        {{body: markedFieldList(t)}},
 		getRoute("/project/PROJ", nil): {{body: project}},
 		getRoute("/project/OPS", nil):  {{body: otherProject}},
-		getRoute("/project/PROJ/components", nil): {
+		getRoute("/project/PROJ/component", nil): {
 			{status: http.StatusTooManyRequests, headers: map[string]string{"Retry-After": "1"}, body: `{"message":"LEAK-429"}`},
 			{body: components},
 		},
-		getRoute("/project/OPS/components", nil): {
+		getRoute("/project/OPS/component", nil): {
 			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
 		},
 		queryOutcomeRoute(secretQuery): {
@@ -276,7 +282,7 @@ func TestSyncLeaksNoString(t *testing.T) {
 	everyAllowedField := []any{
 		"issuetype", "status", "priority", "resolution", "created", "updated", "resolutiondate", "duedate", "labels",
 		"components", "fixVersions", "versions", "parent", "project", "security",
-		"customfield_10008", "customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
+		"customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
 	}
 	typesToSync := map[string]source.MappingExtras{
 		projectType:   {"projects": {}},
@@ -333,7 +339,7 @@ func TestSignalsLeakNoString(t *testing.T) {
 	issuePage := markLeaves(t, `{"isLast":true,"issues":[`+testFullIssue+`]}`,
 		allowedIssuePaths("issues[].")...)
 	project := markLeaves(t, testProjectBody, "id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name")
-	components := markLeaves(t, testProjectComponentsBody, "[].id", "[].name")
+	components := markLeaves(t, testProjectComponentsBody, "values[].id", "values[].name")
 	for _, document := range []string{issuePage, project, components} {
 		require.Contains(t, document, leakMarker)
 	}
@@ -341,10 +347,10 @@ func TestSignalsLeakNoString(t *testing.T) {
 	secretInvalid := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
 	failing := projectQuery(testProjectID, "("+secretDefinition+") AND labels = failing")
 	fake := newFakeJira(map[string][]fakeResponse{
-		getRoute("/serverInfo", nil):              {{body: testServerInfo}},
-		getRoute("/field", nil):                   {{body: markedFieldList(t)}},
-		getRoute("/project/PROJ", nil):            {{body: project}},
-		getRoute("/project/PROJ/components", nil): {{body: components}},
+		getRoute("/serverInfo", nil):             {{body: testServerInfo}},
+		getRoute("/field", nil):                  {{body: markedFieldList(t)}},
+		getRoute("/project/PROJ", nil):           {{body: project}},
+		getRoute("/project/PROJ/component", nil): {{body: components}},
 		queryOutcomeRoute(secretInvalid): {
 			{body: `{"errors":["The value 'LEAK-400' does not exist for the field 'labels'."],"warnings":["LEAK-warning"]}`},
 		},
@@ -504,7 +510,7 @@ func TestWebhookLeaksNoString(t *testing.T) {
 	everyAllowedField := []any{
 		"issuetype", "status", "priority", "resolution", "created", "updated", "resolutiondate", "duedate", "labels",
 		"components", "fixVersions", "versions", "parent", "project", "security",
-		"customfield_10008", "customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
+		"customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
 	}
 
 	routes := map[string][]fakeResponse{

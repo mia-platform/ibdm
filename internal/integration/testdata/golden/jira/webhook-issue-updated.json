@@ -26,7 +26,10 @@
         "labels": [
           "backend"
         ],
-        "parent": null,
+        "parent": {
+          "id": "10020",
+          "key": "PROJ-10"
+        },
         "priority": {
           "name": "Medium"
         },
@@ -80,7 +83,7 @@
     {
       "method": "GET",
       "path": "/rest/api/2/issue/10001",
-      "query": "fields=components%2Ccreated%2Ccustomfield_10008%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecurity%2Cstatus%2Cupdated%2Cversions"
+      "query": "fields=components%2Ccreated%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecurity%2Cstatus%2Cupdated%2Cversions"
     },
     {
       "method": "GET",

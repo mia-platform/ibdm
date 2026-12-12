@@ -82,7 +82,7 @@ var aggregationRules = map[string]aggregationRule{
 var aggregationNames = slices.Sorted(maps.Keys(aggregationRules))
 
 // groupFields maps every grouping to the work item field it reads. The epic is read from the
-// Epic Link field of the site, whose id the field catalogue knows.
+// parent, when the parent is an epic.
 var groupFields = map[string]string{
 	groupByPriority:       fieldPriority,
 	groupByStatus:         fieldStatus,
@@ -91,7 +91,7 @@ var groupFields = map[string]string{
 	groupByComponent:      fieldComponents,
 	groupByLabel:          fieldLabels,
 	groupByParent:         fieldParent,
-	groupByEpic:           "",
+	groupByEpic:           fieldParent,
 }
 
 // groupByNames lists the groupings, sorted, for the errors.
@@ -143,15 +143,11 @@ func (m metricSpec) query(projectID, componentID string) string {
 	return query
 }
 
-// listingFields returns the fields a listing reads for m, given the id of the Epic Link field.
-func (m metricSpec) listingFields(epicLinkID string) []string {
+// listingFields returns the fields a listing reads for m.
+func (m metricSpec) listingFields() []string {
 	var fields []string
 	if m.GroupBy != "" {
-		field := groupFields[m.GroupBy]
-		if m.GroupBy == groupByEpic {
-			field = epicLinkID
-		}
-		fields = append(fields, field)
+		fields = append(fields, groupFields[m.GroupBy])
 	}
 
 	switch m.Aggregation {
@@ -245,7 +241,7 @@ func (c *metricsComputation) reads() []*metricRead {
 			read.latest = true
 		case readListing:
 			read.listing = true
-			for _, field := range metric.listingFields(c.source.fields.epicLinkID) {
+			for _, field := range metric.listingFields() {
 				read.fields[field] = true
 			}
 		}

@@ -58,7 +58,7 @@ func (c *client) checkConnection(ctx context.Context) (serverDetails, *fieldCata
 	}
 
 	log.Debug("connection to jira checked", "fields", len(fields))
-	return details, newFieldCatalogue(ctx, fields), nil
+	return details, newFieldCatalogue(fields), nil
 }
 
 // credentialsDescription names the variables holding the credentials, never their values.

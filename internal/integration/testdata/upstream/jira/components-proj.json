@@ -1,4 +1,34 @@
-[
-  {"self": "https://jira.example.com/rest/api/2/component/10100", "id": "10100", "name": "api", "description": "LEAK-component-description", "lead": {"name": "LEAK-component-lead"}, "assigneeType": "COMPONENT_LEAD", "project": "PROJ", "projectId": 10000, "archived": false},
-  {"self": "https://jira.example.com/rest/api/2/component/10101", "id": "10101", "name": "web", "assigneeType": "PROJECT_DEFAULT", "project": "PROJ", "projectId": 10000, "archived": true}
-]
+{
+  "self": "https://jira.example.com/rest/api/2/project/PROJ/component?maxResults=50&startAt=0",
+  "maxResults": 50,
+  "startAt": 0,
+  "total": 2,
+  "isLast": true,
+  "values": [
+    {
+      "self": "https://jira.example.com/rest/api/2/component/10100",
+      "id": "10100",
+      "name": "api",
+      "description": "LEAK-component-description",
+      "lead": {
+        "accountId": "LEAK-component-lead-account-id",
+        "displayName": "LEAK-component-lead"
+      },
+      "assigneeType": "COMPONENT_LEAD",
+      "project": "PROJ",
+      "projectId": 10000,
+      "realAssigneeType": "COMPONENT_LEAD",
+      "isAssigneeTypeValid": false
+    },
+    {
+      "self": "https://jira.example.com/rest/api/2/component/10101",
+      "id": "10101",
+      "name": "web",
+      "assigneeType": "PROJECT_DEFAULT",
+      "project": "PROJ",
+      "projectId": 10000,
+      "realAssigneeType": "PROJECT_DEFAULT",
+      "isAssigneeTypeValid": false
+    }
+  ]
+}

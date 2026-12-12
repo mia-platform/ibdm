@@ -79,7 +79,10 @@
         "labels": [
           "backend"
         ],
-        "parent": null,
+        "parent": {
+          "id": "10020",
+          "key": "PROJ-10"
+        },
         "priority": {
           "name": "Medium"
         },
@@ -206,21 +209,18 @@
     },
     {
       "method": "GET",
-      "path": "/rest/api/2/project/OPS"
-    },
-    {
-      "method": "GET",
-      "path": "/rest/api/2/project/PROJ"
-    },
-    {
-      "method": "GET",
-      "path": "/rest/api/2/search/jql",
-      "query": "fields=components%2Ccreated%2Ccustomfield_10008%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecurity%2Cstatus%2Cupdated%2Cversions&jql=project+%3D+10000+AND+%28issuetype+%3D+Story%29&maxResults=100"
+      "path": "/rest/api/2/project/search",
+      "query": "keys=OPS&keys=PROJ&maxResults=50&startAt=0&status=live&status=archived&status=deleted"
     },
     {
       "method": "GET",
       "path": "/rest/api/2/search/jql",
-      "query": "fields=components%2Ccreated%2Ccustomfield_10008%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecurity%2Cstatus%2Cupdated%2Cversions&jql=project+%3D+10001+AND+%28issuetype+%3D+Story%29&maxResults=100"
+      "query": "fields=components%2Ccreated%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecurity%2Cstatus%2Cupdated%2Cversions&jql=project+%3D+10000+AND+%28issuetype+%3D+Story%29&maxResults=100"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/search/jql",
+      "query": "fields=components%2Ccreated%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecurity%2Cstatus%2Cupdated%2Cversions&jql=project+%3D+10001+AND+%28issuetype+%3D+Story%29&maxResults=100"
     },
     {
       "method": "GET",

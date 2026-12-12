@@ -276,8 +276,6 @@ func (s *Source) resolveGroupBy(definition map[string]any, rule aggregationRule,
 		return fmt.Errorf("%w: %s takes no %s", errInvalidExtraValue, metric.Aggregation, metricGroupBy)
 	case !known:
 		return fmt.Errorf("%w: %s must be one of %s", errInvalidExtraValue, metricGroupBy, strings.Join(groupByNames, ", "))
-	case groupBy == groupByEpic && s.fields.epicLinkID == "":
-		return fmt.Errorf("%w: %s %s needs exactly one epic link field on the site", errInvalidExtraValue, metricGroupBy, groupByEpic)
 	}
 	metric.GroupBy = groupBy
 	return nil

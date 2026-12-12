@@ -75,7 +75,17 @@
       "name": "Internal",
       "description": "LEAK-security-description-proj1"
     },
-    "parent": null,
+    "parent": {
+      "id": "10020",
+      "key": "PROJ-10",
+      "self": "https://jira.example.com/rest/api/2/issue/10020",
+      "fields": {
+        "summary": "LEAK-epic-summary",
+        "status": {"name": "LEAK-epic-status", "statusCategory": {"key": "indeterminate", "name": "LEAK-epic-status-category"}},
+        "priority": {"name": "LEAK-epic-priority"},
+        "issuetype": {"id": "10000", "name": "LEAK-epic-type", "description": "LEAK-epic-type-description", "subtask": false, "hierarchyLevel": 1}
+      }
+    },
     "project": {
       "self": "https://jira.example.com/rest/api/2/project/10000",
       "id": "10000",
@@ -83,7 +93,6 @@
       "name": "LEAK-project-name-in-issue",
       "projectTypeKey": "software"
     },
-    "customfield_10008": "PROJ-10",
     "customfield_10010": 3,
     "customfield_10013": {
       "name": "LEAK-reviewer-proj1",

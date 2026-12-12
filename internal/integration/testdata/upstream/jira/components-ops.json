@@ -1,3 +1,19 @@
-[
-  {"self": "https://jira.example.com/rest/api/2/component/10102", "id": "10102", "name": "infra", "assigneeType": "PROJECT_DEFAULT", "project": "OPS", "projectId": 10001, "archived": false}
-]
+{
+  "self": "https://jira.example.com/rest/api/2/project/OPS/component?maxResults=50&startAt=0",
+  "maxResults": 50,
+  "startAt": 0,
+  "total": 1,
+  "isLast": true,
+  "values": [
+    {
+      "self": "https://jira.example.com/rest/api/2/component/10102",
+      "id": "10102",
+      "name": "infra",
+      "assigneeType": "PROJECT_DEFAULT",
+      "project": "OPS",
+      "projectId": 10001,
+      "realAssigneeType": "PROJECT_DEFAULT",
+      "isAssigneeTypeValid": false
+    }
+  ]
+}
