@@ -514,7 +514,7 @@ func TestWebhookEvents(t *testing.T) {
 	membership := requestPath(searchPath, url.Values{"jql": {membershipQuery(defaultIssuesJQL)}, "fields": {idField}, "maxResults": {"5000"}})
 	projectRead := requestPath(issuePath+"10001", url.Values{"fields": {fieldProject}})
 	signalsCount := requestPath(searchPath, url.Values{"jql": {projectQuery(testProjectID, testSignalsJQL)}, "fields": {idField}, "maxResults": {"5000"}})
-	worklogRead := issuePath + "10001" + worklogPath + "?"
+	worklogRead := requestPath(issuePath+"10001"+worklogPath, worklogQuery(0, testMonth(t, 2026, time.January)))
 
 	signalsAndHours := []sent{
 		{qualitySignalsType, source.DataOperationUpsert, nil},

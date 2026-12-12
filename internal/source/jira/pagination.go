@@ -68,6 +68,15 @@ func (p pageInfo) next(count int) (int, bool) {
 	return next, next < p.Total
 }
 
+// startAtPage is a decoded page of a listing paged by startAt: its results, and where the page
+// that follows starts.
+type startAtPage[T any] interface {
+	results() []T
+	// following returns the startAt of the page that follows, and false when this page is the
+	// last one. It returns an error when the page contradicts what the listing reported.
+	following() (int, bool, error)
+}
+
 // valuesPage is a page of a listing paged by startAt that holds its results in values.
 type valuesPage[T any] struct {
 	pageInfo
@@ -75,10 +84,28 @@ type valuesPage[T any] struct {
 	Values []T `json:"values"`
 }
 
+// results returns the results of the page.
+func (p *valuesPage[T]) results() []T {
+	return p.Values
+}
+
+// following returns the startAt of the page that follows, read from isLast or total.
+func (p *valuesPage[T]) following() (int, bool, error) {
+	next, more := p.next(len(p.Values))
+	return next, more, nil
+}
+
 // listPages reads the listing at path, relative to the API root, with query, paged by startAt,
 // and calls yield with every page of results until Jira reports the last page. The page size is
 // the one query asks for, or Jira's default. Errors name path, never the query.
 func listPages[T any](ctx context.Context, c *client, path string, query url.Values, yield func([]T) error) error {
+	return listPagesOf(ctx, c, path, query, func() startAtPage[T] { return &valuesPage[T]{} }, yield)
+}
+
+// listPagesOf is listPages for a listing whose pages newPage decodes: it reads every page into a
+// new value of newPage and follows the pages until that value reports the last one. A page that
+// does not move past the one asked for is an error. Errors name path, never the query.
+func listPagesOf[T any](ctx context.Context, c *client, path string, query url.Values, newPage func() startAtPage[T], yield func([]T) error) error {
 	startAt := 0
 	for {
 		pageQuery := maps.Clone(query)
@@ -87,17 +114,20 @@ func listPages[T any](ctx context.Context, c *client, path string, query url.Val
 		}
 		pageQuery.Set(queryStartAt, strconv.Itoa(startAt))
 
-		var page valuesPage[T]
-		if err := c.getJSON(ctx, path, pageQuery, &page); err != nil {
+		page := newPage()
+		if err := c.getJSON(ctx, path, pageQuery, page); err != nil {
 			return err
 		}
-		if len(page.Values) > 0 {
-			if err := yield(page.Values); err != nil {
+		if results := page.results(); len(results) > 0 {
+			if err := yield(results); err != nil {
 				return err
 			}
 		}
 
-		next, more := page.next(len(page.Values))
+		next, more, err := page.following()
+		if err != nil {
+			return err
+		}
 		if !more {
 			return nil
 		}

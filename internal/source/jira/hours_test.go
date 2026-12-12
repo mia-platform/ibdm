@@ -61,15 +61,18 @@ type testWorklog struct {
 	seconds int
 }
 
-// worklogsBody returns the worklogs of a work item as Jira returns them, with an author, a
-// comment and an id, which the source drops.
+// testWorklogPageSize is the page size of the worklog listings of the fixtures: Jira's default.
+const testWorklogPageSize = 5000
+
+// worklogsBody returns the worklogs of a work item as Jira returns them on one page, with an
+// author, a comment and an id, which the source drops.
 func worklogsBody(worklogs ...testWorklog) string {
 	entries := make([]string, 0, len(worklogs))
 	for i, worklog := range worklogs {
 		entries = append(entries, fmt.Sprintf(`{"author":{"name":"my-user","displayName":"My User"},"comment":"my comment",
 			"started":%q,"timeSpent":"1h","timeSpentSeconds":%d,"id":"%d","issueId":"10001"}`, worklog.started, worklog.seconds, 10600+i))
 	}
-	return fmt.Sprintf(`{"startAt":0,"maxResults":%d,"total":%d,"worklogs":[%s]}`, len(worklogs), len(worklogs), strings.Join(entries, ","))
+	return fmt.Sprintf(`{"startAt":0,"maxResults":%d,"total":%d,"worklogs":[%s]}`, testWorklogPageSize, len(worklogs), strings.Join(entries, ","))
 }
 
 // worklogRoute returns the route of the worklogs of the work item with id.
@@ -457,9 +460,13 @@ func TestHoursWithholdOnFailures(t *testing.T) {
 			routes:        map[string][]fakeResponse{byUpdateRoute: {{body: `{"issues":[{"id":10003},{"id":"10002"}],"isLast":true}`}}},
 			expectedError: "failed to decode the id of a work item",
 		},
-		"an incomplete worklog list": {
-			routes:        map[string][]fakeResponse{worklogRouteKey(10001): {{body: `{"startAt":0,"maxResults":1,"total":2,"worklogs":[{"started":"2026-01-02T09:00:00.000+0100","timeSpentSeconds":60}]}`}}},
-			expectedError: "work item 10001: the worklog list is incomplete (1 of 2)",
+		"an empty worklog page reporting worklogs": {
+			routes:        map[string][]fakeResponse{worklogRouteKey(10001): {{body: `{"startAt":0,"maxResults":5000,"total":1,"worklogs":[]}`}}},
+			expectedError: "work item 10001: the worklog list is incomplete (an empty page at 0 of 1)",
+		},
+		"a worklog page that does not advance": {
+			routes:        map[string][]fakeResponse{worklogRouteKey(10001): {{body: `{"startAt":0,"maxResults":1,"total":1,"worklogs":[{"started":"2026-01-02T09:00:00.000+0100","timeSpentSeconds":60}]}`}}},
+			expectedError: "work item 10001: jira returned a page that does not advance the listing: /issue/10001/worklog",
 		},
 		"a worklog without a start time": {
 			routes:        map[string][]fakeResponse{worklogRouteKey(10001): {{body: `{"startAt":0,"maxResults":1,"total":1,"worklogs":[{"timeSpentSeconds":60}]}`}}},
@@ -507,7 +514,8 @@ func TestDecodedWorklogsHoldOnlyTheirStartAndDuration(t *testing.T) {
 
 	fake := newFakeJira(worklogRoute(10001, testWorklog{started: "2026-01-02T09:00:00.000+0100", seconds: 60}))
 	src, _ := newTestSource(t, fake)
-	worklogs, err := src.client.listWorklogs(t.Context(), "10001")
+	after, before := testMonth(t, 2026, time.January).worklogRange()
+	worklogs, err := src.client.listWorklogs(t.Context(), "10001", after, before)
 	require.NoError(t, err)
 
 	encoded, err := json.Marshal(worklogs)

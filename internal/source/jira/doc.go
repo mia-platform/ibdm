@@ -71,12 +71,17 @@
 // the next month given as freeze date. Older months are frozen and never read again. The time
 // zone is the configured one or, by default, the time zone the server reports; when neither is
 // known, a sync reading hours stops before reading anything. The work items of a month are
-// those with a worklog dated in the month, a day wider on both sides, together with those
-// whose time spent was updated since the month started, which catches the work items whose
-// worklog history is longer than what the search looks at. The worklogs of every such work
-// item are read whole, once per project, and only those started within the month, cut exactly
-// in the hours time zone, are summed. An hours item is emitted only when every read it needs
-// succeeded.
+// those with a worklog dated in the month, together with those whose time spent was updated
+// since the month started, which catches the work items whose worklog history is longer than
+// what the search looks at (the latest 1,000 worklogs of a work item on Jira Cloud). JQL
+// evaluates dates in the time zone of the account the source reads with, which may differ from
+// the hours time zone, so both searches start a day before the month and the first one ends a
+// day after it. The worklogs of every such work item are read once per project, filtered by
+// Jira to those started within the same wider days of every month computed, and only those
+// started within the month, cut exactly in the hours time zone, are summed. Jira returns only
+// the worklogs the account may see: a worklog restricted to a group or a role the account is
+// not in is left out of the totals without any error. An hours item is emitted only when every
+// read it needs succeeded.
 //
 // A metric selects work items with a JQL query and aggregates them: count (the number of work
 // items, counted from their ids alone), oldest (the key, creation time and age in days of the work

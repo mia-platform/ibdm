@@ -478,8 +478,9 @@ func jiraIDPage(ids []string) string {
 	return fmt.Sprintf(`{"issues":[%s],"isLast":true}`, strings.Join(issues, ","))
 }
 
-// jiraWorklogRoute answers the worklogs of the work item with id: the whole history in one page,
-// with the author and the comment the source drops.
+// jiraWorklogRoute answers the worklogs of the work item with id on one page of Jira's default
+// size, with the author and the comment the source drops. The route ignores the started range
+// the source asks for.
 func jiraWorklogRoute(id string, worklogs map[time.Time]int) route {
 	entries := make([]string, 0, len(worklogs))
 	for started, seconds := range worklogs {
@@ -487,7 +488,7 @@ func jiraWorklogRoute(id string, worklogs map[time.Time]int) route {
 			`{"author":{"name":"LEAK-worklog-author"},"comment":"LEAK-worklog-comment","started":%q,"timeSpentSeconds":%d,"id":"%d"}`,
 			started.Format("2006-01-02T15:04:05.000-0700"), seconds, 20000+len(entries)))
 	}
-	body := fmt.Sprintf(`{"startAt":0,"maxResults":%d,"total":%d,"worklogs":[%s]}`, len(entries), len(entries), strings.Join(entries, ","))
+	body := fmt.Sprintf(`{"startAt":0,"maxResults":5000,"total":%d,"worklogs":[%s]}`, len(entries), strings.Join(entries, ","))
 	return route{Method: http.MethodGet, Path: "/rest/api/2/issue/" + id + "/worklog", body: []byte(body)}
 }
 

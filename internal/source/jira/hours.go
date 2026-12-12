@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -55,8 +54,9 @@ var (
 	// errUnknownServerTimeZone is wrapped in the error of a sync reading hours when the time
 	// zone the server reports is not a known IANA time zone and none is configured.
 	errUnknownServerTimeZone = errors.New("the server time zone is not a known IANA time zone, the hours time zone must be configured")
-	// errIncompleteWorklogs is returned when Jira reports more worklogs of a work item than it
-	// returned: a total computed on part of them would be too low.
+	// errIncompleteWorklogs is returned when a page of the worklogs of a work item is empty while
+	// Jira reports worklogs from where it starts: a total computed on part of them would be too
+	// low.
 	errIncompleteWorklogs = errors.New("the worklog list is incomplete")
 	// errWorklogWithoutStart is returned for a worklog without a start time, which cannot be
 	// placed in a month.
@@ -108,11 +108,34 @@ func (m hoursMonth) worklogDateFragment() string {
 }
 
 // updatedFragment selects the work items with time spent updated since the start of the month.
-// Jira's search finds only the most recent worklogs of a work item by worklogDate, so this
-// selection catches the work items with a long worklog history, as any worklog added or
+// worklogDate looks only at the latest worklogs of a work item (1,000 on Jira Cloud), so this
+// selection catches the work items with a longer worklog history, as any worklog added or
 // changed updates its work item.
 func (m hoursMonth) updatedFragment() string {
 	return `timespent > 0 AND updated >= "` + m.start.AddDate(0, 0, -1).Format(dateLayout) + `"`
+}
+
+// worklogRange returns the start times of the worklogs read for the month: from the first
+// instant of the day before the month to the first instant of the second day of the next
+// month, the days worklogDateFragment selects. The exact cut is made on the start time of every
+// worklog.
+func (m hoursMonth) worklogRange() (time.Time, time.Time) {
+	return m.start.AddDate(0, 0, -1), m.end.AddDate(0, 0, 1)
+}
+
+// worklogRangeOf returns the union of the worklog ranges of months, which must not be empty.
+func worklogRangeOf(months []hoursMonth) (time.Time, time.Time) {
+	after, before := months[0].worklogRange()
+	for _, month := range months[1:] {
+		monthAfter, monthBefore := month.worklogRange()
+		if monthAfter.Before(after) {
+			after = monthAfter
+		}
+		if monthBefore.After(before) {
+			before = monthBefore
+		}
+	}
+	return after, before
 }
 
 // hoursWindow is the set of months whose hours are still recomputed: the current month in the
@@ -292,8 +315,12 @@ type hoursOutcome struct {
 // the sync calls it with the open months for every live project, and so does a recompute
 // triggered by a change in the project. An item is computed whole or withheld: a failing read
 // hands its error to handle and withholds only the items that need that read. The reads are
-// shared by the items of one call. It returns early when ctx is done.
+// shared by the items of one call: the worklogs of a work item are read once, over the union of
+// the ranges of months. It returns early when ctx is done.
 func (s *Source) projectHours(ctx context.Context, project jiraProject, months []hoursMonth, groups []hoursGroup, handle func(hoursOutcome)) {
+	if len(months) == 0 {
+		return
+	}
 	if !isNumericID(project.ID) {
 		for _, month := range months {
 			for i := range groups {
@@ -303,11 +330,14 @@ func (s *Source) projectHours(ctx context.Context, project jiraProject, months [
 		return
 	}
 
+	after, before := worklogRangeOf(months)
 	calc := &hoursComputation{
-		source:    s,
-		projectID: string(project.ID),
-		searches:  make(map[string]searchOutcome),
-		worklogs:  make(map[string]worklogOutcome),
+		source:        s,
+		projectID:     string(project.ID),
+		startedAfter:  after,
+		startedBefore: before,
+		searches:      make(map[string]searchOutcome),
+		worklogs:      make(map[string]worklogOutcome),
 	}
 	for _, month := range months {
 		for i := range groups {
@@ -337,10 +367,14 @@ type worklogOutcome struct {
 type hoursComputation struct {
 	source    *Source
 	projectID string
+	// startedAfter and startedBefore bound the start times of the worklogs read: the union of
+	// the worklog ranges of the months computed.
+	startedAfter  time.Time
+	startedBefore time.Time
 	// searches holds the outcome of every selection, by month and category query.
 	searches map[string]searchOutcome
-	// worklogs holds the outcome of the worklog read of every work item, by id: the read returns
-	// the whole history of the work item, which serves every month.
+	// worklogs holds the outcome of the worklog read of every work item, by id: the read covers
+	// every month computed.
 	worklogs map[string]worklogOutcome
 }
 
@@ -456,28 +490,9 @@ func (c *hoursComputation) worklogsOf(ctx context.Context, id string) ([]jiraWor
 		return outcome.worklogs, outcome.err
 	}
 
-	worklogs, err := c.source.client.listWorklogs(ctx, id)
+	worklogs, err := c.source.client.listWorklogs(ctx, id, c.startedAfter, c.startedBefore)
 	c.worklogs[id] = worklogOutcome{worklogs: worklogs, err: err}
 	return worklogs, err
-}
-
-// listWorklogs reads every worklog of the work item with id. Data Center returns the whole
-// history of a work item in one response; a response reporting more worklogs than it holds is
-// an error rather than a total too low. Every worklog returned has a start time.
-func (c *client) listWorklogs(ctx context.Context, id string) ([]jiraWorklog, error) {
-	var page worklogPage
-	if err := c.getJSON(ctx, issuePath+url.PathEscape(id)+worklogPath, nil, &page); err != nil {
-		return nil, err
-	}
-	if page.Total > page.StartAt+len(page.Worklogs) || page.StartAt > 0 {
-		return nil, fmt.Errorf("%w (%d of %d)", errIncompleteWorklogs, len(page.Worklogs), page.Total)
-	}
-	for _, worklog := range page.Worklogs {
-		if worklog.Started == nil {
-			return nil, errWorklogWithoutStart
-		}
-	}
-	return page.Worklogs, nil
 }
 
 // compareIDs orders numeric ids by their value.
