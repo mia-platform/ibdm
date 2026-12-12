@@ -25,7 +25,7 @@ var (
 	_ source.WebhookSource  = &Source{}
 )
 
-// Source reads one Jira Data Center site.
+// Source reads one Jira Cloud site.
 type Source struct {
 	client *client
 	// site identifies the site in the values of every emitted data type.
@@ -80,7 +80,7 @@ func newSource(s settings) (*Source, error) {
 		return nil, handleErr(err)
 	}
 
-	site, err := newSiteRef(s.baseURL)
+	site, err := newSiteRef(s.siteURL)
 	if err != nil {
 		return nil, handleErr(err)
 	}
@@ -119,8 +119,7 @@ func uniqueInOrder(list []string) []string {
 	return out
 }
 
-// CheckConnection verifies that the site is a supported Jira Data Center and that the token can
-// read it. It must run before the source reads anything, and returns an error wrapping
+// CheckConnection verifies that the site is Jira Cloud and that the credentials can read it. It must run before the source reads anything, and returns an error wrapping
 // ErrJiraSource when the source cannot work with the site.
 func (s *Source) CheckConnection(ctx context.Context) error {
 	details, fields, err := s.client.checkConnection(ctx)

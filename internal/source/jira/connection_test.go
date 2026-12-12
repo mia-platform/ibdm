@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	dataCenterServerInfo = `{"baseUrl":"https://jira.example.com","version":"11.0.1","versionNumbers":[11,0,1],"deploymentType":"Server","buildNumber":110001,"serverTimeZone":"Europe/Rome"}`
-	fieldsBody           = `[{"id":"summary","name":"Summary","custom":false,"schema":{"type":"string","system":"summary"}}]`
+	testServerInfo = `{"baseUrl":"https://example.atlassian.net","version":"1001.0.0-SNAPSHOT","buildNumber":100300,"deploymentType":"Cloud","serverTime":"2026-01-15T11:00:00.000+0100","serverTimeZone":"Europe/Rome","serverTitle":"Jira"}`
+	fieldsBody     = `[{"id":"summary","name":"Summary","custom":false,"schema":{"type":"string","system":"summary"}}]`
 )
 
 // connectionRoutes returns the routes of the connection check answering serverInfo and field.
@@ -28,30 +28,26 @@ func connectionRoutes(serverInfo, field fakeResponse) map[string][]fakeResponse 
 func TestCheckConnection(t *testing.T) {
 	t.Parallel()
 
-	fake := newFakeJira(connectionRoutes(fakeResponse{body: dataCenterServerInfo}, fakeResponse{body: fieldsBody}))
+	fake := newFakeJira(connectionRoutes(fakeResponse{body: testServerInfo}, fakeResponse{body: fieldsBody}))
 	src, _ := newTestSource(t, fake)
 
 	require.NoError(t, src.CheckConnection(t.Context()))
-	assert.Equal(t, serverDetails{version: "11.0.1", timeZone: "Europe/Rome"}, src.server)
+	assert.Equal(t, serverDetails{timeZone: "Europe/Rome"}, src.server)
 	assert.Equal(t, []string{"/rest/api/2/serverInfo", "/rest/api/2/field"}, fake.paths())
 }
 
-func TestCheckConnectionSupportedVersions(t *testing.T) {
+func TestCheckConnectionCloudServerInfo(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		serverInfo      string
-		expectedVersion string
-		expectedZone    string
+		serverInfo   string
+		expectedZone string
 	}{
-		"newer major":                       {serverInfo: `{"deploymentType":"Server","versionNumbers":[12,1,0]}`, expectedVersion: "12.1.0"},
-		"newer minor":                       {serverInfo: `{"deploymentType":"Server","versionNumbers":[11,3,0]}`, expectedVersion: "11.3.0"},
-		"only the minimum major and minor":  {serverInfo: `{"deploymentType":"Server","versionNumbers":[11,0]}`, expectedVersion: "11.0"},
-		"version text without numbers":      {serverInfo: `{"deploymentType":"Server","version":"11.2.0"}`, expectedVersion: "11.2.0"},
-		"version text with a suffix":        {serverInfo: `{"deploymentType":"Server","version":"11.1.0-m0003"}`, expectedVersion: "11.1"},
-		"time zone that is not a string":    {serverInfo: `{"deploymentType":"Server","versionNumbers":[11,0,0],"serverTimeZone":{"id":"UTC"}}`, expectedVersion: "11.0.0"},
-		"time zone in server info":          {serverInfo: dataCenterServerInfo, expectedVersion: "11.0.1", expectedZone: "Europe/Rome"},
-		"data center deployment type names": {serverInfo: `{"deploymentType":"DataCenter","versionNumbers":[11,0,0]}`, expectedVersion: "11.0.0"},
+		"cloud with a time zone":         {serverInfo: testServerInfo, expectedZone: "Europe/Rome"},
+		"cloud in lowercase":             {serverInfo: `{"deploymentType":"cloud","serverTimeZone":"UTC"}`, expectedZone: "UTC"},
+		"cloud without a time zone":      {serverInfo: `{"deploymentType":"Cloud"}`},
+		"time zone that is not a string": {serverInfo: `{"deploymentType":"Cloud","serverTimeZone":{"id":"UTC"}}`},
+		"any version is accepted":        {serverInfo: `{"deploymentType":"Cloud","version":"1.0.0","versionNumbers":[1,0,0]}`},
 	}
 
 	for name, tc := range testCases {
@@ -62,7 +58,6 @@ func TestCheckConnectionSupportedVersions(t *testing.T) {
 			src, _ := newTestSource(t, fake)
 
 			require.NoError(t, src.CheckConnection(t.Context()))
-			assert.Equal(t, tc.expectedVersion, src.server.version)
 			assert.Equal(t, tc.expectedZone, src.server.timeZone)
 		})
 	}
@@ -71,39 +66,26 @@ func TestCheckConnectionSupportedVersions(t *testing.T) {
 func TestCheckConnectionUnsupportedServer(t *testing.T) {
 	t.Parallel()
 
-	testCases := map[string]struct {
-		serverInfo string
-		expected   string
-	}{
-		"jira cloud": {
-			serverInfo: `{"deploymentType":"Cloud","version":"1001.0.0-SNAPSHOT","versionNumbers":[1001,0,0]}`,
-			expected:   "jira cloud is not supported",
-		},
-		"jira cloud in lowercase": {
-			serverInfo: `{"deploymentType":"cloud","versionNumbers":[1001,0,0]}`,
-			expected:   "jira cloud is not supported",
-		},
-		"version 10.7": {
-			serverInfo: `{"deploymentType":"Server","version":"10.7.0","versionNumbers":[10,7,0]}`,
-			expected:   "jira version 10.7.0 is older than the minimum supported version 11.0",
-		},
-		"version text 9.12": {
-			serverInfo: `{"deploymentType":"Server","version":"9.12.4"}`,
-			expected:   "jira version 9.12.4 is older",
-		},
+	testCases := map[string]string{
+		"server":                  `{"deploymentType":"Server","version":"11.0.1","versionNumbers":[11,0,1]}`,
+		"data center":             `{"deploymentType":"DataCenter","version":"11.3.0"}`,
+		"no deployment type":      `{"version":"1001.0.0-SNAPSHOT"}`,
+		"empty deployment type":   `{"deploymentType":""}`,
+		"unknown deployment type": `{"deploymentType":"LEAK-deployment"}`,
 	}
 
-	for name, tc := range testCases {
+	for name, serverInfo := range testCases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fake := newFakeJira(connectionRoutes(fakeResponse{body: tc.serverInfo}, fakeResponse{body: fieldsBody}))
+			fake := newFakeJira(connectionRoutes(fakeResponse{body: serverInfo}, fakeResponse{body: fieldsBody}))
 			src, _ := newTestSource(t, fake)
 
 			err := src.CheckConnection(t.Context())
 			require.ErrorIs(t, err, ErrJiraSource)
 			require.ErrorIs(t, err, ErrUnsupportedServer)
-			assert.Contains(t, err.Error(), tc.expected)
+			assert.Contains(t, err.Error(), "the site is not jira cloud")
+			assert.NotContains(t, err.Error(), "LEAK-", "the deployment type is never echoed")
 			assert.Equal(t, []string{"/rest/api/2/serverInfo"}, fake.paths(), "nothing else is read")
 		})
 	}
@@ -132,27 +114,61 @@ func TestCheckConnectionServerInfoNotReadable(t *testing.T) {
 
 			output := logs.String()
 			assert.Contains(t, output, `"@level":"warn"`)
-			assert.Contains(t, output, "the jira version is not checked")
+			assert.Contains(t, output, "the deployment type is not checked")
 			assert.Contains(t, output, `"@module":"ibdm:source:jira"`)
 			assert.NotContains(t, output, testToken)
+			assert.NotContains(t, output, testEmail)
 		})
 	}
 }
 
-func TestCheckConnectionServerInfoWithoutVersion(t *testing.T) {
+func TestCheckConnectionThroughTheGateway(t *testing.T) {
 	t.Parallel()
 
-	fake := newFakeJira(connectionRoutes(fakeResponse{body: `{"deploymentType":"Server"}`}, fakeResponse{body: fieldsBody}))
-	src, _ := newTestSource(t, fake)
-	ctx, logs := contextWithLogger(t)
+	t.Run("server information refused by the gateway", func(t *testing.T) {
+		t.Parallel()
 
-	require.NoError(t, src.CheckConnection(ctx))
-	assert.Contains(t, logs.String(), "the server information has no version")
-	assert.Empty(t, src.server.version)
+		fake := newFakeJira(connectionRoutes(fakeResponse{status: http.StatusForbidden}, fakeResponse{body: fieldsBody}))
+		src, _ := newTestSource(t, http.StripPrefix(testGatewayPrefix, fake), withScopedToken)
+		ctx, logs := contextWithLogger(t)
+
+		require.NoError(t, src.CheckConnection(ctx))
+		assert.Equal(t, serverDetails{}, src.server, "the server time zone is unknown")
+		assert.Equal(t, []string{"/rest/api/2/serverInfo", "/rest/api/2/field"}, fake.paths())
+		assert.Contains(t, logs.String(), `"@level":"warn"`)
+		assert.Contains(t, logs.String(), "the server time zone is unknown")
+		for _, request := range fake.recorded() {
+			assert.Equal(t, "Bearer "+testToken, request.header.Get("Authorization"))
+		}
+	})
+
+	t.Run("server information read through the gateway", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFakeJira(connectionRoutes(fakeResponse{body: testServerInfo}, fakeResponse{body: fieldsBody}))
+		src, _ := newTestSource(t, http.StripPrefix(testGatewayPrefix, fake), withScopedToken)
+
+		require.NoError(t, src.CheckConnection(t.Context()))
+		assert.Equal(t, serverDetails{timeZone: "Europe/Rome"}, src.server)
+	})
+
+	t.Run("refused scoped token", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFakeJira(connectionRoutes(fakeResponse{status: http.StatusForbidden}, fakeResponse{status: http.StatusUnauthorized}))
+		src, _ := newTestSource(t, http.StripPrefix(testGatewayPrefix, fake), withScopedToken)
+
+		err := src.CheckConnection(t.Context())
+		require.ErrorIs(t, err, ErrJiraSource)
+		assert.Contains(t, err.Error(), "the scoped API token in JIRA_TOKEN cannot read jira")
+		assert.NotContains(t, err.Error(), testToken)
+	})
 }
 
 func TestCheckConnectionFailures(t *testing.T) {
 	t.Parallel()
+
+	const refusedCredentials = "the API token in JIRA_TOKEN with the email in JIRA_EMAIL cannot read jira"
 
 	testCases := map[string]struct {
 		serverInfo fakeResponse
@@ -162,28 +178,28 @@ func TestCheckConnectionFailures(t *testing.T) {
 		paths      []string
 	}{
 		"field answers 401": {
-			serverInfo: fakeResponse{body: dataCenterServerInfo},
+			serverInfo: fakeResponse{body: testServerInfo},
 			field:      fakeResponse{status: http.StatusUnauthorized, body: `{"errorMessages":["You are not authenticated."]}`},
 			status:     http.StatusUnauthorized,
-			expected:   "the personal access token in JIRA_TOKEN cannot read jira",
+			expected:   refusedCredentials,
 			paths:      []string{"/rest/api/2/serverInfo", "/rest/api/2/field"},
 		},
 		"field answers 403": {
-			serverInfo: fakeResponse{body: dataCenterServerInfo},
+			serverInfo: fakeResponse{body: testServerInfo},
 			field:      fakeResponse{status: http.StatusForbidden},
 			status:     http.StatusForbidden,
-			expected:   "the personal access token in JIRA_TOKEN cannot read jira",
+			expected:   refusedCredentials,
 			paths:      []string{"/rest/api/2/serverInfo", "/rest/api/2/field"},
 		},
 		"both answer 401": {
 			serverInfo: fakeResponse{status: http.StatusUnauthorized},
 			field:      fakeResponse{status: http.StatusUnauthorized},
 			status:     http.StatusUnauthorized,
-			expected:   "the personal access token in JIRA_TOKEN cannot read jira",
+			expected:   refusedCredentials,
 			paths:      []string{"/rest/api/2/serverInfo", "/rest/api/2/field"},
 		},
 		"field answers 500": {
-			serverInfo: fakeResponse{body: dataCenterServerInfo},
+			serverInfo: fakeResponse{body: testServerInfo},
 			field:      fakeResponse{status: http.StatusInternalServerError},
 			status:     http.StatusInternalServerError,
 			expected:   "status 500 for /field",
@@ -215,6 +231,7 @@ func TestCheckConnectionFailures(t *testing.T) {
 			require.ErrorIs(t, err, ErrJiraSource)
 			assert.Contains(t, err.Error(), tc.expected)
 			assert.NotContains(t, err.Error(), testToken)
+			assert.NotContains(t, err.Error(), testEmail)
 			if tc.status != 0 {
 				code, ok := statusCode(err)
 				require.True(t, ok)
@@ -234,45 +251,4 @@ func TestCheckConnectionCancelled(t *testing.T) {
 	cancel()
 
 	require.NoError(t, src.CheckConnection(ctx))
-}
-
-func TestCompareVersions(t *testing.T) {
-	t.Parallel()
-
-	testCases := map[string]struct {
-		a, b     []int
-		expected int
-	}{
-		"equal":                 {a: []int{11, 0}, b: []int{11, 0}, expected: 0},
-		"missing counts as 0":   {a: []int{11}, b: []int{11, 0, 0}, expected: 0},
-		"older minor":           {a: []int{10, 7, 0}, b: []int{11, 0}, expected: -1},
-		"newer patch":           {a: []int{11, 0, 1}, b: []int{11, 0}, expected: 1},
-		"newer major":           {a: []int{12}, b: []int{11, 9}, expected: 1},
-		"older with more parts": {a: []int{10, 99, 99, 99}, b: []int{11}, expected: -1},
-	}
-
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			result := compareVersions(tc.a, tc.b)
-			switch {
-			case tc.expected < 0:
-				assert.Negative(t, result)
-			case tc.expected > 0:
-				assert.Positive(t, result)
-			default:
-				assert.Zero(t, result)
-			}
-		})
-	}
-}
-
-func TestParseVersion(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, []int{11, 0, 1}, parseVersion("11.0.1"))
-	assert.Equal(t, []int{11, 1}, parseVersion("11.1.0-m0003"))
-	assert.Nil(t, parseVersion(""))
-	assert.Nil(t, parseVersion("unknown"))
 }

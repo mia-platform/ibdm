@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,8 @@ const (
 	headerAccept        = "Accept"
 	headerUserAgent     = "User-Agent"
 	headerRetryAfter    = "Retry-After"
+	// headerRateLimitReason names the limit that refused a request with a 429.
+	headerRateLimitReason = "RateLimit-Reason"
 
 	bearerPrefix    = "Bearer "
 	mediaTypeJSON   = "application/json"
@@ -30,20 +33,38 @@ const (
 
 	// maxDuration is the longest representable duration.
 	maxDuration = time.Duration(math.MaxInt64)
+
+	// quotaReasonPrefix starts the rate limit reasons of an exhausted quota, which resets only at
+	// the end of its window, too late to wait for: jira-quota-global-based and
+	// jira-quota-tenant-based.
+	quotaReasonPrefix = "jira-quota-"
+	// unrecognisedReason replaces a rate limit reason that does not look like one, so that an
+	// unexpected header value never reaches a log line or an error.
+	unrecognisedReason = "unrecognised"
 )
 
-// authTransport authenticates every request with the personal access token as a bearer token,
-// and asks for JSON on behalf of ibdm. It is the only place where the token is revealed.
+// rateLimitReasonPattern is the form of the rate limit reasons Jira Cloud sends, such as
+// jira-burst-based.
+var rateLimitReasonPattern = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+
+// authTransport authenticates every request with the credentials of auth and asks for JSON on
+// behalf of ibdm: HTTP basic with the email and the API token for authMethodAPIToken, the token
+// as a bearer token for authMethodScopedToken. It is the only place where the email and the token
+// are revealed.
 type authTransport struct {
-	token credential
-	base  http.RoundTripper
+	auth authSettings
+	base http.RoundTripper
 }
 
 // RoundTrip implements http.RoundTripper. The request is cloned, as the interface requires the
 // original request to be left untouched.
 func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	authenticated := req.Clone(req.Context())
-	authenticated.Header.Set(headerAuthorization, bearerPrefix+t.token.reveal())
+	if t.auth.method == authMethodScopedToken {
+		authenticated.Header.Set(headerAuthorization, bearerPrefix+t.auth.token.reveal())
+	} else {
+		authenticated.SetBasicAuth(t.auth.email.reveal(), t.auth.token.reveal())
+	}
 	authenticated.Header.Set(headerAccept, mediaTypeJSON)
 	authenticated.Header.Set(headerUserAgent, userAgent())
 
@@ -110,6 +131,31 @@ func (p retryPolicy) retryAfter(resp *http.Response) (time.Duration, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// rateLimitReason returns the reason Jira gives for refusing resp with a 429, empty when it is
+// another status or gives none. A value that does not look like a reason is reported as
+// unrecognisedReason.
+func rateLimitReason(resp *http.Response) string {
+	if resp.StatusCode != http.StatusTooManyRequests {
+		return ""
+	}
+
+	reason := strings.TrimSpace(resp.Header.Get(headerRateLimitReason))
+	switch {
+	case reason == "":
+		return ""
+	case !rateLimitReasonPattern.MatchString(reason):
+		return unrecognisedReason
+	default:
+		return reason
+	}
+}
+
+// isQuotaReason reports whether reason names an exhausted quota rather than a burst limit. Any
+// other reason, unknown ones included, is treated as a burst limit and retried.
+func isQuotaReason(reason string) bool {
+	return strings.HasPrefix(reason, quotaReasonPrefix)
 }
 
 // parseRetryAfter reads a Retry-After header, either a number of seconds or an HTTP date. A date

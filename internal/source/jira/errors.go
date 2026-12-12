@@ -31,15 +31,16 @@ var (
 	// ErrJiraSource wraps all errors originating from the Jira source.
 	ErrJiraSource = errors.New("jira source")
 
-	// ErrRateLimited is wrapped in the error of a request that Jira asked to retry after a wait
-	// longer than the configured maximum: the work stops instead of waiting.
+	// ErrRateLimited is wrapped in the error of a request that Jira refused because a rate limit
+	// quota of the site is exhausted, or asked to retry after a wait longer than the configured
+	// maximum: the work stops instead of waiting.
 	ErrRateLimited = errors.New("rate limited by jira")
 
 	// ErrInvalidSettings is wrapped in the error of a source built from invalid settings.
 	ErrInvalidSettings = errors.New("invalid settings")
 
-	// ErrUnsupportedServer is wrapped in the error of a connection check that found Jira Cloud
-	// or a Data Center version older than the minimum supported one.
+	// ErrUnsupportedServer is wrapped in the error of a connection check that found a site that
+	// is not Jira Cloud.
 	ErrUnsupportedServer = errors.New("unsupported jira server")
 
 	// errSearchWarnings is wrapped in the error of a search whose response carries warnings:

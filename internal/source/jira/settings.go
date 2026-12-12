@@ -27,8 +27,18 @@ const (
 	// defaultRetryMaxWait is the longest Retry-After the client waits for.
 	defaultRetryMaxWait = 60 * time.Second
 
-	// apiRootPath is the path of the REST API under the base URL.
+	// apiRootPath is the path of the REST API under the site URL, or under the path of the site
+	// on the Atlassian API gateway.
 	apiRootPath = "/rest/api/2"
+	// defaultGatewayURL is the Atlassian API gateway, which scoped tokens must call.
+	defaultGatewayURL = "https://api.atlassian.com"
+	// gatewayJiraPath is the path of the Jira sites on the gateway, followed by the cloud id of
+	// the site.
+	gatewayJiraPath = "/ex/jira/"
+
+	// emailSeparator separates the email from the token in HTTP basic authentication, so the
+	// email cannot contain it.
+	emailSeparator = ":"
 
 	// redactedText replaces the value of a credential wherever it is printed.
 	redactedText = "[redacted]"
@@ -68,12 +78,80 @@ var defaultPriorities = []string{"Highest", "High", "Medium", "Low", "Lowest"}
 // definitionNamePattern is the form of the name of a definition.
 var definitionNamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*$`)
 
+// cloudIDPattern is the form of the cloud id of a site, a UUID.
+var cloudIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// authMethod is the way the source authenticates to Jira Cloud.
+type authMethod string
+
+const (
+	// authMethodAPIToken sends the email of the account and its API token with HTTP basic
+	// authentication to the site URL.
+	authMethodAPIToken authMethod = "api-token"
+	// authMethodScopedToken sends a scoped API token, typically of a service account, as a
+	// bearer token to the Atlassian API gateway, which reaches the site by its cloud id.
+	authMethodScopedToken authMethod = "scoped-token"
+)
+
+// authSettings holds the credentials of the source and the way they are sent.
+type authSettings struct {
+	// method chooses how the credentials are sent and which API root is called.
+	method authMethod
+	// email is the email of the account the API token belongs to, used by authMethodAPIToken
+	// only. It is personal data, so it is held as a credential and never printed.
+	email credential
+	// cloudID is the cloud id of the site, used by authMethodScopedToken only.
+	cloudID string
+	// token is the API token.
+	token credential
+}
+
+// newAPITokenAuth returns the settings of the authentication with the email of an account and
+// its API token.
+func newAPITokenAuth(email, token credential) authSettings {
+	return authSettings{method: authMethodAPIToken, email: email, token: token}
+}
+
+// newScopedTokenAuth returns the settings of the authentication with a scoped API token through
+// the Atlassian API gateway, for the site with cloudID.
+func newScopedTokenAuth(cloudID string, token credential) authSettings {
+	return authSettings{method: authMethodScopedToken, cloudID: cloudID, token: token}
+}
+
+// validate reports the first invalid value of a. The errors never contain the email, the token
+// or the cloud id.
+func (a authSettings) validate() error {
+	if a.token.isEmpty() {
+		return fmt.Errorf("%w: the API token is empty", ErrInvalidSettings)
+	}
+
+	switch a.method {
+	case authMethodAPIToken:
+		switch {
+		case a.email.isEmpty():
+			return fmt.Errorf("%w: the email is empty", ErrInvalidSettings)
+		case strings.Contains(a.email.reveal(), emailSeparator):
+			return fmt.Errorf("%w: the email must not contain a colon", ErrInvalidSettings)
+		}
+	case authMethodScopedToken:
+		if !cloudIDPattern.MatchString(a.cloudID) {
+			return fmt.Errorf("%w: the cloud id must be a UUID", ErrInvalidSettings)
+		}
+	default:
+		return fmt.Errorf("%w: the authentication method must be %s or %s", ErrInvalidSettings, authMethodAPIToken, authMethodScopedToken)
+	}
+	return nil
+}
+
 // settings holds the resolved configuration of the source.
 type settings struct {
-	// baseURL is the URL of the Jira site, as people reach it in a browser.
-	baseURL string
-	// token is the personal access token sent as a bearer token.
-	token credential
+	// siteURL is the URL of the Jira Cloud site, as people reach it in a browser. It identifies
+	// the site and builds the links shown to people, and it is the API root of authMethodAPIToken.
+	siteURL string
+	// gatewayURL is the URL of the Atlassian API gateway, the API root of authMethodScopedToken.
+	gatewayURL string
+	// auth holds the credentials and the way they are sent.
+	auth authSettings
 	// httpTimeout bounds every request.
 	httpTimeout time.Duration
 	// pageSize is the number of results asked for in every page of a listing.
@@ -145,12 +223,13 @@ type retrySettings struct {
 	maxWait time.Duration
 }
 
-// newSettings returns the settings for the projects with projectKeys of the site at baseURL read
-// with token, with the default limits, definitions and work item selection.
-func newSettings(baseURL string, token credential, projectKeys ...string) settings {
+// newSettings returns the settings for the projects with projectKeys of the site at siteURL read
+// with auth, with the default gateway, limits, definitions and work item selection.
+func newSettings(siteURL string, auth authSettings, projectKeys ...string) settings {
 	return settings{
-		baseURL:        baseURL,
-		token:          token,
+		siteURL:        siteURL,
+		gatewayURL:     defaultGatewayURL,
+		auth:           auth,
 		httpTimeout:    defaultHTTPTimeout,
 		pageSize:       defaultPageSize,
 		maxConcurrency: defaultMaxConcurrency,
@@ -168,16 +247,22 @@ func newSettings(baseURL string, token credential, projectKeys ...string) settin
 	}
 }
 
-// validate reports the first invalid value of s. The errors never contain the base URL or the
-// token: the URL could carry credentials.
+// validate reports the first invalid value of s. The errors never contain a URL or a credential:
+// a URL could carry credentials.
 func (s settings) validate() error {
-	if err := validateBaseURL(s.baseURL); err != nil {
+	if err := validateURL("site URL", s.siteURL); err != nil {
 		return err
+	}
+	if err := s.auth.validate(); err != nil {
+		return err
+	}
+	if s.auth.method == authMethodScopedToken {
+		if err := validateURL("gateway URL", s.gatewayURL); err != nil {
+			return err
+		}
 	}
 
 	switch {
-	case s.token.isEmpty():
-		return fmt.Errorf("%w: the personal access token is empty", ErrInvalidSettings)
 	case s.httpTimeout <= 0:
 		return fmt.Errorf("%w: the HTTP timeout must be positive", ErrInvalidSettings)
 	case s.pageSize < 1:
@@ -279,19 +364,19 @@ func validateDefinitions(definitions map[string]string) error {
 	return nil
 }
 
-// validateBaseURL checks that rawURL is an absolute http or https URL without credentials, query
-// or fragment.
-func validateBaseURL(rawURL string) error {
-	if problem := baseURLProblem(rawURL); problem != "" {
-		return fmt.Errorf("%w: the base URL %s", ErrInvalidSettings, problem)
+// validateURL checks that rawURL, the URL described by name, is an absolute http or https URL
+// without credentials, query or fragment.
+func validateURL(name, rawURL string) error {
+	if problem := urlProblem(rawURL); problem != "" {
+		return fmt.Errorf("%w: the %s %s", ErrInvalidSettings, name, problem)
 	}
 	return nil
 }
 
-// baseURLProblem describes what keeps rawURL from being the base URL of a site, or returns an
-// empty string when it can be one. The description never contains the URL: it could carry
-// credentials.
-func baseURLProblem(rawURL string) string {
+// urlProblem describes what keeps rawURL from being the URL of a site or of the gateway, or
+// returns an empty string when it can be one. The description never contains the URL: it could
+// carry credentials.
+func urlProblem(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
 		return "is not a valid URL"
@@ -313,15 +398,20 @@ func baseURLProblem(rawURL string) string {
 	return ""
 }
 
-// apiRoot returns the root URL of the REST API of the site at baseURL.
-func apiRoot(baseURL string) string {
-	return strings.TrimRight(baseURL, "/") + apiRootPath
+// apiRoot returns the root URL of the REST API: under the site URL for authMethodAPIToken, under
+// the path of the site on the gateway for authMethodScopedToken.
+func (s settings) apiRoot() string {
+	if s.auth.method == authMethodScopedToken {
+		return strings.TrimRight(s.gatewayURL, "/") + gatewayJiraPath + url.PathEscape(s.auth.cloudID) + apiRootPath
+	}
+	return strings.TrimRight(s.siteURL, "/") + apiRootPath
 }
 
-// credential holds a secret value. It prints as [redacted] under every fmt verb and in JSON, so
-// the value cannot reach a log line or an error by accident; only reveal returns it. The value is
-// kept behind a pointer so that printing a struct holding a credential in an unexported field,
-// which fmt does without calling its methods, shows an address instead of the value.
+// credential holds a secret or personal value, like a token or an email. It prints as [redacted]
+// under every fmt verb and in JSON, so the value cannot reach a log line or an error by accident;
+// only reveal returns it. The value is kept behind a pointer so that printing a struct holding a
+// credential in an unexported field, which fmt does without calling its methods, shows an address
+// instead of the value.
 type credential struct {
 	value *string
 }

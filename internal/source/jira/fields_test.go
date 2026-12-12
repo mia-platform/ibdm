@@ -297,7 +297,7 @@ func TestRequestFields(t *testing.T) {
 func TestCheckConnectionReadsTheFieldCatalogue(t *testing.T) {
 	t.Parallel()
 
-	fake := newFakeJira(connectionRoutes(fakeResponse{body: dataCenterServerInfo}, fakeResponse{body: testFieldList}))
+	fake := newFakeJira(connectionRoutes(fakeResponse{body: testServerInfo}, fakeResponse{body: testFieldList}))
 	src, _ := newTestSource(t, fake)
 
 	require.NoError(t, src.CheckConnection(t.Context()))

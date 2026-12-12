@@ -89,6 +89,7 @@ func TestSourceFromNameJira(t *testing.T) {
 	// not parallel: the jira source reads its configuration from the environment.
 	t.Run("configured", func(t *testing.T) {
 		t.Setenv("JIRA_URL", "https://jira.example.com")
+		t.Setenv("JIRA_EMAIL", "jira-reader@example.com")
 		t.Setenv("JIRA_TOKEN", "my-token")
 		t.Setenv("JIRA_PROJECT_KEYS", "PROJ")
 

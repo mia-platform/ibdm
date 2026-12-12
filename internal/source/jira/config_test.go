@@ -17,7 +17,7 @@ import (
 
 // configEnvNames lists every variable the configuration reads.
 var configEnvNames = []string{
-	urlEnvName, tokenEnvName, projectKeysEnvName, definitionsEnvName, prioritiesEnvName,
+	urlEnvName, emailEnvName, tokenEnvName, projectKeysEnvName, definitionsEnvName, prioritiesEnvName,
 	slaDaysEnvName, issuesJQLEnvName, issuesFieldsEnvName, "JIRA_HOURS_ENABLED", hoursTimeZoneEnvName,
 	hoursCloseDayEnvName, hoursCategoriesEnvName, webhookPathEnvName, webhookSecretEnvName,
 	recomputeDelayEnvName, httpTimeoutEnvName, pageSizeEnvName, maxConcurrencyEnvName,
@@ -28,6 +28,7 @@ var configEnvNames = []string{
 func requiredEnv() map[string]string {
 	return map[string]string{
 		urlEnvName:         "https://jira.example.com",
+		emailEnvName:       testEmail,
 		tokenEnvName:       testToken,
 		projectKeysEnvName: "PROJ",
 	}
@@ -58,7 +59,7 @@ func TestLoadSettingsFromEnvDefaults(t *testing.T) {
 	resolved, err := loadSettingsFromEnv()
 	require.NoError(t, err)
 
-	expected := newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+	expected := newSettings("https://jira.example.com", testAuth(), testProjectKey)
 	expected.issues.fields = []string{}
 	assert.Equal(t, expected, resolved)
 
@@ -80,6 +81,7 @@ func TestLoadSettingsFromEnvDefaults(t *testing.T) {
 func TestLoadSettingsFromEnvEveryVariable(t *testing.T) {
 	setConfigEnv(t, map[string]string{
 		urlEnvName:              " https://jira.example.com/jira/ ",
+		emailEnvName:            " jira-reader@example.com\n",
 		tokenEnvName:            " my-token\n",
 		projectKeysEnvName:      "PROJ, OPS ,MY_PROJ2",
 		definitionsEnvName:      `{"critical": "priority in (Highest, Critical)", "blocker": "priority = Blocker"}`,
@@ -105,8 +107,9 @@ func TestLoadSettingsFromEnvEveryVariable(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, settings{
-		baseURL:        "https://jira.example.com/jira/",
-		token:          newCredential(testToken),
+		siteURL:        "https://jira.example.com/jira/",
+		gatewayURL:     defaultGatewayURL,
+		auth:           testAuth(),
 		httpTimeout:    45 * time.Second,
 		pageSize:       1000,
 		maxConcurrency: 16,
@@ -171,6 +174,7 @@ func TestLoadSettingsFromEnvMissingRequired(t *testing.T) {
 		"url":          {unset: []string{urlEnvName}, expected: "missing environment variable: JIRA_URL"},
 		"token":        {unset: []string{tokenEnvName}, expected: "missing environment variable: JIRA_TOKEN"},
 		"project keys": {unset: []string{projectKeysEnvName}, expected: "missing environment variable: JIRA_PROJECT_KEYS"},
+		"email":        {unset: []string{emailEnvName}, expected: "missing environment variable: JIRA_EMAIL"},
 		"everything": {
 			unset:    []string{urlEnvName, tokenEnvName, projectKeysEnvName},
 			expected: "missing environment variable: JIRA_URL, JIRA_TOKEN, JIRA_PROJECT_KEYS",
@@ -427,6 +431,8 @@ func TestConfigErrorsNeverHoldTheValue(t *testing.T) {
 		"priorities":            {prioritiesEnvName: marker + ",,"},
 		"issue fields":          {issuesFieldsEnvName: marker + ", "},
 		"missing token":         {tokenEnvName: "", urlEnvName: "https://jira.example.com/" + marker},
+		"missing email":         {emailEnvName: "", urlEnvName: "https://jira.example.com/" + marker},
+		"email with a colon":    {emailEnvName: marker + ":" + testEmail},
 	}
 
 	for name, overrides := range testCases {
@@ -464,9 +470,11 @@ func TestConfigNeverPrintsTheCredentials(t *testing.T) {
 	cfg, err := loadConfigFromEnv()
 	require.NoError(t, err)
 	assert.Equal(t, testToken, cfg.Token.reveal())
+	assert.Equal(t, testEmail, cfg.Email.reveal())
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		printed := fmt.Sprintf(verb, cfg)
 		assert.NotContains(t, printed, testToken, verb)
+		assert.NotContains(t, printed, testEmail, verb)
 		assert.NotContains(t, printed, "example-secret", verb)
 	}
 }

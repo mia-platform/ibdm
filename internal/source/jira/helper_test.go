@@ -20,10 +20,13 @@ import (
 )
 
 const (
-	testToken    = "my-token"
-	testAPIRoot  = "/rest/api/2"
-	testJQL      = "project = PROJ AND summary ~ \"my secret words\""
-	testPageSize = 2
+	testToken        = "my-token"
+	testEmail        = "jira-reader@example.com"
+	testCloudID      = "11111111-2222-3333-4444-555555555555"
+	testCloudSiteURL = "https://example.atlassian.net"
+	testAPIRoot      = "/rest/api/2"
+	testJQL          = "project = PROJ AND summary ~ \"my secret words\""
+	testPageSize     = 2
 
 	testProjectKey = "PROJ"
 	testOtherKey   = "OPS"
@@ -53,7 +56,7 @@ type fakeRequest struct {
 
 // fakeJira serves canned responses keyed by method, path and, optionally, the encoded query. A
 // route with several responses serves them in order, then repeats the last one. Requests without
-// the expected bearer token are refused with 401. Every authenticated request is recorded, and
+// the test credentials, sent with HTTP basic or as a bearer token, are refused with 401. Every authenticated request is recorded, and
 // so is the peak number of requests in flight at once. When hold is set, every request waits
 // until it is closed.
 type fakeJira struct {
@@ -81,7 +84,7 @@ func getRoute(path string, query url.Values) string {
 }
 
 func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "Bearer "+testToken {
+	if !hasTestCredentials(r) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"errorMessages":["You are not authenticated."]}`))
 		return
@@ -134,6 +137,32 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(response.body))
+}
+
+// hasTestCredentials reports whether r carries testEmail and testToken with HTTP basic, or
+// testToken as a bearer token.
+func hasTestCredentials(r *http.Request) bool {
+	if email, token, ok := r.BasicAuth(); ok {
+		return email == testEmail && token == testToken
+	}
+	return r.Header.Get("Authorization") == "Bearer "+testToken
+}
+
+// testAuth returns the authentication with testEmail and testToken.
+func testAuth() authSettings {
+	return newAPITokenAuth(newCredential(testEmail), newCredential(testToken))
+}
+
+// testGatewayPrefix is the path of the test site on the gateway, before the API root.
+const testGatewayPrefix = "/ex/jira/" + testCloudID
+
+// withScopedToken is an option of newTestSource that authenticates with a scoped token through
+// the gateway: the test server becomes the gateway and the site URL is testCloudSiteURL. The handler
+// of the test server must strip testGatewayPrefix.
+func withScopedToken(s *settings) {
+	s.auth = newScopedTokenAuth(testCloudID, newCredential(testToken))
+	s.gatewayURL = s.siteURL
+	s.siteURL = testCloudSiteURL
 }
 
 // recorded returns the recorded requests, in order.
@@ -197,7 +226,7 @@ func newTestSource(t *testing.T, handler http.Handler, options ...func(*settings
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	s := newSettings(server.URL, newCredential(testToken), testProjectKey)
+	s := newSettings(server.URL, testAuth(), testProjectKey)
 	s.httpTimeout = 5 * time.Second
 	s.pageSize = testPageSize
 	for _, option := range options {

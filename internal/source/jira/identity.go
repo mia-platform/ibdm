@@ -13,16 +13,16 @@ import (
 // siteRef identifies the Jira site the source reads from. Jira ids are unique only within one
 // site, so the mappings combine them with key to tell the items of different sites apart.
 type siteRef struct {
-	// key is the configured base URL without scheme, default port and trailing slash, with a
+	// key is the configured site URL without scheme, default port and trailing slash, with a
 	// lowercase host.
 	key string
-	// url is the configured base URL without trailing slash, used for the links shown to people.
+	// url is the configured site URL without trailing slash, used for the links shown to people.
 	url string
 }
 
-// newSiteRef returns the reference of the site reached at rawURL, the validated base URL. The
-// reference is derived from the configured URL only: the base URL setting of the site, found in
-// its responses, can differ.
+// newSiteRef returns the reference of the site at rawURL, the validated site URL. The reference
+// is derived from the configured URL only, whatever the API root the requests go to: the base URL
+// setting of the site, found in its responses, can differ.
 func newSiteRef(rawURL string) (siteRef, error) {
 	key, err := siteKey(rawURL)
 	if err != nil {
@@ -38,7 +38,7 @@ func newSiteRef(rawURL string) (siteRef, error) {
 func siteKey(rawURL string) (string, error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return "", fmt.Errorf("%w: the base URL is not a valid URL", ErrInvalidSettings)
+		return "", fmt.Errorf("%w: the site URL is not a valid URL", ErrInvalidSettings)
 	}
 
 	scheme := strings.ToLower(parsed.Scheme)

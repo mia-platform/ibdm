@@ -544,7 +544,7 @@ func TestHoursNeedATimeZone(t *testing.T) {
 			expectedError: errNoHoursTimeZone,
 		},
 		"server time zone unknown and no time zone configured": {
-			serverInfo:    fakeResponse{body: strings.Replace(dataCenterServerInfo, testTimeZone, "Mars/Olympus", 1)},
+			serverInfo:    fakeResponse{body: strings.Replace(testServerInfo, testTimeZone, "Mars/Olympus", 1)},
 			expectedError: errUnknownServerTimeZone,
 		},
 		"server information not reachable and a time zone configured": {
@@ -554,13 +554,13 @@ func TestHoursNeedATimeZone(t *testing.T) {
 			month:        utcJanuary,
 		},
 		"the configured time zone wins over the server time zone": {
-			serverInfo:   fakeResponse{body: dataCenterServerInfo},
+			serverInfo:   fakeResponse{body: testServerInfo},
 			timeZone:     "UTC",
 			expectedZone: "UTC",
 			month:        utcJanuary,
 		},
 		"the server time zone by default": {
-			serverInfo:   fakeResponse{body: dataCenterServerInfo},
+			serverInfo:   fakeResponse{body: testServerInfo},
 			expectedZone: testTimeZone,
 			month:        january,
 		},
@@ -598,7 +598,7 @@ func TestHoursNeedATimeZone(t *testing.T) {
 func TestHoursSettings(t *testing.T) {
 	t.Parallel()
 
-	s := newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+	s := newSettings("https://jira.example.com", testAuth(), testProjectKey)
 	assert.Equal(t, hoursSettings{closeDay: defaultHoursCloseDay, categories: map[string]string{}}, s.hours)
 
 	s.hours.closeDay = 0
@@ -618,7 +618,7 @@ func TestHoursSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			s := newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+			s := newSettings("https://jira.example.com", testAuth(), testProjectKey)
 			s.hours.enabled = true
 			change(&s.hours)
 			src, err := newSource(s)
@@ -630,12 +630,12 @@ func TestHoursSettings(t *testing.T) {
 	}
 
 	for _, name := range []string{"on-call", "Training"} {
-		s := newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+		s := newSettings("https://jira.example.com", testAuth(), testProjectKey)
 		s.hours = hoursSettings{enabled: true, closeDay: defaultHoursCloseDay, categories: map[string]string{name: "labels = x"}}
 		assert.ErrorContains(t, s.validate(), "the name of hours category "+name+" must start with a lowercase letter", "the error names the category")
 	}
 
-	s = newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+	s = newSettings("https://jira.example.com", testAuth(), testProjectKey)
 	s.hours = hoursSettings{enabled: true, timeZone: "UTC", closeDay: 28, categories: map[string]string{"training": "labels = training"}}
 	src, err := newSource(s)
 	require.NoError(t, err)

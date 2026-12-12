@@ -90,7 +90,7 @@ func listingRoute(projectID, fragment string, startAt int, fields []string) stri
 // syncRoutes returns the routes of a site with the projects PROJ and OPS, their components and
 // their work items selected by the default query: three in PROJ, over two pages, and one in OPS.
 func syncRoutes() map[string][]fakeResponse {
-	routes := connectionRoutes(fakeResponse{body: dataCenterServerInfo}, fakeResponse{body: testFieldList})
+	routes := connectionRoutes(fakeResponse{body: testServerInfo}, fakeResponse{body: testFieldList})
 	maps.Copy(routes, map[string][]fakeResponse{
 		getRoute("/project/PROJ", nil):            {{body: testProjectBody}},
 		getRoute("/project/OPS", nil):             {{body: testOtherProjectBody}},

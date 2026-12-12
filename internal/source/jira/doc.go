@@ -1,21 +1,34 @@
 // Copyright Mia srl
 // SPDX-License-Identifier: AGPL-3.0-only or Commercial
 
-// Package jira implements a Mia-Platform IBDM source for Jira Data Center 11.0 or later.
-// It reads the Jira REST API version 2 under {base-url}/rest/api/2, authenticating with a
-// personal access token sent as a bearer token.
+// Package jira implements a Mia-Platform IBDM source for Jira Cloud. It reads the Jira REST API
+// version 2 with one of two authentication methods:
+//
+//   - api-token: the email of an account and its API token, sent with HTTP basic authentication
+//     to the site URL, under {site-url}/rest/api/2.
+//   - scoped-token: a scoped API token, typically of a service account, sent as a bearer token to
+//     the Atlassian API gateway, under https://api.atlassian.com/ex/jira/{cloud-id}/rest/api/2.
+//
+// With both methods the site URL, https://{site}.atlassian.net, identifies the site and builds
+// the links shown to people.
 //
 // The client keeps the load on the site bounded: at most a configured number of requests are in
 // flight at once, and the requests the site refuses because of rate limiting (429, or 503 with a
-// Retry-After header) are retried with an exponential backoff that honours Retry-After. A
-// Retry-After longer than the configured maximum wait stops the work with ErrRateLimited.
+// Retry-After header) are retried with an exponential backoff that honours Retry-After. A 429
+// whose RateLimit-Reason header names an exhausted quota (jira-quota-global-based or
+// jira-quota-tenant-based) stops the work at once with ErrRateLimited, since a quota resets only
+// at the end of its window; every other reason, unknown ones included, is retried as a burst
+// limit. A Retry-After longer than the configured maximum wait stops the work with
+// ErrRateLimited too.
 //
-// Before reading anything, the connection check reads the server information, refusing Jira
-// Cloud and Data Center versions older than 11.0, and then performs an authenticated read of
-// the field list, so that a refused token stops the start at once.
+// Before reading anything, the connection check reads the server information, refusing a site
+// that is not Jira Cloud. The gateway may refuse the server information: the check then goes on
+// without it, and the server time zone is unknown. The check then performs an authenticated read
+// of the field list, so that refused credentials stop the start at once.
 //
-// NewSource reads the configuration from the JIRA_* environment variables: JIRA_URL, JIRA_TOKEN
-// and JIRA_PROJECT_KEYS are required, the others have defaults and bounds. Lists are comma
+// NewSource reads the configuration from the JIRA_* environment variables: JIRA_URL (the site
+// URL), JIRA_EMAIL, JIRA_TOKEN and JIRA_PROJECT_KEYS are required, the others have defaults and
+// bounds. Lists are comma
 // separated; JIRA_DEFINITIONS, JIRA_SLA_DAYS and JIRA_HOURS_CATEGORIES hold JSON objects, because
 // their JQL values contain commas, colons and quotes. JIRA_WEBHOOK_SECRET is required by the
 // webhook only, so a sync runs without it. A configuration error names the variable, never its
@@ -118,8 +131,9 @@
 // Jira sends no component events, and some metrics change with the passing of time alone: at
 // start, the webhook logs the selected mappings it does not keep current, which need a sync.
 //
-// Every item is identified within its site by the site key: the configured base URL without
-// scheme, default port and trailing slash, with a lowercase host. Jira ids are unique only within
+// Every item is identified within its site by the site key: the configured site URL without
+// scheme, default port and trailing slash, with a lowercase host, whatever the authentication
+// method. Jira ids are unique only within
 // one site, so the mappings combine them with the site key.
 //
 // The source passes on no personal data. Projects, components, worklogs and webhook payloads are
@@ -132,7 +146,8 @@
 // User and group pickers, free text, Jira Service Management fields and every unknown field are
 // refused.
 //
-// Errors and log lines never carry the token, the webhook secret, request headers, URL queries,
-// JQL, webhook bodies or response bodies: an error response contributes at most Jira's own error
-// messages, bounded in size, and only their number for a 400, whose messages echo the query.
+// Errors and log lines never carry the token, the email, the webhook secret, request headers, URL
+// queries, JQL, webhook bodies or response bodies: an error response contributes at most Jira's
+// own error messages, bounded in size, and only their number for a 400, whose messages echo the
+// query.
 package jira

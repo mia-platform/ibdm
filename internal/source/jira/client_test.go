@@ -49,7 +49,10 @@ func TestGetJSONSendsAuthenticatedRequest(t *testing.T) {
 	require.Len(t, requests, 1)
 	assert.Equal(t, http.MethodGet, requests[0].method)
 	assert.Equal(t, "/rest/api/2/field", requests[0].path)
-	assert.Equal(t, "Bearer "+testToken, requests[0].header.Get("Authorization"))
+	email, token, ok := (&http.Request{Header: requests[0].header}).BasicAuth()
+	require.True(t, ok, "the credentials are sent with HTTP basic")
+	assert.Equal(t, testEmail, email)
+	assert.Equal(t, testToken, token)
 	assert.Equal(t, "application/json", requests[0].header.Get("Accept"))
 	assert.NotEmpty(t, requests[0].header.Get("User-Agent"))
 }
@@ -60,7 +63,7 @@ func TestGetJSONWithWrongTokenIsRefused(t *testing.T) {
 	fake := newFakeJira(map[string][]fakeResponse{
 		getRoute("/field", nil): {{body: okBody}},
 	})
-	src, _ := newTestSource(t, fake, func(s *settings) { s.token = newCredential("my-other-token") })
+	src, _ := newTestSource(t, fake, func(s *settings) { s.auth.token = newCredential("my-other-token") })
 
 	var out namedValue
 	err := src.client.getJSON(t.Context(), "/field", nil, &out)
@@ -461,7 +464,7 @@ func TestGetJSONTransportErrorsLeaveTheQueryOut(t *testing.T) {
 		server := httptest.NewServer(http.NotFoundHandler())
 		server.Close()
 
-		src, err := newSource(newSettings(server.URL, newCredential(testToken), testProjectKey))
+		src, err := newSource(newSettings(server.URL, testAuth(), testProjectKey))
 		require.NoError(t, err)
 
 		var out namedValue
@@ -508,7 +511,7 @@ func TestGetJSONDecodeError(t *testing.T) {
 func TestGetJSONInvalidRequest(t *testing.T) {
 	t.Parallel()
 
-	c := newClient(newSettings("https://jira.example.com", newCredential(testToken)))
+	c := newClient(newSettings("https://jira.example.com", testAuth()))
 	c.apiRoot = "https://jira.example.com\x7f"
 
 	var out json.RawMessage

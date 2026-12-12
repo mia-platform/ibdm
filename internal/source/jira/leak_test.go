@@ -216,7 +216,7 @@ func TestDecodersDropEveryNotAllowedString(t *testing.T) {
 func TestConnectionCheckLeaksNoString(t *testing.T) {
 	t.Parallel()
 
-	serverInfo := markLeaves(t, dataCenterServerInfo, "deploymentType", "version", "serverTimeZone")
+	serverInfo := markLeaves(t, testServerInfo, "deploymentType", "serverTimeZone")
 	fieldList := markLeaves(t, testFieldList, "[].id", "[].schema.type", "[].schema.items", "[].schema.custom", "[].schema.system")
 	fake := newFakeJira(connectionRoutes(fakeResponse{body: serverInfo}, fakeResponse{body: fieldList}))
 	src, _ := newTestSource(t, fake)
@@ -342,7 +342,7 @@ func TestSignalsLeakNoString(t *testing.T) {
 	secretInvalid := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
 	failing := projectQuery(testProjectID, "("+secretDefinition+") AND labels = failing")
 	fake := newFakeJira(map[string][]fakeResponse{
-		getRoute("/serverInfo", nil):              {{body: dataCenterServerInfo}},
+		getRoute("/serverInfo", nil):              {{body: testServerInfo}},
 		getRoute("/field", nil):                   {{body: markedFieldList(t)}},
 		getRoute("/project/PROJ", nil):            {{body: project}},
 		getRoute("/project/PROJ/components", nil): {{body: components}},

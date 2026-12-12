@@ -136,6 +136,7 @@ func jiraReplacements(t *testing.T, items []map[string]any, upstream *fakeUpstre
 func jiraEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
 	env := catalog.env()
 	env["JIRA_URL"] = upstream.baseURL()
+	env["JIRA_EMAIL"] = "jira-reader@example.com"
 	env["JIRA_TOKEN"] = jiraToken
 	env["JIRA_PROJECT_KEYS"] = "PROJ,OPS"
 	env["JIRA_SLA_DAYS"] = `{"Highest": 2, "High": 7}`

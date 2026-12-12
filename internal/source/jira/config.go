@@ -26,6 +26,7 @@ var (
 
 const (
 	urlEnvName              = "JIRA_URL"
+	emailEnvName            = "JIRA_EMAIL"
 	tokenEnvName            = "JIRA_TOKEN"
 	projectKeysEnvName      = "JIRA_PROJECT_KEYS"
 	definitionsEnvName      = "JIRA_DEFINITIONS"
@@ -65,12 +66,13 @@ const (
 // projectKeyPattern is the form of a Jira project key.
 var projectKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
-// config holds the environment-driven Jira settings. The token and the webhook secret are read
-// straight into credentials, so their values never sit in a plain string. The three variables
+// config holds the environment-driven Jira settings. The email, the token and the webhook secret
+// are read straight into credentials, so their values never sit in a plain string. The three variables
 // holding JQL by name are JSON objects, decoded by resolve: JQL contains commas, colons and quotes
 // that a list syntax could not carry.
 type config struct {
 	URL         string     `env:"JIRA_URL"`
+	Email       credential `env:"JIRA_EMAIL"`
 	Token       credential `env:"JIRA_TOKEN"`
 	ProjectKeys []string   `env:"JIRA_PROJECT_KEYS" envSeparator:","`
 
@@ -148,8 +150,11 @@ func (c config) resolve() (settings, error) {
 	if err := c.checkRequired(); err != nil {
 		return settings{}, err
 	}
-	baseURL := strings.TrimSpace(c.URL)
-	if problem := baseURLProblem(baseURL); problem != "" {
+	if c.Email.isEmpty() {
+		return settings{}, fmt.Errorf("%w: %s", ErrMissingEnvVariable, emailEnvName)
+	}
+	siteURL := strings.TrimSpace(c.URL)
+	if problem := urlProblem(siteURL); problem != "" {
 		return settings{}, fmt.Errorf("%w: %s: %s", ErrInvalidEnvVariable, urlEnvName, problem)
 	}
 
@@ -161,7 +166,7 @@ func (c config) resolve() (settings, error) {
 		return settings{}, err
 	}
 
-	s := newSettings(baseURL, c.Token, projectKeys...)
+	s := newSettings(siteURL, newAPITokenAuth(c.Email, c.Token), projectKeys...)
 	s.httpTimeout = c.HTTPTimeout
 	s.pageSize = c.PageSize
 	s.maxConcurrency = c.MaxConcurrency

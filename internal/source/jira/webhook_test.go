@@ -373,7 +373,7 @@ func TestGetWebhook(t *testing.T) {
 	t.Run("failing connection check", func(t *testing.T) {
 		t.Parallel()
 
-		fake := newFakeJira(connectionRoutes(fakeResponse{body: dataCenterServerInfo}, fakeResponse{status: http.StatusUnauthorized}))
+		fake := newFakeJira(connectionRoutes(fakeResponse{body: testServerInfo}, fakeResponse{status: http.StatusUnauthorized}))
 		src, _ := newTestSource(t, fake, withWebhookSecret)
 		_, err := src.GetWebhook(t.Context(), webhookTypes(), make(chan source.Data))
 		require.ErrorIs(t, err, ErrJiraSource)
@@ -383,7 +383,7 @@ func TestGetWebhook(t *testing.T) {
 	t.Run("hours without a time zone", func(t *testing.T) {
 		t.Parallel()
 
-		serverInfo := `{"version":"11.0.1","versionNumbers":[11,0,1],"deploymentType":"Server"}`
+		serverInfo := `{"deploymentType":"Cloud"}`
 		fake := newFakeJira(withRoutes(webhookRoutes(), connectionRoutes(fakeResponse{body: serverInfo}, fakeResponse{body: testFieldList})))
 		src, _ := newTestSource(t, fake, withWebhookSecret, withHours(defaultHoursCloseDay, nil))
 		_, err := src.GetWebhook(t.Context(), webhookTypes(), make(chan source.Data))
@@ -1415,7 +1415,7 @@ func TestVerifySignature(t *testing.T) {
 func TestWebhookSettings(t *testing.T) {
 	t.Parallel()
 
-	s := newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+	s := newSettings("https://jira.example.com", testAuth(), testProjectKey)
 	assert.Equal(t, "/jira/webhook", s.webhook.path)
 	assert.Equal(t, time.Minute, s.webhook.recomputeDelay)
 	assert.True(t, s.webhook.secret.isEmpty())
@@ -1431,7 +1431,7 @@ func TestWebhookSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			s := newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+			s := newSettings("https://jira.example.com", testAuth(), testProjectKey)
 			tc.change(&s)
 			err := s.validate()
 			require.ErrorIs(t, err, ErrInvalidSettings)
@@ -1442,7 +1442,7 @@ func TestWebhookSettings(t *testing.T) {
 	t.Run("secret is redacted", func(t *testing.T) {
 		t.Parallel()
 
-		s := newSettings("https://jira.example.com", newCredential(testToken), testProjectKey)
+		s := newSettings("https://jira.example.com", testAuth(), testProjectKey)
 		withWebhookSecret(&s)
 		src, err := newSource(s)
 		require.NoError(t, err)
