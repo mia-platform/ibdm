@@ -1,0 +1,37 @@
+{
+  "queries": [
+    {
+      "query": "labels = \"LEAK-jql\"",
+      "errors": [
+        "The value 'LEAK-jql-echo' does not exist for the field 'labels'."
+      ],
+      "warnings": [
+        "LEAK-jql-warning"
+      ]
+    },
+    {
+      "query": "(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)",
+      "structure": {
+        "where": {
+          "clauses": []
+        }
+      }
+    },
+    {
+      "query": "(issuetype = Bug) AND (statusCategory != Done)",
+      "structure": {
+        "where": {
+          "clauses": []
+        }
+      }
+    },
+    {
+      "query": "(labels = security OR level is not EMPTY) AND (statusCategory != Done)",
+      "structure": {
+        "where": {
+          "clauses": []
+        }
+      }
+    }
+  ]
+}

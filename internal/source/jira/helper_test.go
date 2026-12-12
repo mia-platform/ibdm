@@ -6,6 +6,8 @@ package jira
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -52,10 +54,13 @@ type fakeRequest struct {
 	path   string
 	query  url.Values
 	header http.Header
+	body   string
 }
 
 // fakeJira serves canned responses keyed by method, path and, optionally, the encoded query. A
-// route with several responses serves them in order, then repeats the last one. Requests without
+// route with several responses serves them in order, then repeats the last one. A validation
+// of queries with no route of its own is answered query by query: with the body of the route
+// of queryOutcomeRoute when there is one, as valid otherwise. Requests without
 // the test credentials, sent with HTTP basic or as a bearer token, are refused with 401. Every authenticated request is recorded, and
 // so is the peak number of requests in flight at once. When hold is set, every request waits
 // until it is closed.
@@ -90,8 +95,14 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
 	f.mu.Lock()
-	f.requests = append(f.requests, fakeRequest{method: r.Method, path: r.URL.Path, query: r.URL.Query(), header: r.Header.Clone()})
+	f.requests = append(f.requests, fakeRequest{method: r.Method, path: r.URL.Path, query: r.URL.Query(), header: r.Header.Clone(), body: string(body)})
 	f.inFlight++
 	f.peak = max(f.peak, f.inFlight)
 	hold := f.hold
@@ -105,6 +116,9 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if found && len(responses) > 0 {
 		response = responses[min(f.served[key], len(responses)-1)]
 		f.served[key]++
+	}
+	if !found && r.Method == http.MethodPost && r.URL.Path == testAPIRoot+jqlParsePath {
+		response, found = f.parseAnswer(body), true
 	}
 	f.mu.Unlock()
 
@@ -137,6 +151,60 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(response.body))
+}
+
+// queryOutcomeRoute returns the key of the route giving the outcome of jql in a validation: its
+// body is the outcome without the query, such as {"errors":["..."]}.
+func queryOutcomeRoute(jql string) string {
+	return "PARSE " + jql
+}
+
+// parseAnswer answers the validation of the queries of body, a jql/parse request: each query
+// takes the outcome of its route, and is valid when it has none. It must be called with f.mu
+// held.
+func (f *fakeJira) parseAnswer(body []byte) fakeResponse {
+	var request struct {
+		Queries []string `json:"queries"`
+	}
+	if err := json.Unmarshal(body, &request); err != nil || len(request.Queries) == 0 {
+		return fakeResponse{status: http.StatusBadRequest, body: `{"errorMessages":["The request is malformed."]}`}
+	}
+
+	outcomes := make([]map[string]any, 0, len(request.Queries))
+	for _, query := range request.Queries {
+		outcome := map[string]any{"structure": map[string]any{}}
+		if responses, found := f.routes[queryOutcomeRoute(query)]; found && len(responses) > 0 {
+			outcome = map[string]any{}
+			if err := json.Unmarshal([]byte(responses[0].body), &outcome); err != nil {
+				panic(err)
+			}
+		}
+		outcome["query"] = query
+		outcomes = append(outcomes, outcome)
+	}
+	encoded, err := json.Marshal(map[string]any{"queries": outcomes})
+	if err != nil {
+		panic(err)
+	}
+	return fakeResponse{body: string(encoded)}
+}
+
+// parsedQueries returns the queries of every validation request received, one list per request.
+func (f *fakeJira) parsedQueries(t *testing.T) [][]string {
+	t.Helper()
+
+	var batches [][]string
+	for _, request := range f.recorded() {
+		if request.method != http.MethodPost || request.path != testAPIRoot+jqlParsePath {
+			continue
+		}
+		var body struct {
+			Queries []string `json:"queries"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(request.body), &body))
+		batches = append(batches, body.Queries)
+	}
+	return batches
 }
 
 // hasTestCredentials reports whether r carries testEmail and testToken with HTTP basic, or

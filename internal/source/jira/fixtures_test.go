@@ -37,9 +37,10 @@ const (
 	]`
 	testOtherComponentsBody = `[{"id":"10102","name":"infra","project":"OPS","projectId":10001,"archived":false}]`
 
-	// testValidationBody answers the validation of a query.
-	testValidationBody = `{"startAt":0,"maxResults":0,"total":3,"issues":[],"warningMessages":[]}`
-	// testInvalidQueryBody answers the validation of an invalid query: Jira echoes the query.
+	// testInvalidQueryOutcome is the outcome of an invalid query in a validation: Jira echoes
+	// the query.
+	testInvalidQueryOutcome = `{"errors":["Error in the JQL Query: 'my secret words' is not valid."]}`
+	// testInvalidQueryBody answers a request Jira refuses: Jira echoes the query.
 	testInvalidQueryBody = `{"errorMessages":["Error in the JQL Query: 'my secret words' is not valid."],"errors":{}}`
 )
 
@@ -66,26 +67,60 @@ func issueJSON(id int, projectID, projectKey string) string {
 }
 
 // issuePage returns a page of the listing of the work items with ids of the project with
-// projectID and projectKey, starting at startAt in a result set of total items.
-func issuePage(startAt, total int, projectID, projectKey string, ids ...int) string {
+// projectID and projectKey, followed by the page with the token next, the last page when next is
+// empty.
+func issuePage(next, projectID, projectKey string, ids ...int) string {
 	issues := make([]string, 0, len(ids))
 	for _, id := range ids {
 		issues = append(issues, issueJSON(id, projectID, projectKey))
 	}
-	return fmt.Sprintf(`{"startAt":%d,"maxResults":%d,"total":%d,"issues":[%s],"warningMessages":[]}`,
-		startAt, testPageSize, total, strings.Join(issues, ","))
+	return searchPage(next, issues...)
 }
 
-// validationQuery returns the query of the validation of jql.
-func validationQuery(jql string) url.Values {
-	return url.Values{"jql": {jql}, "maxResults": {"0"}, "validateQuery": {"true"}}
+// searchPage returns a page of a search holding issues, followed by the page with the token
+// next, the last page when next is empty.
+func searchPage(next string, issues ...string) string {
+	if next == "" {
+		return fmt.Sprintf(`{"issues":[%s],"isLast":true}`, strings.Join(issues, ","))
+	}
+	return fmt.Sprintf(`{"issues":[%s],"isLast":false,"nextPageToken":%q}`, strings.Join(issues, ","), next)
 }
 
-// listingRoute returns the route of the page at startAt of the listing of the work items that
+// pageToken returns the token of the page with index of a listing, empty for the first page.
+func pageToken(index int) string {
+	if index == 0 {
+		return ""
+	}
+	return fmt.Sprintf("page-token-%d", index)
+}
+
+// searchValues returns the query of the page with token of a search of jql asking for fields
+// with maxResults.
+func searchValues(jql, fields string, maxResults int, token string) url.Values {
+	query := url.Values{
+		"jql":        {jql},
+		"fields":     {fields},
+		"maxResults": {strconv.Itoa(maxResults)},
+	}
+	if token != "" {
+		query.Set("nextPageToken", token)
+	}
+	return query
+}
+
+// listingRoute returns the route of the page with index of the listing of the work items that
 // fragment selects in the project with projectID, asking for fields.
-func listingRoute(projectID, fragment string, startAt int, fields []string) string {
-	return getRoute(searchPath, searchQuery(listingJQL(projectQuery(projectID, fragment), ""), startAt, strings.Join(fields, ",")))
+func listingRoute(projectID, fragment string, index int, fields []string) string {
+	return getRoute(searchPath, searchValues(projectQuery(projectID, fragment), strings.Join(fields, ","), testPageSize, pageToken(index)))
 }
+
+// invalidQuery returns the route answering the validation of jql as invalid.
+func invalidQuery(jql string) map[string][]fakeResponse {
+	return map[string][]fakeResponse{queryOutcomeRoute(jql): {{body: testInvalidQueryOutcome}}}
+}
+
+// parseRoute is the route of every validation of queries.
+var parseRoute = http.MethodPost + " " + testAPIRoot + jqlParsePath + "?" + url.Values{"validation": {"strict"}}.Encode()
 
 // syncRoutes returns the routes of a site with the projects PROJ and OPS, their components and
 // their work items selected by the default query: three in PROJ, over two pages, and one in OPS.
@@ -97,11 +132,9 @@ func syncRoutes() map[string][]fakeResponse {
 		getRoute("/project/PROJ/components", nil): {{body: testProjectComponentsBody}},
 		getRoute("/project/OPS/components", nil):  {{body: testOtherComponentsBody}},
 
-		getRoute(searchPath, validationQuery(defaultIssuesJQL)): {{body: testValidationBody}},
-
-		listingRoute(testProjectID, defaultIssuesJQL, 0, testIssueFields):      {{body: issuePage(0, 3, testProjectID, testProjectKey, 10001, 10002)}},
-		listingRoute(testProjectID, defaultIssuesJQL, 2, testIssueFields):      {{body: issuePage(2, 3, testProjectID, testProjectKey, 10003)}},
-		listingRoute(testOtherProjectID, defaultIssuesJQL, 0, testIssueFields): {{body: issuePage(0, 1, testOtherProjectID, testOtherKey, 10010)}},
+		listingRoute(testProjectID, defaultIssuesJQL, 0, testIssueFields):      {{body: issuePage(pageToken(1), testProjectID, testProjectKey, 10001, 10002)}},
+		listingRoute(testProjectID, defaultIssuesJQL, 1, testIssueFields):      {{body: issuePage("", testProjectID, testProjectKey, 10003)}},
+		listingRoute(testOtherProjectID, defaultIssuesJQL, 0, testIssueFields): {{body: issuePage("", testOtherProjectID, testOtherKey, 10010)}},
 	})
 	return routes
 }
@@ -264,13 +297,13 @@ func entriesWithMessage(t *testing.T, logs, message string) []logEntry {
 	return out
 }
 
-// issueSearches returns the listings of work items among the recorded requests, as their JQL
-// and startAt.
+// issueSearches returns the searches of work items among the recorded requests, as their JQL
+// and page token.
 func issueSearches(fake *fakeJira) []string {
 	var searches []string
 	for _, request := range fake.recorded() {
-		if request.path == testAPIRoot+searchPath && request.query.Get("validateQuery") == "" {
-			searches = append(searches, request.query.Get("jql")+" @"+request.query.Get("startAt"))
+		if request.path == testAPIRoot+searchPath {
+			searches = append(searches, request.query.Get("jql")+" @"+request.query.Get("nextPageToken"))
 		}
 	}
 	return searches

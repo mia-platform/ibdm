@@ -73,8 +73,8 @@
 // succeeded.
 //
 // A metric selects work items with a JQL query and aggregates them: count (the number of work
-// items, read without listing them), oldest (the key, creation time and age in days of the work
-// item created first), countOlderThan (the number of work items older than a number of days, or,
+// items, counted from their ids alone), oldest (the key, creation time and age in days of the work
+// item created first, the lowest id among those created at the same time), countOlderThan (the number of work items older than a number of days, or,
 // grouped by priority, than the service level of each priority in the configuration),
 // countInWindow (the number of work items created or resolved in the last days),
 // averageResolutionDays (the average time to resolution, in days, of the work items resolved in
@@ -86,10 +86,21 @@
 // item when none matches. The metrics of an item sharing a query share its reads.
 //
 // A query may refer to the named fragments of the configuration with ${name} placeholders, and
-// must not hold an ORDER BY clause: the work items of a project are listed in id order, which
-// lets a listing cross the result window of the site. Every distinct query is validated by Jira
-// before the projects are read. Mappings asking for the same read share it, and each item read
-// or computed is emitted once to all of them.
+// must not hold an ORDER BY clause: the source orders the reads that need an order itself. Every
+// query is restricted to one project by its id. The work items are searched with the enhanced
+// search (search/jql), which reports no total and has no result window: a read follows the next
+// page token until the last page. A read with fields asks for the configured page size and takes
+// the pages Jira serves, which may be smaller; a read of ids alone, as for a count, asks for 5000
+// per page, the most Jira serves. A response with warnings fails the read, since its results may
+// be truncated.
+//
+// Every distinct query of the mappings, as resolved before the project restriction, is
+// validated by Jira before the projects are read, with as few calls to the JQL parser as
+// possible (50 queries per call, in strict mode). A query Jira reports errors or warnings for
+// makes the mappings using it invalid; so does a call Jira refuses, for every query it held, and
+// a call that fails leaves its queries unchecked, which also skips their mappings. Mappings
+// asking for the same read share it, and each item read or computed is emitted once to all of
+// them.
 //
 // A sync never stops at the first failure: an invalid mapping is skipped, and a failing read
 // skips only what depends on it. An item of metrics or hours is emitted whole or not at all:
@@ -149,5 +160,6 @@
 // Errors and log lines never carry the token, the email, the webhook secret, request headers, URL
 // queries, JQL, webhook bodies or response bodies: an error response contributes at most Jira's
 // own error messages, bounded in size, and only their number for a 400, whose messages echo the
-// query.
+// query. The same holds for the errors and warnings of the JQL parser and of a search: only
+// their number is kept.
 package jira

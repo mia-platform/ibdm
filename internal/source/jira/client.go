@@ -4,10 +4,12 @@
 package jira
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -50,10 +52,38 @@ func newClient(s settings) *client {
 // JSON body into target. A request refused because of rate limiting is retried, unless Jira says
 // a quota is exhausted. Errors name path, never the query.
 func (c *client) getJSON(ctx context.Context, path string, query url.Values, target any) error {
+	return c.doJSON(ctx, apiRequest{method: http.MethodGet, path: path, query: query}, target)
+}
+
+// postJSON executes a POST request for path, relative to the API root, with query and payload
+// encoded as JSON, and decodes the JSON body of the response into target. Retries and errors are
+// those of getJSON: errors never contain the payload.
+func (c *client) postJSON(ctx context.Context, path string, query url.Values, payload, target any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("failed to encode the request of %s: %w", path, err)
+	}
+	return c.doJSON(ctx, apiRequest{method: http.MethodPost, path: path, query: query, body: body}, target)
+}
+
+// apiRequest is a request for the REST API.
+type apiRequest struct {
+	method string
+	// path is relative to the API root.
+	path  string
+	query url.Values
+	// body is the JSON body, nil for a request without one.
+	body []byte
+}
+
+// doJSON executes request and decodes the JSON body of the response into target, retrying a
+// request refused because of rate limiting unless Jira says a quota is exhausted.
+func (c *client) doJSON(ctx context.Context, request apiRequest, target any) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
+	path := request.path
 
 	for attempt := 1; ; attempt++ {
-		hint, err := c.attempt(ctx, path, query, target)
+		hint, err := c.attempt(ctx, request, target)
 		if err == nil {
 			return nil
 		}
@@ -95,23 +125,30 @@ type retryHint struct {
 	reason string
 }
 
-// attempt executes one GET request for path while holding a slot of the semaphore. On a
-// response that may be retried it returns its status error and what the response says about
-// retrying it.
-func (c *client) attempt(ctx context.Context, path string, query url.Values, target any) (retryHint, error) {
+// attempt executes request once while holding a slot of the semaphore. On a response that may
+// be retried it returns its status error and what the response says about retrying it.
+func (c *client) attempt(ctx context.Context, request apiRequest, target any) (retryHint, error) {
+	path := request.path
 	if err := c.acquire(ctx); err != nil {
 		return retryHint{}, fmt.Errorf("waiting to call %s: %w", path, err)
 	}
 	defer c.release()
 
 	rawURL := c.apiRoot + path
-	if len(query) > 0 {
-		rawURL += "?" + query.Encode()
+	if len(request.query) > 0 {
+		rawURL += "?" + request.query.Encode()
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	var body io.Reader
+	if request.body != nil {
+		body = bytes.NewReader(request.body)
+	}
+	req, err := http.NewRequestWithContext(ctx, request.method, rawURL, body)
 	if err != nil {
 		return retryHint{}, fmt.Errorf("failed to create request for %s", path)
+	}
+	if request.body != nil {
+		req.Header.Set(headerContentType, mediaTypeJSON)
 	}
 
 	resp, err := c.httpClient.Do(req)

@@ -1,0 +1,28 @@
+{
+  "queries": [
+    {
+      "query": "issuetype = Story",
+      "structure": {
+        "where": {
+          "clauses": []
+        }
+      }
+    },
+    {
+      "query": "(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)",
+      "structure": {
+        "where": {
+          "clauses": []
+        }
+      }
+    },
+    {
+      "query": "(issuetype = Bug) AND (statusCategory != Done)",
+      "structure": {
+        "where": {
+          "clauses": []
+        }
+      }
+    }
+  ]
+}

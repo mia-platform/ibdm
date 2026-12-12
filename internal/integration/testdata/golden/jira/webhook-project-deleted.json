@@ -43,22 +43,13 @@
     },
     {
       "method": "GET",
-      "path": "/rest/api/2/search",
-      "query": "jql=%28issuetype+%3D+Bug%29+AND+%28statusCategory+%21%3D+Done%29&maxResults=0&validateQuery=true"
-    },
-    {
-      "method": "GET",
-      "path": "/rest/api/2/search",
-      "query": "jql=%28issuetype+%3D+Bug%29+AND+%28statusCategory+%21%3D+Done%29+AND+%28priority+%3D+Highest%29&maxResults=0&validateQuery=true"
-    },
-    {
-      "method": "GET",
-      "path": "/rest/api/2/search",
-      "query": "jql=%28labels+%3D+security+OR+level+is+not+EMPTY%29+AND+%28statusCategory+%21%3D+Done%29&maxResults=0&validateQuery=true"
-    },
-    {
-      "method": "GET",
       "path": "/rest/api/2/serverInfo"
+    },
+    {
+      "method": "POST",
+      "path": "/rest/api/2/jql/parse",
+      "query": "validation=strict",
+      "body": "{\"queries\":[\"(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)\",\"(issuetype = Bug) AND (statusCategory != Done)\",\"(labels = security OR level is not EMPTY) AND (statusCategory != Done)\"]}"
     }
   ]
 }

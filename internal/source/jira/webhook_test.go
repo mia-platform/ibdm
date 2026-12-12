@@ -166,7 +166,6 @@ func webhookRoutes(overrides ...map[string][]fakeResponse) map[string][]fakeResp
 	january := newHoursMonth(2026, time.January, mustLocation(testTimeZone))
 	routes := syncRoutes()
 	for _, extra := range []map[string][]fakeResponse{
-		validationRoutes(testSignalsJQL, testNarrowJQL),
 		issueReadRoute(testIssueID, testIssueFields, issueJSON(testIssueID, testProjectID, testProjectKey)),
 		issueProjectRoute(testIssueID, testProjectID, testProjectKey),
 		countRoute(membershipQuery(defaultIssuesJQL), 1),
@@ -394,7 +393,7 @@ func TestGetWebhook(t *testing.T) {
 		t.Parallel()
 
 		fake := newFakeJira(withRoutes(webhookRoutes(), map[string][]fakeResponse{
-			getRoute(searchPath, validationQuery(defaultIssuesJQL)): {rateLimitedResponse},
+			parseRoute: {rateLimitedResponse},
 		}))
 		src, _ := newTestSource(t, fake, withWebhookSecret)
 		_, err := src.GetWebhook(t.Context(), webhookTypes(), make(chan source.Data))
@@ -512,9 +511,9 @@ func TestWebhookEvents(t *testing.T) {
 	t.Parallel()
 
 	issueRead := requestPath(issuePath+"10001", url.Values{"fields": {strings.Join(testIssueFields, ",")}})
-	membership := requestPath(searchPath, url.Values{"jql": {membershipQuery(defaultIssuesJQL)}, "maxResults": {"0"}})
+	membership := requestPath(searchPath, url.Values{"jql": {membershipQuery(defaultIssuesJQL)}, "fields": {idField}, "maxResults": {"5000"}})
 	projectRead := requestPath(issuePath+"10001", url.Values{"fields": {fieldProject}})
-	signalsCount := requestPath(searchPath, url.Values{"jql": {projectQuery(testProjectID, testSignalsJQL)}, "maxResults": {"0"}})
+	signalsCount := requestPath(searchPath, url.Values{"jql": {projectQuery(testProjectID, testSignalsJQL)}, "fields": {idField}, "maxResults": {"5000"}})
 	worklogRead := issuePath + "10001" + worklogPath + "?"
 
 	signalsAndHours := []sent{
@@ -1236,7 +1235,7 @@ func TestWebhookEventFailures(t *testing.T) {
 		t.Parallel()
 
 		failing := map[string][]fakeResponse{
-			getRoute(searchPath, url.Values{"jql": {membershipQuery(defaultIssuesJQL)}, "maxResults": {"0"}}): {failingResponse},
+			idRoute(membershipQuery(defaultIssuesJQL), ""): {failingResponse},
 		}
 		h := newWebhookHarness(t, webhookRoutes(failing), webhookTypes())
 		h.deliver(issueEvent(eventIssueUpdated, testIssueID, testProjectID, testProjectKey))
@@ -1261,8 +1260,8 @@ func TestWebhookEventFailures(t *testing.T) {
 		t.Parallel()
 
 		failing := map[string][]fakeResponse{
-			getRoute(searchPath, url.Values{"jql": {projectQuery(testProjectID, testSignalsJQL)}, "maxResults": {"0"}}): {failingResponse},
-			worklogRouteKey(testIssueID): {failingResponse},
+			idRoute(projectQuery(testProjectID, testSignalsJQL), ""): {failingResponse},
+			worklogRouteKey(testIssueID):                             {failingResponse},
 		}
 		h := newWebhookHarness(t, webhookRoutes(failing), webhookTypes())
 		h.deliver(issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey))
@@ -1284,8 +1283,8 @@ func TestWebhookEventFailures(t *testing.T) {
 
 		types := map[string]source.MappingExtras{qualitySignalsType: {"per-component": {"scope": "component", "metrics": qualityMapping["metrics"]}}}
 		failing := map[string][]fakeResponse{
-			getRoute(searchPath, url.Values{"jql": {projectQuery(testProjectID, testSignalsJQL) + " AND component = 10100"}, "maxResults": {"0"}}): {failingResponse},
-			getRoute(searchPath, url.Values{"jql": {projectQuery(testProjectID, testSignalsJQL) + " AND component = 10101"}, "maxResults": {"0"}}): {{body: `{"total":1}`}},
+			idRoute(projectQuery(testProjectID, testSignalsJQL)+" AND component = 10100", ""): {failingResponse},
+			idRoute(projectQuery(testProjectID, testSignalsJQL)+" AND component = 10101", ""): {{body: `{"total":1}`}},
 		}
 		h := newWebhookHarness(t, webhookRoutes(failing), types)
 		h.deliver(issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey))

@@ -157,13 +157,14 @@ type syncRun struct {
 	// hoursWindow holds the months whose hours the sync computes, fixed when it starts so that
 	// every project gets the same months.
 	hoursWindow hoursWindow
-	// validated holds the outcome of the validation of every query, so that each distinct
-	// query is validated once. Only the preparation, which runs alone, reads and writes it.
+	// validated holds the outcome of the validation of every distinct query of the mappings.
+	// Only the preparation, which runs alone, reads and writes it.
 	validated map[string]error
 }
 
-// prepare validates the mappings of the requested data types. An invalid mapping is logged,
-// collected and left out of the reads.
+// prepare validates the mappings of the requested data types. The mappings are resolved first,
+// then every distinct query they hold is validated by Jira, in as few calls as possible. An
+// invalid mapping is logged, collected and left out of the reads.
 func (r *syncRun) prepare(ctx context.Context, typesToSync map[string]source.MappingExtras) syncReads {
 	var reads syncReads
 	if extras, ok := typesToSync[projectType]; ok {
@@ -173,18 +174,23 @@ func (r *syncRun) prepare(ctx context.Context, typesToSync map[string]source.Map
 		reads.component = r.prepareEntity(componentType, extras)
 	}
 	if extras, ok := typesToSync[issueType]; ok {
-		reads.issues = r.prepareIssues(ctx, extras)
+		reads.issues = r.resolveIssues(ctx, extras)
 	}
 	for _, dataType := range signalsTypes {
-		extras, ok := typesToSync[dataType]
-		if !ok || ctx.Err() != nil {
-			continue
+		if extras, ok := typesToSync[dataType]; ok {
+			reads.signals = append(reads.signals, r.resolveSignals(dataType, extras)...)
 		}
-		reads.signals = append(reads.signals, r.prepareSignals(ctx, dataType, extras)...)
 	}
-	if extras, ok := typesToSync[worklogTotalType]; ok && r.source.hours.enabled && ctx.Err() == nil {
-		reads.hours = r.prepareHours(ctx, extras)
+	if extras, ok := typesToSync[worklogTotalType]; ok && r.source.hours.enabled {
+		reads.hours = r.resolveHours(extras)
 	}
+
+	if stopped := r.validateQueries(ctx, reads.queries()); stopped {
+		return syncReads{}
+	}
+	reads.issues = r.validIssues(reads.issues)
+	reads.signals = r.validSignals(reads.signals)
+	reads.hours = r.validHours(reads.hours)
 	return reads
 }
 
@@ -208,9 +214,9 @@ func (r *syncRun) prepareEntity(dataType string, extras source.MappingExtras) em
 	return emission{enabled: true, targets: extras.Target(valid)}
 }
 
-// prepareIssues validates the mappings of the issue data type and groups those asking for the same
-// read. Every distinct query is validated by Jira once.
-func (r *syncRun) prepareIssues(ctx context.Context, extras source.MappingExtras) []issueGroup {
+// resolveIssues resolves the mappings of the issue data type and groups those asking for the
+// same read. Their queries are not validated yet.
+func (r *syncRun) resolveIssues(ctx context.Context, extras source.MappingExtras) []issueGroup {
 	names := extras.Names()
 	if len(names) == 0 {
 		// A data type requested without mappings reads with the configuration alone.
@@ -237,52 +243,10 @@ func (r *syncRun) prepareIssues(ctx context.Context, extras source.MappingExtras
 	groups := make([]issueGroup, 0, len(keys))
 	for _, key := range keys {
 		group := pending[key]
-		var err error
-		if group.query.jql != "" {
-			var stopped bool
-			if stopped, err = r.validateQuery(ctx, issueType, group.query.jql); stopped {
-				return nil
-			}
-		}
-		if err == nil {
-			group.targets = extras.Target(group.mappings)
-			groups = append(groups, *group)
-			continue
-		}
-		for _, name := range group.mappings {
-			r.invalidMapping(issueType, name, queryValidationError(err))
-		}
+		group.targets = extras.Target(group.mappings)
+		groups = append(groups, *group)
 	}
 	return groups
-}
-
-// validateQuery asks Jira to validate jql, a resolved query of a mapping of dataType, once per
-// sync, and returns the outcome. It returns true when the sync must stop instead: a Retry-After
-// above the maximum wait stops it, and so does a cancellation.
-func (r *syncRun) validateQuery(ctx context.Context, dataType, jql string) (bool, error) {
-	if err, done := r.validated[jql]; done {
-		return false, err
-	}
-
-	err := r.source.client.validateJQL(ctx, jql)
-	switch {
-	case errors.Is(err, ErrRateLimited):
-		r.stop("", dataType, fmt.Errorf("validating the queries: %w", err))
-		return true, nil
-	case ctx.Err() != nil:
-		return true, nil
-	}
-	r.validated[jql] = err
-	return false, err
-}
-
-// queryValidationError describes a failed validation of a query: Jira refuses an invalid query
-// with a 400, any other failure leaves the query unchecked.
-func queryValidationError(err error) error {
-	if code, ok := statusCode(err); ok && code == http.StatusBadRequest {
-		return fmt.Errorf("the query is invalid: %w", err)
-	}
-	return fmt.Errorf("the query cannot be validated: %w", err)
 }
 
 // syncProjects reads the configured projects on at most maxConcurrency workers, and returns

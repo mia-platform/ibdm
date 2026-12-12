@@ -186,3 +186,38 @@ func TestOldestAgeIsNeverNegative(t *testing.T) {
 	value, _ := oldest.value(nil, defaultMaxGroups)
 	assert.Equal(t, map[string]any{"key": "PROJ-1", "created": "2026-01-15T11:00:00Z", "ageDays": 0}, value)
 }
+
+func TestMetricStateBreaksTiesByID(t *testing.T) {
+	t.Parallel()
+
+	// A search returns its work items in no defined order: among work items with the same date,
+	// the one with the lowest id is reported, whatever the order they arrive in.
+	same := &jiraTime{Time: testFixedTime.Add(-24 * time.Hour)}
+	later := &jiraTime{Time: testFixedTime}
+	items := []issueValues{
+		{ID: "10020", Key: "PROJ-20", Created: same, Updated: same},
+		{ID: "9999", Key: "PROJ-9", Created: later, Updated: later},
+		{ID: "10003", Key: "PROJ-3", Created: same, Updated: later},
+		{ID: "10100", Key: "PROJ-100", Created: same, Updated: later},
+	}
+
+	for _, order := range [][]int{{0, 1, 2, 3}, {3, 2, 1, 0}, {1, 3, 0, 2}} {
+		oldest := newMetricState(&metricSpec{Aggregation: aggregationOldest}, testFixedTime)
+		latest := newMetricState(&metricSpec{Aggregation: aggregationLastUpdated}, testFixedTime)
+		for _, i := range order {
+			oldest.add(items[i])
+			latest.add(items[i])
+		}
+		assert.Equal(t, "PROJ-3", oldest.first.Key, "oldest, order %v", order)
+		assert.Equal(t, "PROJ-9", latest.first.Key, "latest, order %v", order)
+	}
+}
+
+func TestComesFirst(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, comesFirst(-1, "10002", "10001"), "an earlier date wins over the id")
+	assert.False(t, comesFirst(1, "10001", "10002"), "a later date loses over the id")
+	assert.True(t, comesFirst(0, "9999", "10001"), "ids compare as numbers")
+	assert.False(t, comesFirst(0, "10001", "10001"))
+}

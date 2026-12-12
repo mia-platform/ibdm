@@ -1,0 +1,12 @@
+{
+  "queries": [
+    {
+      "query": "labels = training",
+      "structure": {
+        "where": {
+          "clauses": []
+        }
+      }
+    }
+  ]
+}

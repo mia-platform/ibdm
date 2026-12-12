@@ -314,9 +314,9 @@ func intValue(value any) (int, bool) {
 	}
 }
 
-// prepareSignals validates the mappings of a signals data type and groups those whose specs
-// are the same. Every distinct query is validated by Jira once per sync.
-func (r *syncRun) prepareSignals(ctx context.Context, dataType string, extras source.MappingExtras) []signalsGroup {
+// resolveSignals resolves the mappings of a signals data type and groups those whose specs are
+// the same. Their queries are not validated yet.
+func (r *syncRun) resolveSignals(dataType string, extras source.MappingExtras) []signalsGroup {
 	names := extras.Names()
 	if len(names) == 0 {
 		r.invalidMapping(dataType, "", errNoMetrics)
@@ -343,35 +343,10 @@ func (r *syncRun) prepareSignals(ctx context.Context, dataType string, extras so
 	groups := make([]signalsGroup, 0, len(keys))
 	for _, key := range keys {
 		group := pending[key]
-		metric, stopped, err := r.validateMetrics(ctx, dataType, group.spec)
-		if stopped {
-			return nil
-		}
-		if err == nil {
-			group.targets = extras.Target(group.mappings)
-			groups = append(groups, *group)
-			continue
-		}
-		for _, name := range group.mappings {
-			r.invalidMapping(dataType, name, fmt.Errorf("metric %s: %w", metric, queryValidationError(err)))
-		}
+		group.targets = extras.Target(group.mappings)
+		groups = append(groups, *group)
 	}
 	return groups
-}
-
-// validateMetrics validates the query of every metric of spec. It returns the name of the
-// first metric whose query fails with its error, or true when the sync must stop.
-func (r *syncRun) validateMetrics(ctx context.Context, dataType string, spec signalsSpec) (string, bool, error) {
-	for _, metric := range spec.Metrics {
-		stopped, err := r.validateQuery(ctx, dataType, metric.JQL)
-		if stopped {
-			return "", true, nil
-		}
-		if err != nil {
-			return metric.Name, false, err
-		}
-	}
-	return "", false, nil
 }
 
 // signalsOutcome is the result of one signals item: its values when every metric succeeded,

@@ -1,8 +1,5 @@
 {
-  "expand": "names,schema",
-  "startAt": 0,
-  "maxResults": 100,
-  "total": 2,
+  "isLast": true,
   "issues": [
     {
       "expand": "operations,versionedRepresentations,editmeta,changelog,renderedFields",
@@ -172,6 +169,5 @@
         "customfield_10014": "LEAK-notes-proj4"
       }
     }
-  ],
-  "warningMessages": []
+  ]
 }

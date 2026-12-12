@@ -14,28 +14,30 @@ import (
 )
 
 const (
-	searchPath = "/search"
+	searchPath = "/search/jql"
 
-	queryJQL        = "jql"
-	queryStartAt    = "startAt"
-	queryMaxResults = "maxResults"
-	queryFields     = "fields"
+	queryJQL             = "jql"
+	queryMaxResults      = "maxResults"
+	queryFields          = "fields"
+	queryNextPageToken   = "nextPageToken"
+	queryReconcileIssues = "reconcileIssues"
 
-	// idField is the field asked for when a listing needs no other field, so that Jira never
-	// falls back to its default field set.
+	// idField is the field asked for when a search needs no other field, so that Jira never
+	// falls back to a default field set.
 	idField = "id"
 
-	// defaultResultWindow is how many results of one query Jira serves by default before
-	// refusing to page further, used when the response does not report its own window.
-	defaultResultWindow = 10000
-
-	// idOrder sorts the results of a listing by id, which lets the listing continue past the
-	// result window with a condition on the last id read.
-	idOrder = "ORDER BY id ASC"
+	// idPageSize is the page size of a search asking for ids only: the largest page Jira serves,
+	// and only to such searches.
+	idPageSize = 5000
 )
 
-// pageInfo is the paging part of a Jira response paged by startAt and maxResults. Some
-// endpoints report the end with isLast, the others only with total.
+// errRepeatedPageToken is returned by a search whose response hands back the page token of the
+// page just read: following it would never end.
+var errRepeatedPageToken = errors.New("jira returned the same page token twice")
+
+// pageInfo is the paging part of a Jira response paged by startAt and maxResults, as the
+// listings other than the work item search are. Some endpoints report the end with isLast, the
+// others only with total.
 type pageInfo struct {
 	StartAt    int   `json:"startAt"`
 	MaxResults int   `json:"maxResults"`
@@ -58,13 +60,23 @@ func (p pageInfo) next(count int) (int, bool) {
 	return next, next < p.Total
 }
 
-// searchResponse is a page of a work item search.
+// searchResponse is a page of a work item search. The search reports no total: the last page has
+// isLast set, or no next page token.
 type searchResponse struct {
-	pageInfo
+	Issues        []json.RawMessage `json:"issues"`
+	IsLast        bool              `json:"isLast"`
+	NextPageToken string            `json:"nextPageToken"`
+	// Warnings are kept only to be counted: they may quote the query.
+	Warnings []json.RawMessage `json:"warnings"`
+}
 
-	Issues          []json.RawMessage `json:"issues"`
-	WarningMessages []string          `json:"warningMessages"`
-	MaxResultWindow int               `json:"maxResultWindow"`
+// warningsError returns the error of a search response with warnings, nil when it has none. The
+// error holds only their number.
+func (r searchResponse) warningsError() error {
+	if len(r.Warnings) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w (%d warnings)", errSearchWarnings, len(r.Warnings))
 }
 
 // issueID is the id of a work item in a search result.
@@ -72,89 +84,107 @@ type issueID struct {
 	ID string `json:"id"`
 }
 
-// searchIssues lists the work items matching jql, which must not hold an ORDER BY clause,
-// asking for fields, and calls yield with every page of results, in id order. The listing pages
-// with startAt while the next page stays within the result window of the site, then continues
-// with a new query restricted to the ids after the last one read, so it can cross any number
-// of results. A response with warnings is an error: Jira ignored part of the query. Errors never
-// contain the query.
-func (c *client) searchIssues(ctx context.Context, jql string, fields []string, yield func([]json.RawMessage) error) error {
-	if len(fields) == 0 {
-		fields = []string{idField}
-	}
+// issueSearch is a work item search.
+type issueSearch struct {
+	jql    string
+	fields []string
+	// maxResults is the page size asked for. Jira may serve fewer work items per page.
+	maxResults int
+	// reconcile lists the ids of work items the search must see in their latest state, even
+	// before the search index catches up with them.
+	reconcile []string
+}
 
-	window := defaultResultWindow
-	afterID := ""
-	startAt := 0
+// values returns the query of the page of s with token, the first page when token is empty.
+func (s issueSearch) values(token string) url.Values {
+	query := url.Values{}
+	query.Set(queryJQL, s.jql)
+	query.Set(queryFields, strings.Join(s.fields, ","))
+	query.Set(queryMaxResults, strconv.Itoa(s.maxResults))
+	for _, id := range s.reconcile {
+		query.Add(queryReconcileIssues, id)
+	}
+	if token != "" {
+		query.Set(queryNextPageToken, token)
+	}
+	return query
+}
+
+// search runs s and calls yield with every page of work items, following the next page token
+// until Jira reports the last page. A response with warnings is an error: Jira may have
+// truncated the results. Errors never contain the query.
+func (c *client) search(ctx context.Context, s issueSearch, yield func([]json.RawMessage) error) error {
+	token := ""
 	for {
-		query := url.Values{}
-		query.Set(queryJQL, listingJQL(jql, afterID))
-		query.Set(queryStartAt, strconv.Itoa(startAt))
-		query.Set(queryMaxResults, strconv.Itoa(c.pageSize))
-		query.Set(queryFields, strings.Join(fields, ","))
-
 		var page searchResponse
-		if err := c.getJSON(ctx, searchPath, query, &page); err != nil {
+		if err := c.getJSON(ctx, searchPath, s.values(token), &page); err != nil {
 			return err
 		}
-		if len(page.WarningMessages) > 0 {
-			return fmt.Errorf("%w (%d warnings)", errSearchWarnings, len(page.WarningMessages))
-		}
-		if page.MaxResultWindow > 0 {
-			window = page.MaxResultWindow
+		if err := page.warningsError(); err != nil {
+			return err
 		}
 
-		next, more := page.next(len(page.Issues))
-		if len(page.Issues) == 0 {
+		if len(page.Issues) > 0 {
+			if err := yield(page.Issues); err != nil {
+				return err
+			}
+		}
+
+		if page.IsLast || page.NextPageToken == "" {
 			return nil
 		}
-
-		lastID, err := lastIssueID(page.Issues)
-		if err != nil {
-			return err
+		if page.NextPageToken == token {
+			return errRepeatedPageToken
 		}
-		if err := yield(page.Issues); err != nil {
-			return err
-		}
-
-		switch {
-		case !more:
-			return nil
-		case next+c.pageSize > window:
-			// The next page would cross the result window: continue after the last id read.
-			afterID = lastID
-			startAt = 0
-		default:
-			startAt = next
-		}
+		token = page.NextPageToken
 	}
 }
 
-// listingJQL returns jql sorted by id and, when afterID is set, restricted to the ids after it.
-func listingJQL(jql, afterID string) string {
-	var conditions []string
-	if strings.TrimSpace(jql) != "" {
-		conditions = append(conditions, "("+jql+")")
+// searchIssues lists the work items matching jql, asking for fields, and calls yield with every
+// page of results, in the order Jira returns them. A listing asking for fields uses the
+// configured page size; one asking for no field reads ids only, with the largest page Jira
+// serves. A response with warnings is an error. Errors never contain the query.
+func (c *client) searchIssues(ctx context.Context, jql string, fields []string, yield func([]json.RawMessage) error) error {
+	s := issueSearch{jql: jql, fields: fields, maxResults: c.pageSize}
+	if len(fields) == 0 {
+		s.fields = []string{idField}
+		s.maxResults = idPageSize
 	}
-	if afterID != "" {
-		conditions = append(conditions, "id > "+afterID)
-	}
-
-	if len(conditions) == 0 {
-		return idOrder
-	}
-	return strings.Join(conditions, " AND ") + " " + idOrder
+	return c.search(ctx, s, yield)
 }
 
-// lastIssueID returns the id of the last work item of a page. The id must be a number, as it is
-// written into the next query.
-func lastIssueID(issues []json.RawMessage) (string, error) {
-	var last issueID
-	if err := json.Unmarshal(issues[len(issues)-1], &last); err != nil {
-		return "", fmt.Errorf("failed to decode the id of a work item: %w", err)
+// countIssues returns the number of work items matching jql, reading their ids only: Jira reports
+// no total, so a count of n work items takes n/idPageSize pages, rounded up. The work items with
+// the ids in reconcile are counted in their latest state. A response with warnings is an error:
+// the count would be wrong. Errors never contain the query.
+func (c *client) countIssues(ctx context.Context, jql string, reconcile ...string) (int, error) {
+	s := issueSearch{jql: jql, fields: []string{idField}, maxResults: idPageSize, reconcile: reconcile}
+
+	total := 0
+	err := c.search(ctx, s, func(page []json.RawMessage) error {
+		total += len(page)
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
-	if _, err := strconv.ParseUint(last.ID, 10, 64); err != nil {
-		return "", errors.New("the id of a work item is not a number")
+	return total, nil
+}
+
+// firstIssue returns the first work item matching jql, which holds its order, with field, or
+// nil when none matches. Errors never contain the query.
+func (c *client) firstIssue(ctx context.Context, jql, field string) (json.RawMessage, error) {
+	s := issueSearch{jql: jql, fields: []string{field}, maxResults: 1}
+
+	var page searchResponse
+	if err := c.getJSON(ctx, searchPath, s.values(""), &page); err != nil {
+		return nil, err
 	}
-	return last.ID, nil
+	if err := page.warningsError(); err != nil {
+		return nil, err
+	}
+	if len(page.Issues) == 0 {
+		return nil, nil
+	}
+	return page.Issues[0], nil
 }

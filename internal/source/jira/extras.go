@@ -11,7 +11,6 @@ import (
 	"maps"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/mia-platform/ibdm/internal/source"
@@ -24,7 +23,11 @@ const (
 	// ones, by id or by name.
 	extraFields = "fields"
 
-	queryValidateQuery = "validateQuery"
+	jqlParsePath     = "/jql/parse"
+	queryValidation  = "validation"
+	validationStrict = "strict"
+	// maxParsedQueries is the largest number of queries validated in one call.
+	maxParsedQueries = 50
 )
 
 // extraKeys lists, for every data type, the extra keys its mappings may declare. A key absent
@@ -49,6 +52,16 @@ var (
 	// errInvalidExtraValue is wrapped in the error of a mapping declaring an extra key with a
 	// value of the wrong type.
 	errInvalidExtraValue = errors.New("invalid extra value")
+	// errInvalidQuery is wrapped in the error of a query Jira refuses when validating it.
+	errInvalidQuery = errors.New("jira refused the query")
+	// errQueryWarnings is wrapped in the error of a query Jira validates with warnings: it would
+	// ignore part of the query.
+	errQueryWarnings = errors.New("jira validated the query with warnings")
+	// errParseMismatch is returned when Jira does not answer for every query it was asked to
+	// validate.
+	errParseMismatch = errors.New("jira did not validate every query")
+	// errNotValidated is the outcome of a query that was never validated.
+	errNotValidated = errors.New("the query was not validated")
 )
 
 // checkExtraKeys returns an error naming every key of extra that dataType does not read.
@@ -146,20 +159,50 @@ func stringList(value any) ([]string, bool) {
 	}
 }
 
-// validateJQL asks Jira to validate jql, a resolved query, without reading any work item. A query
-// Jira refuses returns its status error, which holds only the number of Jira's messages.
-func (c *client) validateJQL(ctx context.Context, jql string) error {
-	query := url.Values{}
-	query.Set(queryJQL, jql)
-	query.Set(queryMaxResults, "0")
-	query.Set(queryValidateQuery, strconv.FormatBool(true))
+// parsedQuery is the outcome of the validation of one query. The errors and warnings are kept
+// only to be counted: they quote the query.
+type parsedQuery struct {
+	Errors   []json.RawMessage `json:"errors"`
+	Warnings []json.RawMessage `json:"warnings"`
+}
 
-	var page searchResponse
-	if err := c.getJSON(ctx, searchPath, query, &page); err != nil {
-		return err
+// err returns the error of an invalid query, nil for a valid one. A query with warnings is
+// refused too: Jira would ignore part of it. The error holds only the number of messages.
+func (q parsedQuery) err() error {
+	switch {
+	case len(q.Errors) > 0:
+		return fmt.Errorf("%w (%d errors)", errInvalidQuery, len(q.Errors))
+	case len(q.Warnings) > 0:
+		return fmt.Errorf("%w (%d warnings)", errQueryWarnings, len(q.Warnings))
+	default:
+		return nil
 	}
-	if len(page.WarningMessages) > 0 {
-		return fmt.Errorf("%w (%d warnings)", errSearchWarnings, len(page.WarningMessages))
+}
+
+// parseJQL asks Jira to validate queries, at most maxParsedQueries resolved queries, in one call
+// without reading any work item, and returns the outcome of every query, in order: nil for a
+// valid query, the error of an invalid one. A call that fails returns its error alone. Errors
+// never contain a query or Jira's messages about it.
+func (c *client) parseJQL(ctx context.Context, queries []string) ([]error, error) {
+	query := url.Values{}
+	query.Set(queryValidation, validationStrict)
+
+	var response struct {
+		Queries []parsedQuery `json:"queries"`
 	}
-	return nil
+	payload := struct {
+		Queries []string `json:"queries"`
+	}{Queries: queries}
+	if err := c.postJSON(ctx, jqlParsePath, query, payload, &response); err != nil {
+		return nil, err
+	}
+	if len(response.Queries) != len(queries) {
+		return nil, fmt.Errorf("%w: %d outcomes for %d queries", errParseMismatch, len(response.Queries), len(queries))
+	}
+
+	outcomes := make([]error, 0, len(queries))
+	for _, parsed := range response.Queries {
+		outcomes = append(outcomes, parsed.err())
+	}
+	return outcomes, nil
 }

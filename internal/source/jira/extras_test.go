@@ -4,7 +4,9 @@
 package jira
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -144,25 +146,80 @@ func TestIssueQueryKey(t *testing.T) {
 	assert.NotEqual(t, key(source.Extra{}), key(source.Extra{"jql": "${bug}"}))
 }
 
-func TestValidateJQL(t *testing.T) {
+func TestParseJQL(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeJira(map[string][]fakeResponse{
-		getRoute(searchPath, validationQuery("issuetype = Bug")):  {{body: testValidationBody}},
-		getRoute(searchPath, validationQuery("issuetype = Epic")): {{body: `{"total":0,"issues":[],"warningMessages":["my secret words"]}`}},
-		getRoute(searchPath, validationQuery("my secret words")):  {{status: http.StatusBadRequest, body: testInvalidQueryBody}},
+		queryOutcomeRoute("my secret words"):  {{body: testInvalidQueryOutcome}},
+		queryOutcomeRoute("issuetype = Epic"): {{body: `{"warnings":["The value 'my secret words' does not exist for the field 'issuetype'."]}`}},
 	})
 	src, _ := newTestSource(t, fake)
 
-	require.NoError(t, src.client.validateJQL(t.Context(), "issuetype = Bug"))
+	outcomes, err := src.client.parseJQL(t.Context(), []string{"issuetype = Bug", "my secret words", "issuetype = Epic"})
+	require.NoError(t, err)
+	require.Len(t, outcomes, 3)
+	require.NoError(t, outcomes[0])
+	require.ErrorIs(t, outcomes[1], errInvalidQuery)
+	assert.EqualError(t, outcomes[1], "jira refused the query (1 errors)")
+	require.ErrorIs(t, outcomes[2], errQueryWarnings)
+	assert.EqualError(t, outcomes[2], "jira validated the query with warnings (1 warnings)")
 
-	err := src.client.validateJQL(t.Context(), "issuetype = Epic")
-	require.ErrorIs(t, err, errSearchWarnings)
-	assert.NotContains(t, err.Error(), "my secret words")
+	requests := fake.recorded()
+	require.Len(t, requests, 1)
+	assert.Equal(t, http.MethodPost, requests[0].method)
+	assert.Equal(t, testAPIRoot+"/jql/parse", requests[0].path)
+	assert.Equal(t, url.Values{"validation": {"strict"}}, requests[0].query)
+	assert.Equal(t, "application/json", requests[0].header.Get("Content-Type"))
+	assert.JSONEq(t, `{"queries":["issuetype = Bug","my secret words","issuetype = Epic"]}`, requests[0].body)
+}
 
-	err = src.client.validateJQL(t.Context(), "my secret words")
-	code, ok := statusCode(err)
-	require.True(t, ok)
-	assert.Equal(t, http.StatusBadRequest, code)
-	assert.NotContains(t, err.Error(), "my secret words")
+func TestParseJQLFailures(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		response fakeResponse
+		target   error
+		expected string
+	}{
+		"a malformed request keeps only the count": {
+			response: fakeResponse{status: http.StatusBadRequest, body: testInvalidQueryBody},
+			expected: "jira API returned status 400 for /jql/parse: invalid request (1 error)",
+		},
+		"an outcome missing": {
+			response: fakeResponse{body: `{"queries":[{"query":"my secret words","errors":["my secret words"]}]}`},
+			target:   errParseMismatch,
+			expected: "jira did not validate every query: 1 outcomes for 2 queries",
+		},
+		"a server failure": {
+			response: failingResponse,
+			expected: "jira API returned status 500 for /jql/parse",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			src, _ := newTestSource(t, newFakeJira(map[string][]fakeResponse{parseRoute: {tc.response}}), func(s *settings) {
+				s.retry.maxAttempts = 1
+			})
+
+			outcomes, err := src.client.parseJQL(t.Context(), []string{"my secret words", "issuetype = Bug"})
+			require.Error(t, err)
+			assert.Nil(t, outcomes)
+			if tc.target != nil {
+				require.ErrorIs(t, err, tc.target)
+			}
+			assert.Contains(t, err.Error(), tc.expected)
+			assert.NotContains(t, err.Error(), "my secret words")
+		})
+	}
+}
+
+func TestParsedQueryErr(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, parsedQuery{}.err())
+	assert.EqualError(t, parsedQuery{Errors: []json.RawMessage{[]byte(`"a"`), []byte(`"b"`)}, Warnings: []json.RawMessage{[]byte(`"c"`)}}.err(),
+		"jira refused the query (2 errors)", "errors win over warnings")
 }

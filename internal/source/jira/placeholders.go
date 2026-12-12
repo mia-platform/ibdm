@@ -19,8 +19,8 @@ const (
 // placeholderPattern matches a placeholder, ${name}, capturing its name.
 var placeholderPattern = regexp.MustCompile(`\$\{([^}]*)\}`)
 
-// orderByPattern matches an ORDER BY clause. The listings sort the work items by id themselves,
-// so a query must not choose its own order.
+// orderByPattern matches an ORDER BY clause. The source appends its own order to the reads that
+// need one (the oldest and the latest work item), so a query must not choose its own.
 var orderByPattern = regexp.MustCompile(`(?i)\border\s+by\b`)
 
 var (

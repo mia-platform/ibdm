@@ -27,7 +27,8 @@ const (
 	jiraAPIVersion  = "jira.mia-platform.eu/v1"
 	jiraURNPrefix   = urnPrefix + "jira.mia-platform.eu:v1:"
 	jiraPartOfType  = "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
-	jiraSearchPath  = "/rest/api/2/search"
+	jiraSearchPath  = "/rest/api/2/search/jql"
+	jiraParsePath   = "/rest/api/2/jql/parse"
 	jiraWorklogPath = "/rest/api/2/issue/10001/worklog"
 	jiraToken       = "example-token"
 	jiraSecret      = "example-secret"
@@ -163,6 +164,16 @@ func jiraRoute(t *testing.T, path string, query map[string]string, status int, h
 	return route{Method: http.MethodGet, Path: path, Query: query, Status: status, Headers: headers, body: body}
 }
 
+// jiraParseRoute builds a route answering the validation of the queries whose request body holds
+// bodyContains with a fixture body of the jira directory.
+func jiraParseRoute(t *testing.T, bodyContains, bodyFile string) route {
+	t.Helper()
+
+	body, err := os.ReadFile(filepath.Join(jiraUpstreamDir, bodyFile))
+	require.NoError(t, err)
+	return route{Method: http.MethodPost, Path: jiraParsePath, Query: map[string]string{"validation": "strict"}, BodyContains: bodyContains, body: body}
+}
+
 // jiraSearchRoute builds a route answering the search with jql with a body built by the test.
 func jiraSearchRoute(jql, body string) route {
 	return route{Method: http.MethodGet, Path: jiraSearchPath, Query: map[string]string{"jql": jql}, body: []byte(body)}
@@ -274,7 +285,8 @@ func TestJiraSync(t *testing.T) {
 				t.Helper()
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
 				assert.Equal(t, map[string]int{jiraLabel(jiraProjectsFamily): 2}, countItems(items))
-				assert.Zero(t, upstream.calls(http.MethodGet, jiraSearchPath), "no query is validated or run")
+				assert.Zero(t, upstream.calls(http.MethodGet, jiraSearchPath), "no query is run")
+				assert.Zero(t, upstream.calls(http.MethodPost, jiraParsePath), "no query is validated")
 				proj := jiraSpec(t, items, jiraProjectsFamily, "PROJ")
 				assert.Equal(t, "live", proj["status"])
 				assert.Equal(t, map[string]any{"id": "10000", "name": "Platform"}, proj["category"])
@@ -322,8 +334,7 @@ func TestJiraSync(t *testing.T) {
 			env:  map[string]string{"JIRA_ISSUES_JQL": `labels = "LEAK-jql"`},
 			overrides: func(t *testing.T) []route {
 				t.Helper()
-				return []route{jiraRoute(t, jiraSearchPath, map[string]string{"jql": `labels = "LEAK-jql"`, "validateQuery": "true"},
-					http.StatusBadRequest, nil, "error-invalid-query.json")}
+				return []route{jiraParseRoute(t, `"labels = \"LEAK-jql\""`, "parse-invalid-query.json")}
 			},
 			expectedExitCode: 1,
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
@@ -345,7 +356,7 @@ func TestJiraSync(t *testing.T) {
 			env:  map[string]string{"JIRA_RETRY_MAX_ATTEMPTS": "1", "JIRA_RETRY_MAX_WAIT": "60s"},
 			overrides: func(t *testing.T) []route {
 				t.Helper()
-				return []route{jiraRoute(t, jiraSearchPath, map[string]string{"jql": "(project = 10000 AND (issuetype = Story)) ORDER BY id ASC"},
+				return []route{jiraRoute(t, jiraSearchPath, map[string]string{"jql": "project = 10000 AND (issuetype = Story)"},
 					http.StatusTooManyRequests, map[string]string{"Retry-After": "3600"}, "error-rate-limited.json")}
 			},
 			expectedExitCode: 1,
@@ -354,7 +365,7 @@ func TestJiraSync(t *testing.T) {
 				assert.Equal(t, 1, countLogs(run.logs, levelError, "jira asks to wait longer than the maximum wait, the sync stops"), "stderr:\n%s", run.stderr)
 				assert.Equal(t, []string{"OPS-1"}, sortedSpecValues(t, itemsOf(items, jiraAPIVersion, jiraIssuesFamily), "key"),
 					"OPS, read first, is written; nothing of PROJ is")
-				assert.Equal(t, 1, countSearches(upstream, "(project = 10000 AND (issuetype = Story)) ORDER BY id ASC"), "the request is not retried")
+				assert.Equal(t, 1, countSearches(upstream, "project = 10000 AND (issuetype = Story)"), "the request is not retried")
 			},
 		},
 		"the oldest open critical bug carries its age": {
@@ -363,7 +374,7 @@ func TestJiraSync(t *testing.T) {
 				t.Helper()
 				return []route{jiraSearchRoute(
 					"project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)) ORDER BY created ASC",
-					`{"startAt":0,"maxResults":1,"total":1,"issues":[{"id":"10006","key":"PROJ-6","fields":{"created":"2025-11-03T10:00:00.000+0100","summary":"LEAK-critical-summary"}}],"warningMessages":[]}`,
+					`{"issues":[{"id":"10006","key":"PROJ-6","fields":{"created":"2025-11-03T10:00:00.000+0100","summary":"LEAK-critical-summary"}}],"isLast":false,"nextPageToken":"LEAK-page-token"}`,
 				)}
 			},
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
@@ -451,8 +462,8 @@ func jiraHoursRoutes(month time.Time, projectID string, ids, trainingIDs []strin
 	for _, selection := range selections {
 		query := "project = " + projectID + " AND (" + selection + ")"
 		routes = append(routes,
-			jiraSearchRoute("("+query+") ORDER BY id ASC", jiraIDPage(ids)),
-			jiraSearchRoute("("+query+" AND (labels = training)) ORDER BY id ASC", jiraIDPage(trainingIDs)),
+			jiraSearchRoute(query, jiraIDPage(ids)),
+			jiraSearchRoute(query+" AND (labels = training)", jiraIDPage(trainingIDs)),
 		)
 	}
 	return routes
@@ -464,7 +475,7 @@ func jiraIDPage(ids []string) string {
 	for _, id := range ids {
 		issues = append(issues, `{"id":"`+id+`"}`)
 	}
-	return fmt.Sprintf(`{"startAt":0,"maxResults":100,"total":%d,"issues":[%s],"warningMessages":[]}`, len(ids), strings.Join(issues, ","))
+	return fmt.Sprintf(`{"issues":[%s],"isLast":true}`, strings.Join(issues, ","))
 }
 
 // jiraWorklogRoute answers the worklogs of the work item with id: the whole history in one page,
@@ -493,7 +504,7 @@ func TestJiraSyncHours(t *testing.T) {
 	// Per month, four searches for each project: two selections, with and without the category.
 	overrides := make([]route, 0, 3+8*len(months))
 	overrides = append(overrides,
-		jiraSearchRoute("labels = training", `{"startAt":0,"maxResults":0,"total":1,"issues":[],"warningMessages":[]}`),
+		jiraParseRoute(t, `{"queries":["labels = training"]}`, "parse-training.json"),
 		jiraWorklogRoute("10001", map[time.Time]int{now: 3600, time.Date(2025, time.January, 10, 9, 0, 0, 0, time.UTC): 7200}),
 		jiraWorklogRoute("10002", map[time.Time]int{now: 1800}),
 	)

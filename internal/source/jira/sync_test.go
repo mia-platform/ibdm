@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +28,7 @@ const (
 	componentsRequest     = testAPIRoot + "/project/PROJ/components"
 	otherComponentRequest = testAPIRoot + "/project/OPS/components"
 	searchRequest         = testAPIRoot + searchPath
+	parseRequest          = testAPIRoot + jqlParsePath
 
 	// promptly bounds how long a test waits for something that must happen at once.
 	promptly = 5 * time.Second
@@ -144,13 +144,13 @@ func TestStartSyncProcessEmitsEveryType(t *testing.T) {
 		assert.Equal(t, map[string]any{"id": "10001", "key": "OPS"}, findData(t, result.data, issueType, "issue.id", "10010").Values["project"])
 	})
 
-	t.Run("work items are listed by project id in id order", func(t *testing.T) {
+	t.Run("work items are listed by project id, following the page token", func(t *testing.T) {
 		t.Parallel()
 
 		assert.ElementsMatch(t, []string{
-			"(project = 10000 AND (issuetype = Story)) ORDER BY id ASC @0",
-			"(project = 10000 AND (issuetype = Story)) ORDER BY id ASC @2",
-			"(project = 10001 AND (issuetype = Story)) ORDER BY id ASC @0",
+			"project = 10000 AND (issuetype = Story) @",
+			"project = 10000 AND (issuetype = Story) @page-token-1",
+			"project = 10001 AND (issuetype = Story) @",
 		}, issueSearches(result.fake))
 	})
 }
@@ -179,12 +179,12 @@ func TestStartSyncProcessRequestsOnlyWhatIsNeeded(t *testing.T) {
 		"work items only": {
 			types:         []string{issueType},
 			expectedTypes: map[string]int{issueType: 4},
-			expectedPaths: append(slices.Clone(projects), searchRequest, searchRequest, searchRequest, searchRequest),
+			expectedPaths: append(slices.Clone(projects), parseRequest, searchRequest, searchRequest, searchRequest),
 		},
 		"every type": {
 			types:         []string{projectType, componentType, issueType},
 			expectedTypes: map[string]int{projectType: 2, componentType: 3, issueType: 4},
-			expectedPaths: append(slices.Clone(projects), componentsRequest, otherComponentRequest, searchRequest, searchRequest, searchRequest, searchRequest),
+			expectedPaths: append(slices.Clone(projects), componentsRequest, otherComponentRequest, parseRequest, searchRequest, searchRequest, searchRequest),
 		},
 		"unknown types only": {
 			types:         []string{"version", "sprint"},
@@ -239,7 +239,7 @@ func TestStartSyncProcessIsolatesFailures(t *testing.T) {
 				listingRoute(testOtherProjectID, defaultIssuesJQL, 0, testIssueFields): {failingResponse},
 			},
 			expectedTypes: map[string]int{projectType: 2, componentType: 3, issueType: 3},
-			expectedError: "project OPS: issue: jira API returned status 500 for /search",
+			expectedError: "project OPS: issue: jira API returned status 500 for /search/jql",
 		},
 	}
 
@@ -291,13 +291,13 @@ func TestStartSyncProcessFailingPageEndsTheListing(t *testing.T) {
 
 	result := runSync(t,
 		withRoutes(syncRoutes(), map[string][]fakeResponse{
-			listingRoute(testProjectID, defaultIssuesJQL, 2, testIssueFields): {failingResponse},
+			listingRoute(testProjectID, defaultIssuesJQL, 1, testIssueFields): {failingResponse},
 		}),
 		typesOf(issueType),
 	)
 
 	require.ErrorIs(t, result.err, ErrJiraSource)
-	assert.ErrorContains(t, result.err, "project PROJ: issue: jira API returned status 500 for /search")
+	assert.ErrorContains(t, result.err, "project PROJ: issue: jira API returned status 500 for /search/jql")
 	assert.ElementsMatch(t, []string{"10001", "10002", "10010"}, issueIDs(t, result.data))
 
 	failures := entriesWithMessage(t, result.logs, "a part of the sync failed, it is skipped")
@@ -310,7 +310,7 @@ func TestStartSyncProcessFailingPageEndsTheListing(t *testing.T) {
 func TestStartSyncProcessSkipsUndecodableWorkItems(t *testing.T) {
 	t.Parallel()
 
-	broken := strings.Replace(issuePage(0, 1, testOtherProjectID, testOtherKey, 10010), "2026-01-10T09:30:00.000+0100", "not a date", 1)
+	broken := strings.Replace(issuePage("", testOtherProjectID, testOtherKey, 10010), "2026-01-10T09:30:00.000+0100", "not a date", 1)
 	result := runSync(t,
 		withRoutes(syncRoutes(), map[string][]fakeResponse{
 			listingRoute(testOtherProjectID, defaultIssuesJQL, 0, testIssueFields): {{body: broken}},
@@ -327,42 +327,37 @@ func TestStartSyncProcessSkipsUndecodableWorkItems(t *testing.T) {
 }
 
 // manyIssues serves a site holding count work items in the project PROJ, with ids from 20001,
-// for any listing: it honours startAt, maxResults and an id cursor, and reports no result window,
-// so the default one applies.
-func manyIssues(t *testing.T, fake *fakeJira, count int) http.Handler {
+// for any search: it serves at most servedPerPage of them per page, fewer than a listing may ask
+// for, and hands out a page token as long as some are left.
+func manyIssues(t *testing.T, fake *fakeJira, count, servedPerPage int) http.Handler {
 	t.Helper()
 
-	cursor := regexp.MustCompile(`id > (\d+)`)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
-		if r.URL.Path != searchRequest || query.Get("validateQuery") != "" {
+		if r.URL.Path != searchRequest {
 			fake.ServeHTTP(w, r)
 			return
 		}
 		fake.ServeHTTP(&discardWriter{header: http.Header{}}, r)
 
-		first := 20001
-		if match := cursor.FindStringSubmatch(query.Get("jql")); match != nil {
-			first = atoi(t, match[1]) + 1
+		offset := 0
+		if token := query.Get("nextPageToken"); token != "" {
+			offset = atoi(t, strings.TrimPrefix(token, "after-"))
 		}
-		last := 20000 + count
-		startAt := atoi(t, query.Get("startAt"))
-		maxResults := atoi(t, query.Get("maxResults"))
-		total := max(last-first+1, 0)
+		size := min(atoi(t, query.Get("maxResults")), servedPerPage, count-offset)
 
-		var builder strings.Builder
-		fmt.Fprintf(&builder, `{"startAt":%d,"maxResults":%d,"total":%d,"warningMessages":[],"issues":[`, startAt, maxResults, total)
-		for i := 0; i < maxResults && startAt+i < total; i++ {
-			if i > 0 {
-				builder.WriteString(",")
-			}
-			id := first + startAt + i
-			fmt.Fprintf(&builder, `{"id":"%d","key":"PROJ-%d","fields":{"project":{"id":"10000","key":"PROJ"}}}`, id, id-20000)
+		issues := make([]string, 0, size)
+		for i := range size {
+			id := 20001 + offset + i
+			issues = append(issues, fmt.Sprintf(`{"id":"%d","key":"PROJ-%d","fields":{"project":{"id":"10000","key":"PROJ"}}}`, id, id-20000))
 		}
-		builder.WriteString("]}")
+		next := ""
+		if offset+size < count {
+			next = "after-" + strconv.Itoa(offset+size)
+		}
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(builder.String()))
+		_, _ = w.Write([]byte(searchPage(next, issues...)))
 	})
 }
 
@@ -375,13 +370,15 @@ func (d *discardWriter) Header() http.Header         { return d.header }
 func (d *discardWriter) Write(p []byte) (int, error) { return len(p), nil }
 func (d *discardWriter) WriteHeader(int)             {}
 
-func TestStartSyncProcessCrossesTheResultWindow(t *testing.T) {
+func TestStartSyncProcessListsEveryWorkItem(t *testing.T) {
 	t.Parallel()
 
-	const count = defaultResultWindow + 3
+	// More work items than any result window, served fewer per page than asked: the listing
+	// follows the page token to the end, with the query as configured.
+	const count = 10003
 
 	fake := newFakeJira(syncRoutes())
-	result := runSyncWith(t, manyIssues(t, fake, count), fake, typesOf(issueType),
+	result := runSyncWith(t, manyIssues(t, fake, count, 4000), fake, typesOf(issueType),
 		withProjects(testProjectKey),
 		func(s *settings) { s.pageSize = 5000 },
 	)
@@ -394,18 +391,23 @@ func TestStartSyncProcessCrossesTheResultWindow(t *testing.T) {
 	assert.Equal(t, "20001", ids[0])
 	assert.Equal(t, strconv.Itoa(20000+count), ids[len(ids)-1])
 	assert.Equal(t, []string{
-		"(project = 10000 AND (issuetype = Story)) ORDER BY id ASC @0",
-		"(project = 10000 AND (issuetype = Story)) ORDER BY id ASC @5000",
-		"(project = 10000 AND (issuetype = Story)) AND id > 30000 ORDER BY id ASC @0",
-	}, issueSearches(fake))
+		"project = 10000 AND (issuetype = Story) @",
+		"project = 10000 AND (issuetype = Story) @after-4000",
+		"project = 10000 AND (issuetype = Story) @after-8000",
+	}, issueSearches(fake), "no order and no id condition are added")
+	for _, request := range fake.recorded() {
+		if request.path == searchRequest {
+			assert.Equal(t, "5000", request.query.Get("maxResults"), "a read with fields asks for the configured page size")
+		}
+	}
 }
 
 func TestStartSyncProcessSkipsInvalidMappings(t *testing.T) {
 	t.Parallel()
 
 	routes := withRoutes(syncRoutes(), map[string][]fakeResponse{
-		getRoute(searchPath, validationQuery("my secret words")):    {{status: http.StatusBadRequest, body: testInvalidQueryBody}},
-		getRoute(searchPath, validationQuery("my unchecked words")): {failingResponse},
+		queryOutcomeRoute("my secret words"):  {{body: testInvalidQueryOutcome}},
+		queryOutcomeRoute("my ignored words"): {{body: `{"warnings":["The value 'my ignored words' does not exist for the field 'labels'."]}`}},
 	})
 	typesToSync := map[string]source.MappingExtras{
 		projectType: {
@@ -422,7 +424,7 @@ func TestStartSyncProcessSkipsInvalidMappings(t *testing.T) {
 			"f-invalid-query":         {"jql": "my secret words"},
 			"g-query-not-a-string":    {"jql": 5},
 			"h-fields-not-a-list":     {"fields": "summary"},
-			"i-query-not-checked":     {"jql": "my unchecked words"},
+			"i-query-with-warnings":   {"jql": "my ignored words"},
 		},
 	}
 
@@ -435,15 +437,17 @@ func TestStartSyncProcessSkipsInvalidMappings(t *testing.T) {
 		"mapping c-order-by: the query must not hold an ORDER BY clause",
 		`mapping d-denied-field: field not allowed: field "summary" can hold personal data`,
 		"mapping e-undefined-placeholder: undefined placeholder: nope, other",
-		"mapping f-invalid-query: the query is invalid: jira API returned status 400 for /search: invalid request (1 error)",
+		"mapping f-invalid-query: the query is invalid: jira refused the query (1 errors)",
 		"mapping g-query-not-a-string: invalid extra value: jql must be a non-empty string",
 		"mapping h-fields-not-a-list: invalid extra value: fields must be a list of field ids or names",
-		"mapping i-query-not-checked: the query cannot be validated: jira API returned status 500 for /search",
+		"mapping i-query-with-warnings: the query is invalid: jira validated the query with warnings (1 warnings)",
 	} {
 		assert.ErrorContains(t, result.err, expected)
 	}
-	assert.NotContains(t, result.err.Error(), "my secret words")
-	assert.NotContains(t, result.logs, "my secret words")
+	for _, echoed := range []string{"my secret words", "my ignored words"} {
+		assert.NotContains(t, result.err.Error(), echoed)
+		assert.NotContains(t, result.logs, echoed)
+	}
 
 	assert.Equal(t, map[string]int{projectType: 2, componentType: 3, issueType: 4}, countByType(result.data))
 	for _, d := range byType(result.data, projectType) {
@@ -488,9 +492,8 @@ func TestStartSyncProcessSharesReadsOfIdenticalQueries(t *testing.T) {
 	bugs := "(" + defaultDefinitions["bug"] + ")"
 
 	routes := withRoutes(syncRoutes(), map[string][]fakeResponse{
-		listingRoute(testProjectID, defaultIssuesJQL, 0, storyPoints): {{body: issuePage(0, 1, testProjectID, testProjectKey, 10001)}},
-		getRoute(searchPath, validationQuery(bugs)):                   {{body: testValidationBody}},
-		listingRoute(testProjectID, bugs, 0, testIssueFields):         {{body: issuePage(0, 1, testProjectID, testProjectKey, 10005)}},
+		listingRoute(testProjectID, defaultIssuesJQL, 0, storyPoints): {{body: issuePage("", testProjectID, testProjectKey, 10001)}},
+		listingRoute(testProjectID, bugs, 0, testIssueFields):         {{body: issuePage("", testProjectID, testProjectKey, 10005)}},
 	})
 	typesToSync := map[string]source.MappingExtras{issueType: {
 		"a-by-name": {"fields": []any{"Story Points"}},
@@ -511,17 +514,11 @@ func TestStartSyncProcessSharesReadsOfIdenticalQueries(t *testing.T) {
 	assert.Equal(t, []string{"c-bugs", "d-bugs"}, bugData.Mappings)
 
 	assert.Equal(t, []string{
-		"(project = 10000 AND (issuetype = Story)) ORDER BY id ASC @0",
-		"(project = 10000 AND ((issuetype = Bug))) ORDER BY id ASC @0",
+		"project = 10000 AND (issuetype = Story) @",
+		"project = 10000 AND ((issuetype = Bug)) @",
 	}, issueSearches(result.fake), "groups are read in the order of their first mapping")
 
-	validations := 0
-	for _, request := range result.fake.recorded() {
-		if request.query.Get("validateQuery") != "" {
-			validations++
-		}
-	}
-	assert.Equal(t, 2, validations, "every distinct query is validated once")
+	assert.Equal(t, [][]string{{defaultIssuesJQL, bugs}}, result.fake.parsedQueries(t), "every distinct query is validated once, in one call")
 }
 
 func TestStartSyncProcessSkipsWhenAlreadyRunning(t *testing.T) {
@@ -717,7 +714,7 @@ func TestStartSyncProcessStopsWhenRateLimitedWhileValidating(t *testing.T) {
 
 	result := runSync(t,
 		withRoutes(syncRoutes(), map[string][]fakeResponse{
-			getRoute(searchPath, validationQuery(defaultIssuesJQL)): {rateLimitedResponse},
+			parseRoute: {rateLimitedResponse},
 		}),
 		typesOf(projectType, issueType),
 	)
@@ -726,7 +723,7 @@ func TestStartSyncProcessStopsWhenRateLimitedWhileValidating(t *testing.T) {
 	require.ErrorIs(t, result.err, ErrRateLimited)
 	assert.ErrorContains(t, result.err, "validating the queries")
 	assert.Empty(t, result.data)
-	assert.Equal(t, []string{serverInfoRequest, fieldRequest, searchRequest}, result.fake.paths())
+	assert.Equal(t, []string{serverInfoRequest, fieldRequest, parseRequest}, result.fake.paths())
 }
 
 func TestStartSyncProcessRequestsAreDeterministic(t *testing.T) {
@@ -740,16 +737,14 @@ func TestStartSyncProcessRequestsAreDeterministic(t *testing.T) {
 			"bugs":    {"jql": "${bug} AND ${open}"},
 		},
 	}
-	routes := withRoutes(syncRoutes(), map[string][]fakeResponse{
-		getRoute(searchPath, validationQuery("(issuetype = Bug) AND (statusCategory != Done)")): {{body: testValidationBody}},
-	})
+	routes := syncRoutes()
 
 	requests := func() []string {
 		result := runSync(t, routes, typesToSync, withConcurrency(1))
 		recorded := result.fake.recorded()
 		out := make([]string, 0, len(recorded))
 		for _, request := range recorded {
-			out = append(out, request.path+"?"+request.query.Encode())
+			out = append(out, request.method+" "+request.path+"?"+request.query.Encode()+" "+request.body)
 		}
 		return out
 	}

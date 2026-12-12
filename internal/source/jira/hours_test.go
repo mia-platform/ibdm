@@ -92,16 +92,10 @@ func hoursQuery(projectID, fragment, category string) string {
 	return query
 }
 
-// idListing returns the routes of the listing of query, asking for ids only, holding ids over
-// pages of testPageSize.
+// idListing returns the route of the listing of query, asking for ids only, holding ids on one
+// page.
 func idListing(query string, ids ...int) map[string][]fakeResponse {
-	routes := make(map[string][]fakeResponse)
-	jql := listingJQL(query, "")
-	for startAt := 0; startAt < len(ids) || startAt == 0; startAt += testPageSize {
-		page := ids[startAt:min(startAt+testPageSize, len(ids))]
-		routes[getRoute(searchPath, searchQuery(jql, startAt, idField))] = []fakeResponse{{body: searchBody(startAt, len(ids), 0, page...)}}
-	}
-	return routes
+	return map[string][]fakeResponse{idRoute(query, ""): {{body: idPage("", ids...)}}}
 }
 
 // monthSelections returns the routes of the two selections of the work items of month in the
@@ -354,7 +348,6 @@ func TestHoursCategories(t *testing.T) {
 	const training = "labels = training"
 	const billable = "labels = billable"
 	routes := hoursRoutes(
-		validationRoutes(training, billable, "(issuetype = Bug)"),
 		monthSelections(testProjectID, january, "", []int{10001, 10002}, []int{10003}),
 		monthSelections(testProjectID, january, training, []int{10001}, []int{10002}),
 		monthSelections(testProjectID, january, billable, []int{10002}, []int{10003}),
@@ -441,8 +434,8 @@ func TestHoursWithholdOnFailures(t *testing.T) {
 	january := testMonth(t, 2026, time.January)
 	byDate := hoursQuery(testProjectID, january.worklogDateFragment(), "")
 	byUpdate := hoursQuery(testProjectID, january.updatedFragment(), "")
-	byDateRoute := getRoute(searchPath, searchQuery(listingJQL(byDate, ""), 0, idField))
-	byUpdateRoute := getRoute(searchPath, searchQuery(listingJQL(byUpdate, ""), 0, idField))
+	byDateRoute := idRoute(byDate, "")
+	byUpdateRoute := idRoute(byUpdate, "")
 
 	testCases := map[string]struct {
 		routes        map[string][]fakeResponse
@@ -450,18 +443,18 @@ func TestHoursWithholdOnFailures(t *testing.T) {
 	}{
 		"a selection by date failing": {
 			routes:        map[string][]fakeResponse{byDateRoute: {failingResponse}},
-			expectedError: "jira API returned status 500 for /search",
+			expectedError: "jira API returned status 500 for /search/jql",
 		},
 		"a selection by update with warnings": {
-			routes:        map[string][]fakeResponse{byUpdateRoute: {{body: `{"total":1,"issues":[],"warningMessages":["The value 'x' does not exist."]}`}}},
+			routes:        map[string][]fakeResponse{byUpdateRoute: {{body: `{"issues":[],"isLast":true,"warnings":[{"message":"The value 'x' does not exist."}]}`}}},
 			expectedError: "jira search returned warnings (1 warnings)",
 		},
 		"a selection holding a non-numeric id": {
-			routes:        map[string][]fakeResponse{byUpdateRoute: {{body: `{"startAt":0,"maxResults":2,"total":2,"issues":[{"id":"x1"},{"id":"10002"}]}`}}},
+			routes:        map[string][]fakeResponse{byUpdateRoute: {{body: `{"issues":[{"id":"x1"},{"id":"10002"}],"isLast":true}`}}},
 			expectedError: "the id of a work item is not a number",
 		},
 		"a selection holding an id that cannot be decoded": {
-			routes:        map[string][]fakeResponse{byUpdateRoute: {{body: `{"startAt":0,"maxResults":2,"total":2,"issues":[{"id":10003},{"id":"10002"}]}`}}},
+			routes:        map[string][]fakeResponse{byUpdateRoute: {{body: `{"issues":[{"id":10003},{"id":"10002"}],"isLast":true}`}}},
 			expectedError: "failed to decode the id of a work item",
 		},
 		"an incomplete worklog list": {
@@ -650,8 +643,7 @@ func TestHoursSkipInvalidMappings(t *testing.T) {
 	january := testMonth(t, 2026, time.January)
 	const invalidJQL = "labels = my-invalid"
 	routes := hoursRoutes(
-		validationRoutes("labels = training"),
-		map[string][]fakeResponse{getRoute(searchPath, validationQuery(invalidJQL)): {{status: http.StatusBadRequest, body: testInvalidQueryBody}}},
+		invalidQuery(invalidJQL),
 		monthSelections(testProjectID, january, "", nil, nil),
 		monthSelections(testProjectID, january, "labels = training", nil, nil),
 	)
@@ -695,13 +687,7 @@ func TestHoursSkipInvalidMappings(t *testing.T) {
 	require.Len(t, items, 1)
 	assert.Equal(t, []string{"valid"}, items[0].Mappings)
 
-	validations := 0
-	for _, request := range result.fake.recorded() {
-		if request.query.Get("jql") == invalidJQL {
-			validations++
-		}
-	}
-	assert.Equal(t, 1, validations, "a query is validated once")
+	assert.Equal(t, [][]string{{invalidJQL, "labels = training"}}, result.fake.parsedQueries(t), "every distinct query is validated once, in one call")
 
 	summary := entriesWithMessage(t, result.logs, "sync completed")
 	require.Len(t, summary, 1)
@@ -714,7 +700,6 @@ func TestHoursShareTheComputationOfIdenticalExtras(t *testing.T) {
 	january := testMonth(t, 2026, time.January)
 	const training = "labels = training"
 	routes := hoursRoutes(
-		validationRoutes(training),
 		monthSelections(testProjectID, january, "", []int{10001}, nil),
 		monthSelections(testProjectID, january, training, []int{10001}, nil),
 		worklogRoute(10001, testWorklog{started: "2026-01-02T09:00:00.000+0100", seconds: 60}),
@@ -849,17 +834,16 @@ func TestHoursFailingCategoryWithholdsItsItem(t *testing.T) {
 	january := testMonth(t, 2026, time.January)
 	const training = "labels = training"
 	routes := hoursRoutes(
-		validationRoutes(training),
 		monthSelections(testProjectID, january, "", nil, nil),
 		map[string][]fakeResponse{
-			getRoute(searchPath, searchQuery(listingJQL(hoursQuery(testProjectID, january.worklogDateFragment(), training), ""), 0, idField)): {failingResponse},
+			idRoute(hoursQuery(testProjectID, january.worklogDateFragment(), training), ""): {failingResponse},
 		},
 	)
 	typesToSync := hoursMapping(source.MappingExtras{"training": {"categories": map[string]any{"training": training}}, "plain": {"categories": map[string]any{}}})
 	result := runSync(t, routes, typesToSync, withProjects(testProjectKey), withHours(defaultHoursCloseDay, nil))
 
 	require.ErrorIs(t, result.err, ErrJiraSource)
-	assert.ErrorContains(t, result.err, "project PROJ: worklogTotal: month 2026-01: category training: jira API returned status 500 for /search")
+	assert.ErrorContains(t, result.err, "project PROJ: worklogTotal: month 2026-01: category training: jira API returned status 500 for /search/jql")
 	items := byType(result.data, worklogTotalType)
 	require.Len(t, items, 1, "the item without the category is emitted")
 	assert.Equal(t, []string{"plain"}, items[0].Mappings)
@@ -870,7 +854,7 @@ func TestHoursStopWhenRateLimitedWhileValidating(t *testing.T) {
 
 	const training = "labels = training"
 	result := runSync(t,
-		hoursRoutes(map[string][]fakeResponse{getRoute(searchPath, validationQuery(training)): {rateLimitedResponse}}),
+		hoursRoutes(map[string][]fakeResponse{parseRoute: {rateLimitedResponse}}),
 		hoursMapping(source.MappingExtras{"worklogtotals": {}}),
 		withHours(defaultHoursCloseDay, map[string]string{"training": training}),
 	)
@@ -878,7 +862,7 @@ func TestHoursStopWhenRateLimitedWhileValidating(t *testing.T) {
 	require.ErrorIs(t, result.err, ErrRateLimited)
 	assert.ErrorContains(t, result.err, "validating the queries")
 	assert.Empty(t, result.data)
-	assert.Equal(t, []string{serverInfoRequest, fieldRequest, searchRequest}, result.fake.paths())
+	assert.Equal(t, []string{serverInfoRequest, fieldRequest, parseRequest}, result.fake.paths())
 }
 
 func TestHoursLocationOfAnUnknownConfiguredZone(t *testing.T) {
@@ -905,7 +889,6 @@ func TestHoursWithoutMappingsUseTheConfiguration(t *testing.T) {
 	january := testMonth(t, 2026, time.January)
 	const training = "labels = training"
 	routes := hoursRoutes(
-		validationRoutes(training),
 		monthSelections(testProjectID, january, "", []int{10001}, nil),
 		monthSelections(testProjectID, january, training, []int{10001}, nil),
 		worklogRoute(10001, testWorklog{started: "2026-01-02T09:00:00.000+0100", seconds: 90}),

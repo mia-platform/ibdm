@@ -78,51 +78,45 @@ func (i testItem) json() string {
 	return string(encoded)
 }
 
-// itemsBody returns a search response holding items, starting at startAt in a result set of
-// total items.
-func itemsBody(startAt, total int, items ...testItem) string {
+// itemsBody returns a search page holding items, followed by the page with the token next, the
+// last page when next is empty.
+func itemsBody(next string, items ...testItem) string {
 	issues := make([]string, 0, len(items))
 	for _, item := range items {
 		issues = append(issues, item.json())
 	}
-	return fmt.Sprintf(`{"startAt":%d,"maxResults":%d,"total":%d,"issues":[%s],"warningMessages":[]}`,
-		startAt, testPageSize, total, strings.Join(issues, ","))
+	return searchPage(next, issues...)
 }
 
 // signalsListing returns the routes of the listing of query, asking for fields, holding items
 // over pages of testPageSize.
 func signalsListing(query string, fields []string, items ...testItem) map[string][]fakeResponse {
 	routes := make(map[string][]fakeResponse)
-	jql := listingJQL(query, "")
-	for startAt := 0; startAt < len(items) || startAt == 0; startAt += testPageSize {
-		page := items[startAt:min(startAt+testPageSize, len(items))]
-		routes[getRoute(searchPath, searchQuery(jql, startAt, strings.Join(fields, ",")))] = []fakeResponse{{body: itemsBody(startAt, len(items), page...)}}
+	for index := 0; index*testPageSize < len(items) || index == 0; index++ {
+		page := items[index*testPageSize : min((index+1)*testPageSize, len(items))]
+		next := ""
+		if (index+1)*testPageSize < len(items) {
+			next = pageToken(index + 1)
+		}
+		routes[getRoute(searchPath, searchValues(query, strings.Join(fields, ","), testPageSize, pageToken(index)))] = []fakeResponse{{body: itemsBody(next, page...)}}
 	}
 	return routes
 }
 
-// countRoute returns the route of the count of query, answering total.
+// countRoute returns the route of the count of query, answering total ids on one page.
 func countRoute(query string, total int) map[string][]fakeResponse {
-	return map[string][]fakeResponse{
-		getRoute(searchPath, url.Values{"jql": {query}, "maxResults": {"0"}}): {{body: fmt.Sprintf(`{"startAt":0,"maxResults":0,"total":%d,"issues":[]}`, total)}},
-	}
+	return map[string][]fakeResponse{idRoute(query, ""): {{body: idPage("", idsFrom(30001, total)...)}}}
 }
 
 // firstRoute returns the route of the first work item of query in order, read with field,
 // answering items.
 func firstRoute(query, order, field string, items ...testItem) map[string][]fakeResponse {
-	return map[string][]fakeResponse{
-		getRoute(searchPath, url.Values{"jql": {query + " " + order}, "maxResults": {"1"}, "fields": {field}}): {{body: itemsBody(0, len(items), items...)}},
-	}
+	return map[string][]fakeResponse{firstRouteKey(query+" "+order, field): {{body: itemsBody("", items...)}}}
 }
 
-// validationRoutes returns the routes validating each query.
-func validationRoutes(queries ...string) map[string][]fakeResponse {
-	routes := make(map[string][]fakeResponse, len(queries))
-	for _, query := range queries {
-		routes[getRoute(searchPath, validationQuery(query))] = []fakeResponse{{body: testValidationBody}}
-	}
-	return routes
+// firstRouteKey returns the key of the route of the first work item of ordered, read with field.
+func firstRouteKey(ordered, field string) string {
+	return getRoute(searchPath, searchValues(ordered, field, 1, ""))
 }
 
 // signalsRoutes returns syncRoutes with every route of overrides added.
@@ -312,7 +306,7 @@ func TestSignalsAggregations(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			routes := signalsRoutes(tc.routes, validationRoutes(testOpenBugs, "(issuetype = Bug)"))
+			routes := signalsRoutes(tc.routes)
 			options := append([]func(*settings){withProjects(testProjectKey)}, tc.options...)
 			result := runSync(t, routes, aggregateMapping(tc.metric), options...)
 			require.NoError(t, result.err)
@@ -328,7 +322,7 @@ func TestSignalsCountsReadOnlyTheTotal(t *testing.T) {
 	t.Parallel()
 
 	result := runSync(t,
-		signalsRoutes(countRoute(projectScoped(testProjectID, testOpenBugs), 7), validationRoutes(testOpenBugs)),
+		signalsRoutes(countRoute(projectScoped(testProjectID, testOpenBugs), 7)),
 		aggregateMapping(map[string]any{"name": "openBugs", "jql": "${bug} AND ${open}", "aggregation": "count"}),
 		withProjects(testProjectKey),
 	)
@@ -336,19 +330,19 @@ func TestSignalsCountsReadOnlyTheTotal(t *testing.T) {
 
 	var searches []url.Values
 	for _, request := range result.fake.recorded() {
-		if request.path == searchRequest && request.query.Get("validateQuery") == "" {
+		if request.path == searchRequest {
 			searches = append(searches, request.query)
 		}
 	}
 	require.Len(t, searches, 1)
-	assert.Equal(t, url.Values{"jql": {"project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done))"}, "maxResults": {"0"}}, searches[0])
+	assert.Equal(t, url.Values{"jql": {"project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done))"}, "fields": {"id"}, "maxResults": {"5000"}}, searches[0],
+		"a count pages ids, with the largest page")
 }
 
 func TestSignalsBuiltInMetrics(t *testing.T) {
 	t.Parallel()
 
 	routes := signalsRoutes(
-		validationRoutes(testOpenBugs, testOpenCriticalBugs, testOpenSecurity),
 		signalsListing(projectScoped(testProjectID, testOpenBugs), []string{"created", "priority"},
 			testItem{id: 10001, priority: "Highest", created: "2026-01-01T10:00:00.000+0000"},
 			testItem{id: 10002, priority: "High", created: "2026-01-14T10:00:00.000+0000"},
@@ -399,9 +393,9 @@ func TestSignalsBuiltInMetrics(t *testing.T) {
 
 	assert.Equal(t, []string{
 		"project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)) ORDER BY created ASC @",
-		"(project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done))) ORDER BY id ASC @0",
-		"(project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done))) ORDER BY id ASC @2",
-		"(project = 10000 AND ((labels = security OR level is not EMPTY) AND (statusCategory != Done))) ORDER BY id ASC @0",
+		"project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done)) @",
+		"project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done)) @page-token-1",
+		"project = 10000 AND ((labels = security OR level is not EMPTY) AND (statusCategory != Done)) @",
 	}, issueSearches(result.fake), "the metrics sharing a query share one listing")
 }
 
@@ -410,7 +404,6 @@ func TestSignalsShareReadsOfTheSameQuery(t *testing.T) {
 
 	openBugs := projectScoped(testProjectID, testOpenBugs)
 	routes := signalsRoutes(
-		validationRoutes(testOpenBugs),
 		signalsListing(openBugs, []string{"created", "labels", "updated"},
 			testItem{id: 10001, labels: []string{"api"}, created: "2026-01-01T10:00:00.000+0000", updated: "2026-01-03T10:00:00.000+0000"},
 			testItem{id: 10002, created: "2025-12-01T10:00:00.000+0000", updated: "2026-01-14T10:00:00.000+0000"},
@@ -442,8 +435,8 @@ func TestSignalsShareReadsOfTheSameQuery(t *testing.T) {
 		"older":   2,
 	}, metricsOf(t, items[0]))
 	assert.Equal(t, []string{
-		"(project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done))) ORDER BY id ASC @0",
-		"(project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done))) ORDER BY id ASC @2",
+		"project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done)) @",
+		"project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done)) @page-token-1",
 	}, issueSearches(result.fake), "one listing serves every metric of the query")
 }
 
@@ -452,7 +445,6 @@ func TestSignalsShareReadsOfTheSameShape(t *testing.T) {
 
 	openBugs := projectScoped(testProjectID, testOpenBugs)
 	routes := signalsRoutes(
-		validationRoutes(testOpenBugs),
 		countRoute(openBugs, 4),
 		firstRoute(openBugs, "ORDER BY created ASC", "created", testItem{id: 10002, created: "2026-01-14T10:00:00.000+0000"}),
 		firstRoute(openBugs, "ORDER BY updated DESC", "updated", testItem{id: 10003, updated: "2026-01-15T09:00:00.000+0000"}),
@@ -479,7 +471,7 @@ func TestSignalsShareReadsOfTheSameShape(t *testing.T) {
 func TestSignalsValidateEveryQueryOnceBeforeTheProjects(t *testing.T) {
 	t.Parallel()
 
-	routes := signalsRoutes(validationRoutes(testOpenBugs, testOpenSecurity))
+	routes := signalsRoutes()
 	for _, projectID := range []string{testProjectID, testOtherProjectID} {
 		maps.Copy(routes, countRoute(projectScoped(projectID, testOpenBugs), 1))
 		maps.Copy(routes, countRoute(projectScoped(projectID, testOpenSecurity), 2))
@@ -497,38 +489,36 @@ func TestSignalsValidateEveryQueryOnceBeforeTheProjects(t *testing.T) {
 		},
 	}
 	maps.Copy(routes, map[string][]fakeResponse{
-		listingRoute(testProjectID, testOpenBugs, 0, testIssueFields):      {{body: issuePage(0, 0, testProjectID, testProjectKey)}},
-		listingRoute(testOtherProjectID, testOpenBugs, 0, testIssueFields): {{body: issuePage(0, 0, testOtherProjectID, testOtherKey)}},
+		listingRoute(testProjectID, testOpenBugs, 0, testIssueFields):      {{body: issuePage("", testProjectID, testProjectKey)}},
+		listingRoute(testOtherProjectID, testOpenBugs, 0, testIssueFields): {{body: issuePage("", testOtherProjectID, testOtherKey)}},
 	})
 
 	result := runSync(t, routes, typesToSync)
 	require.NoError(t, result.err)
 	assert.Equal(t, map[string]int{qualitySignalsType: 2, securitySignalsType: 2, issueAggregateType: 4}, countByType(result.data))
 
-	var validations []string
 	firstProject := -1
 	for i, request := range result.fake.recorded() {
-		if request.query.Get("validateQuery") != "" {
-			validations = append(validations, request.query.Get("jql"))
+		if request.path == parseRequest {
 			assert.Equal(t, -1, firstProject, "every query is validated before the projects are read")
 		}
 		if strings.HasPrefix(request.path, testAPIRoot+projectPath) && firstProject < 0 {
 			firstProject = i
 		}
 	}
-	assert.Equal(t, []string{testOpenBugs, testOpenSecurity}, validations)
+	assert.Equal(t, [][]string{{testOpenBugs, testOpenSecurity}}, result.fake.parsedQueries(t), "one call validates every distinct query of every type")
 }
 
 func TestSignalsFailingQueryWithholdsOnlyItsItem(t *testing.T) {
 	t.Parallel()
 
-	routes := signalsRoutes(validationRoutes(testOpenBugs, testOpenCriticalBugs, testOpenSecurity))
+	routes := signalsRoutes()
 	for _, project := range []struct{ id, key string }{{testProjectID, testProjectKey}, {testOtherProjectID, testOtherKey}} {
 		maps.Copy(routes, signalsListing(projectScoped(project.id, testOpenBugs), []string{"created", "priority"}, testItem{id: 10001, priority: "High", created: "2026-01-01T10:00:00.000+0000"}))
 		maps.Copy(routes, firstRoute(projectScoped(project.id, testOpenCriticalBugs), "ORDER BY created ASC", "created"))
 		maps.Copy(routes, signalsListing(projectScoped(project.id, testOpenSecurity), []string{"priority"}))
 	}
-	routes[getRoute(searchPath, searchQuery(listingJQL(projectScoped(testProjectID, testOpenBugs), ""), 0, "created,priority"))] = []fakeResponse{failingResponse}
+	routes[getRoute(searchPath, searchValues(projectScoped(testProjectID, testOpenBugs), "created,priority", testPageSize, ""))] = []fakeResponse{failingResponse}
 
 	typesToSync := map[string]source.MappingExtras{
 		qualitySignalsType:  {"qualitysignals": {"metrics": builtInQualityMetrics()}},
@@ -537,7 +527,7 @@ func TestSignalsFailingQueryWithholdsOnlyItsItem(t *testing.T) {
 	result := runSync(t, routes, typesToSync, withSLADays(map[string]int{"Highest": 2}))
 
 	require.ErrorIs(t, result.err, ErrJiraSource)
-	assert.ErrorContains(t, result.err, "project PROJ: qualitySignals: metric openBugs, openBugsOutOfSla: jira API returned status 500 for /search")
+	assert.ErrorContains(t, result.err, "project PROJ: qualitySignals: metric openBugs, openBugsOutOfSla: jira API returned status 500 for /search/jql")
 	assert.NotContains(t, result.err.Error(), "OPS")
 
 	quality := byType(result.data, qualitySignalsType)
@@ -566,7 +556,7 @@ func TestSignalsWithholdOnFailures(t *testing.T) {
 	t.Parallel()
 
 	openBugs := projectScoped(testProjectID, testOpenBugs)
-	broken := strings.Replace(itemsBody(0, 1, testItem{id: 10001, created: "2026-01-01T10:00:00.000+0000"}), "2026-01-01T10:00:00.000+0000", "not a date", 1)
+	broken := strings.Replace(itemsBody("", testItem{id: 10001, created: "2026-01-01T10:00:00.000+0000"}), "2026-01-01T10:00:00.000+0000", "not a date", 1)
 
 	testCases := map[string]struct {
 		metric        map[string]any
@@ -576,23 +566,23 @@ func TestSignalsWithholdOnFailures(t *testing.T) {
 		"a count with warnings": {
 			metric: map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "count"},
 			routes: map[string][]fakeResponse{
-				getRoute(searchPath, url.Values{"jql": {openBugs}, "maxResults": {"0"}}): {{body: `{"total":1,"issues":[],"warningMessages":["The value 'x' does not exist."]}`}},
+				idRoute(openBugs, ""): {{body: `{"issues":[],"isLast":true,"warnings":[{"message":"The value 'x' does not exist."}]}`}},
 			},
 			expectedError: "metric m: jira search returned warnings (1 warnings)",
 		},
 		"a first work item with warnings": {
 			metric: map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "lastUpdated"},
 			routes: map[string][]fakeResponse{
-				getRoute(searchPath, url.Values{"jql": {openBugs + " ORDER BY updated DESC"}, "maxResults": {"1"}, "fields": {"updated"}}): {{body: `{"total":1,"issues":[],"warningMessages":["The value 'x' does not exist."]}`}},
+				firstRouteKey(openBugs+" ORDER BY updated DESC", "updated"): {{body: `{"issues":[],"isLast":true,"warnings":[{"message":"The value 'x' does not exist."}]}`}},
 			},
 			expectedError: "metric m: jira search returned warnings (1 warnings)",
 		},
 		"a first work item failing": {
 			metric: map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "oldest"},
 			routes: map[string][]fakeResponse{
-				getRoute(searchPath, url.Values{"jql": {openBugs + " ORDER BY created ASC"}, "maxResults": {"1"}, "fields": {"created"}}): {failingResponse},
+				firstRouteKey(openBugs+" ORDER BY created ASC", "created"): {failingResponse},
 			},
-			expectedError: "metric m: jira API returned status 500 for /search",
+			expectedError: "metric m: jira API returned status 500 for /search/jql",
 		},
 		"a first work item without its date": {
 			metric:        map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "oldest"},
@@ -602,14 +592,14 @@ func TestSignalsWithholdOnFailures(t *testing.T) {
 		"a first work item that cannot be decoded": {
 			metric: map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "oldest"},
 			routes: map[string][]fakeResponse{
-				getRoute(searchPath, url.Values{"jql": {openBugs + " ORDER BY created ASC"}, "maxResults": {"1"}, "fields": {"created"}}): {{body: broken}},
+				firstRouteKey(openBugs+" ORDER BY created ASC", "created"): {{body: broken}},
 			},
 			expectedError: "metric m: failed to decode field created of work item 10001",
 		},
 		"a listed work item that cannot be decoded": {
 			metric: map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "countOlderThan", "days": 1},
 			routes: map[string][]fakeResponse{
-				getRoute(searchPath, searchQuery(listingJQL(openBugs, ""), 0, "created")): {{body: broken}},
+				getRoute(searchPath, searchValues(openBugs, "created", testPageSize, "")): {{body: broken}},
 			},
 			expectedError: "metric m: failed to decode field created of work item 10001",
 		},
@@ -619,7 +609,7 @@ func TestSignalsWithholdOnFailures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			result := runSync(t, signalsRoutes(validationRoutes(testOpenBugs), tc.routes), aggregateMapping(tc.metric), withProjects(testProjectKey))
+			result := runSync(t, signalsRoutes(tc.routes), aggregateMapping(tc.metric), withProjects(testProjectKey))
 
 			require.ErrorIs(t, result.err, ErrJiraSource)
 			assert.ErrorContains(t, result.err, "project PROJ: issueAggregate: "+tc.expectedError)
@@ -637,7 +627,7 @@ func TestSignalsBoundTheGroups(t *testing.T) {
 	t.Parallel()
 
 	openBugs := projectScoped(testProjectID, testOpenBugs)
-	routes := signalsRoutes(validationRoutes(testOpenBugs), signalsListing(openBugs, []string{"labels"},
+	routes := signalsRoutes(signalsListing(openBugs, []string{"labels"},
 		testItem{id: 10001, labels: []string{"a", "b", "c"}}, testItem{id: 10002, labels: []string{"a", "b"}},
 		testItem{id: 10003, labels: []string{"a", "d"}},
 	))
@@ -670,7 +660,6 @@ func TestSignalsComponentScope(t *testing.T) {
 
 	bugs := "(issuetype = Bug)"
 	routes := signalsRoutes(
-		validationRoutes(bugs),
 		countRoute(projectScoped(testProjectID, bugs)+" AND component = 10100", 2),
 		countRoute(projectScoped(testProjectID, bugs)+" AND component = 10101", 0),
 		countRoute(projectScoped(testProjectID, bugs), 9),
@@ -715,7 +704,7 @@ func TestSignalsComponentScopeFailures(t *testing.T) {
 		t.Parallel()
 
 		result := runSync(t,
-			signalsRoutes(validationRoutes("(issuetype = Bug)"), map[string][]fakeResponse{getRoute("/project/PROJ/components", nil): {failingResponse}}),
+			signalsRoutes(map[string][]fakeResponse{getRoute("/project/PROJ/components", nil): {failingResponse}}),
 			typesToSync, withProjects(testProjectKey))
 
 		require.ErrorIs(t, result.err, errComponentsUnreadable)
@@ -731,7 +720,7 @@ func TestSignalsComponentScopeFailures(t *testing.T) {
 		t.Parallel()
 
 		result := runSync(t,
-			signalsRoutes(validationRoutes("(issuetype = Bug)"), map[string][]fakeResponse{
+			signalsRoutes(map[string][]fakeResponse{
 				getRoute("/project/PROJ/components", nil): {{body: `[{"id":"10100 OR 1","name":"api"}]`}},
 			}),
 			typesToSync, withProjects(testProjectKey))
@@ -748,7 +737,7 @@ func TestSignalsRefuseANonNumericProjectID(t *testing.T) {
 	t.Parallel()
 
 	result := runSync(t,
-		signalsRoutes(validationRoutes(testOpenBugs), map[string][]fakeResponse{
+		signalsRoutes(map[string][]fakeResponse{
 			getRoute("/project/PROJ", nil): {{body: `{"id":"10000 OR project = 1","key":"PROJ","name":"My Project"}`}},
 		}),
 		aggregateMapping(map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "count"}),
@@ -764,7 +753,7 @@ func TestSignalsShareTheComputationOfIdenticalExtras(t *testing.T) {
 	t.Parallel()
 
 	openBugs := projectScoped(testProjectID, testOpenBugs)
-	routes := signalsRoutes(validationRoutes(testOpenBugs, "(issuetype = Bug)"),
+	routes := signalsRoutes(
 		countRoute(openBugs, 3), countRoute(projectScoped(testProjectID, "(issuetype = Bug)"), 5))
 	count := func(name, jql string) map[string]any {
 		return map[string]any{"name": name, "jql": jql, "aggregation": "count"}
@@ -795,10 +784,10 @@ func TestSignalsSkipInvalidMappings(t *testing.T) {
 		maps.Copy(definition, extra)
 		return []any{valid, definition}
 	}
-	routes := signalsRoutes(validationRoutes("(issuetype = Bug)"),
+	routes := signalsRoutes(
 		countRoute(projectScoped(testProjectID, "(issuetype = Bug)"), 1),
 		map[string][]fakeResponse{
-			getRoute(searchPath, validationQuery("my secret words")): {{status: http.StatusBadRequest, body: testInvalidQueryBody}},
+			queryOutcomeRoute("my secret words"): {{body: testInvalidQueryOutcome}},
 		},
 	)
 
@@ -830,7 +819,7 @@ func TestSignalsSkipInvalidMappings(t *testing.T) {
 		"older without threshold": {extra: source.Extra{"metrics": metric(map[string]any{"aggregation": "countOlderThan", "groupBy": "label"})}, expected: "metric m: invalid extra value: countOlderThan needs days unless it is grouped by priority"},
 		"undefined placeholder":   {extra: source.Extra{"metrics": metric(map[string]any{"jql": "${nope}"})}, expected: "metric m: undefined placeholder: nope"},
 		"order by":                {extra: source.Extra{"metrics": metric(map[string]any{"jql": "${bug} ORDER BY created"})}, expected: "metric m: the query must not hold an ORDER BY clause"},
-		"invalid query":           {extra: source.Extra{"metrics": metric(map[string]any{"jql": "my secret words"})}, expected: "metric m: the query is invalid: jira API returned status 400 for /search: invalid request (1 error)"},
+		"invalid query":           {extra: source.Extra{"metrics": metric(map[string]any{"jql": "my secret words"})}, expected: "metric m: the query is invalid: jira refused the query (1 errors)"},
 	}
 
 	for name, tc := range testCases {
@@ -876,7 +865,7 @@ func TestSignalsGroupedByEpicNeedAnEpicLinkField(t *testing.T) {
 	t.Parallel()
 
 	withoutEpicLink := strings.Replace(testFieldList, "com.pyxis.greenhopper.jira:gh-epic-link", "com.example:epic", 1)
-	routes := signalsRoutes(validationRoutes(testOpenBugs), map[string][]fakeResponse{getRoute("/field", nil): {{body: withoutEpicLink}}})
+	routes := signalsRoutes(map[string][]fakeResponse{getRoute("/field", nil): {{body: withoutEpicLink}}})
 
 	result := runSync(t, routes,
 		aggregateMapping(map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "count", "groupBy": "epic"}),
@@ -891,8 +880,8 @@ func TestSignalsStopWhenRateLimited(t *testing.T) {
 	t.Parallel()
 
 	result := runSync(t,
-		signalsRoutes(validationRoutes(testOpenBugs), map[string][]fakeResponse{
-			getRoute(searchPath, url.Values{"jql": {projectScoped(testProjectID, testOpenBugs)}, "maxResults": {"0"}}): {rateLimitedResponse},
+		signalsRoutes(map[string][]fakeResponse{
+			idRoute(projectScoped(testProjectID, testOpenBugs), ""): {rateLimitedResponse},
 		}),
 		aggregateMapping(map[string]any{"name": "m", "jql": "${bug} AND ${open}", "aggregation": "count"}),
 		withProjects(testProjectKey),
@@ -911,7 +900,7 @@ func TestSignalsStopWhenRateLimitedWhileValidating(t *testing.T) {
 	t.Parallel()
 
 	result := runSync(t,
-		signalsRoutes(map[string][]fakeResponse{getRoute(searchPath, validationQuery(testOpenCriticalBugs)): {rateLimitedResponse}}),
+		signalsRoutes(map[string][]fakeResponse{parseRoute: {rateLimitedResponse}}),
 		map[string]source.MappingExtras{
 			qualitySignalsType:  {"qualitysignals": {"metrics": builtInQualityMetrics()}},
 			securitySignalsType: {"securitysignals": {"metrics": builtInSecurityMetrics()}},
@@ -921,7 +910,7 @@ func TestSignalsStopWhenRateLimitedWhileValidating(t *testing.T) {
 	require.ErrorIs(t, result.err, ErrRateLimited)
 	assert.ErrorContains(t, result.err, "validating the queries")
 	assert.Empty(t, result.data)
-	assert.Equal(t, []string{serverInfoRequest, fieldRequest, searchRequest}, result.fake.paths())
+	assert.Equal(t, []string{serverInfoRequest, fieldRequest, parseRequest}, result.fake.paths())
 }
 
 func TestProjectSignalsIsTheRecomputeOfAProject(t *testing.T) {
@@ -965,7 +954,7 @@ func TestSignalsStopWhenResultsAreNotConsumed(t *testing.T) {
 	t.Parallel()
 
 	bugs := "(issuetype = Bug)"
-	routes := signalsRoutes(validationRoutes(bugs),
+	routes := signalsRoutes(
 		countRoute(projectScoped(testProjectID, bugs)+" AND component = 10100", 2),
 		countRoute(projectScoped(testProjectID, bugs)+" AND component = 10101", 0),
 	)

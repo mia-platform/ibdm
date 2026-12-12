@@ -19,6 +19,7 @@ import (
 const (
 	headerAuthorization = "Authorization"
 	headerAccept        = "Accept"
+	headerContentType   = "Content-Type"
 	headerUserAgent     = "User-Agent"
 	headerRetryAfter    = "Retry-After"
 	// headerRateLimitReason names the limit that refused a request with a 429.

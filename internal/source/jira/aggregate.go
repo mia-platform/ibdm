@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -376,14 +375,24 @@ func (m *metricState) add(item issueValues) {
 			m.resolutions++
 		}
 	case aggregationOldest:
-		if item.Created != nil && (m.first == nil || item.Created.Before(m.first.Created.Time)) {
+		if item.Created != nil && (m.first == nil || comesFirst(item.Created.Compare(m.first.Created.Time), item.ID, m.first.ID)) {
 			m.first = &item
 		}
 	case aggregationLastUpdated:
-		if item.Updated != nil && (m.first == nil || item.Updated.After(m.first.Updated.Time)) {
+		if item.Updated != nil && (m.first == nil || comesFirst(m.first.Updated.Compare(item.Updated.Time), item.ID, m.first.ID)) {
 			m.first = &item
 		}
 	}
+}
+
+// comesFirst reports whether the work item with id comes before the one with currentID, given
+// order, the comparison of their dates in the order of the metric: the lower id breaks a tie,
+// since a search returns the work items in no defined order.
+func comesFirst(order int, id, currentID flexibleID) bool {
+	if order != 0 {
+		return order < 0
+	}
+	return compareIDs(string(id), string(currentID)) < 0
 }
 
 // countGroups counts item once in each of its groups.
@@ -609,44 +618,6 @@ func groupsOf(groupBy string, item issueValues) []string {
 	}
 	slices.Sort(groups)
 	return slices.Compact(groups)
-}
-
-// countIssues returns the number of work items matching jql without reading any of them. A
-// response with warnings is an error: the count would be wrong. Errors never contain the query.
-func (c *client) countIssues(ctx context.Context, jql string) (int, error) {
-	query := url.Values{}
-	query.Set(queryJQL, jql)
-	query.Set(queryMaxResults, "0")
-
-	var page searchResponse
-	if err := c.getJSON(ctx, searchPath, query, &page); err != nil {
-		return 0, err
-	}
-	if len(page.WarningMessages) > 0 {
-		return 0, fmt.Errorf("%w (%d warnings)", errSearchWarnings, len(page.WarningMessages))
-	}
-	return page.Total, nil
-}
-
-// firstIssue returns the first work item matching jql, which holds its order, with field, or
-// nil when none matches. Errors never contain the query.
-func (c *client) firstIssue(ctx context.Context, jql, field string) (json.RawMessage, error) {
-	query := url.Values{}
-	query.Set(queryJQL, jql)
-	query.Set(queryMaxResults, "1")
-	query.Set(queryFields, field)
-
-	var page searchResponse
-	if err := c.getJSON(ctx, searchPath, query, &page); err != nil {
-		return nil, err
-	}
-	if len(page.WarningMessages) > 0 {
-		return nil, fmt.Errorf("%w (%d warnings)", errSearchWarnings, len(page.WarningMessages))
-	}
-	if len(page.Issues) == 0 {
-		return nil, nil
-	}
-	return page.Issues[0], nil
 }
 
 // isNumericID reports whether id is a number, as it must be to be written into a query.

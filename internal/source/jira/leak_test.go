@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -242,7 +241,7 @@ func TestSyncLeaksNoString(t *testing.T) {
 
 	const secretDefinition = `labels = "LEAK-jql"`
 
-	issuePage := markLeaves(t, `{"startAt":0,"maxResults":2,"total":1,"expand":"names,schema","warningMessages":[],"issues":[`+testFullIssue+`]}`,
+	issuePage := markLeaves(t, `{"isLast":true,"names":{"summary":"Summary"},"issues":[`+testFullIssue+`]}`,
 		allowedIssuePaths("issues[].")...)
 	project := markLeaves(t, testProjectBody, "id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name")
 	otherProject := markLeaves(t, `{"id":"10001","key":"OPS","name":"Operations","projectTypeKey":"business","archived":false,
@@ -265,8 +264,8 @@ func TestSyncLeaksNoString(t *testing.T) {
 		getRoute("/project/OPS/components", nil): {
 			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
 		},
-		getRoute(searchPath, validationQuery(secretQuery)): {
-			{status: http.StatusBadRequest, body: `{"errorMessages":["The value 'LEAK-400' does not exist for the field 'labels'."],"errors":{"jql":"LEAK-400"}}`},
+		queryOutcomeRoute(secretQuery): {
+			{body: `{"errors":["The value 'LEAK-400' does not exist for the field 'labels'."],"warnings":["LEAK-warning"]}`},
 		},
 		http.MethodGet + " " + testAPIRoot + searchPath: {{body: issuePage}},
 	})
@@ -302,7 +301,7 @@ func TestSyncLeaksNoString(t *testing.T) {
 
 	sentSecret := false
 	for _, request := range fake.recorded() {
-		if request.query.Get("validateQuery") == "" && strings.Contains(request.query.Get("jql"), leakMarker) {
+		if strings.Contains(request.query.Get("jql"), leakMarker) {
 			sentSecret = true
 		}
 	}
@@ -331,7 +330,7 @@ func TestSignalsLeakNoString(t *testing.T) {
 
 	const secretDefinition = `labels = "LEAK-jql"`
 
-	issuePage := markLeaves(t, `{"startAt":0,"maxResults":2,"total":1,"warningMessages":[],"issues":[`+testFullIssue+`]}`,
+	issuePage := markLeaves(t, `{"isLast":true,"issues":[`+testFullIssue+`]}`,
 		allowedIssuePaths("issues[].")...)
 	project := markLeaves(t, testProjectBody, "id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name")
 	components := markLeaves(t, testProjectComponentsBody, "[].id", "[].name")
@@ -346,10 +345,10 @@ func TestSignalsLeakNoString(t *testing.T) {
 		getRoute("/field", nil):                   {{body: markedFieldList(t)}},
 		getRoute("/project/PROJ", nil):            {{body: project}},
 		getRoute("/project/PROJ/components", nil): {{body: components}},
-		getRoute(searchPath, validationQuery(secretInvalid)): {
-			{status: http.StatusBadRequest, body: `{"errorMessages":["The value 'LEAK-400' does not exist for the field 'labels'."],"errors":{"jql":"LEAK-400"}}`},
+		queryOutcomeRoute(secretInvalid): {
+			{body: `{"errors":["The value 'LEAK-400' does not exist for the field 'labels'."],"warnings":["LEAK-warning"]}`},
 		},
-		getRoute(searchPath, url.Values{"jql": {failing}, "maxResults": {"0"}}): {
+		idRoute(failing, ""): {
 			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
 		},
 		http.MethodGet + " " + testAPIRoot + searchPath: {{body: issuePage}},
@@ -398,7 +397,7 @@ func TestSignalsLeakNoString(t *testing.T) {
 
 	sentSecret := false
 	for _, request := range fake.recorded() {
-		if request.query.Get("validateQuery") == "" && strings.Contains(request.query.Get("jql"), leakMarker) {
+		if strings.Contains(request.query.Get("jql"), leakMarker) {
 			sentSecret = true
 		}
 	}
@@ -424,7 +423,7 @@ func TestHoursLeakNoString(t *testing.T) {
 
 	const secretDefinition = `labels = "LEAK-jql"`
 
-	selection := markLeaves(t, searchBody(0, 1, 0, 10001), "issues[].id")
+	selection := markLeaves(t, summaryPage("", 10001), "issues[].id")
 	worklogs := markLeaves(t, worklogsBody(
 		testWorklog{started: "2026-01-02T09:00:00.000+0100", seconds: 3600},
 		testWorklog{started: "2025-11-02T09:00:00.000+0100", seconds: 60},
@@ -436,10 +435,9 @@ func TestHoursLeakNoString(t *testing.T) {
 
 	secretInvalid := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
 	fake := newFakeJira(withRoutes(syncRoutes(), map[string][]fakeResponse{
-		getRoute("/project/PROJ", nil):                                  {{body: project}},
-		getRoute(searchPath, validationQuery("("+secretDefinition+")")): {{body: testValidationBody}},
-		getRoute(searchPath, validationQuery(secretInvalid)): {
-			{status: http.StatusBadRequest, body: `{"errorMessages":["The value 'LEAK-400' does not exist for the field 'labels'."],"errors":{"jql":"LEAK-400"}}`},
+		getRoute("/project/PROJ", nil): {{body: project}},
+		queryOutcomeRoute(secretInvalid): {
+			{body: `{"errors":["The value 'LEAK-400' does not exist for the field 'labels'."],"warnings":["LEAK-warning"]}`},
 		},
 		http.MethodGet + " " + testAPIRoot + searchPath: {{body: selection}},
 		worklogRouteKey(10001): {
@@ -468,7 +466,7 @@ func TestHoursLeakNoString(t *testing.T) {
 
 	sentSecret := false
 	for _, request := range fake.recorded() {
-		if request.query.Get("validateQuery") == "" && strings.Contains(request.query.Get("jql"), leakMarker) {
+		if strings.Contains(request.query.Get("jql"), leakMarker) {
 			sentSecret = true
 		}
 	}
@@ -494,7 +492,7 @@ func TestWebhookLeaksNoString(t *testing.T) {
 	const secretDefinition = `labels = "LEAK-jql"`
 
 	fullIssue := markLeaves(t, testFullIssue, allowedIssuePaths("")...)
-	issuePage := markLeaves(t, `{"startAt":0,"maxResults":2,"total":1,"warningMessages":[],"issues":[`+testFullIssue+`]}`,
+	issuePage := markLeaves(t, `{"isLast":true,"issues":[`+testFullIssue+`]}`,
 		allowedIssuePaths("issues[].")...)
 	project := markLeaves(t, testProjectBody, "id", "key", "name", "projectTypeKey", "projectCategory.id", "projectCategory.name")
 	worklogs := markLeaves(t, worklogsBody(testWorklog{started: "2026-01-12T09:00:00.000+0100", seconds: 3600}), "worklogs[].started")
@@ -516,8 +514,8 @@ func TestWebhookLeaksNoString(t *testing.T) {
 		getRoute("/project/OPS", nil): {
 			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
 		},
-		getRoute(searchPath, validationQuery(secretInvalid)): {
-			{status: http.StatusBadRequest, body: `{"errorMessages":["The value 'LEAK-400' does not exist for the field 'labels'."],"errors":{"jql":"LEAK-400"}}`},
+		queryOutcomeRoute(secretInvalid): {
+			{body: `{"errors":["The value 'LEAK-400' does not exist for the field 'labels'."],"warnings":["LEAK-warning"]}`},
 		},
 		http.MethodGet + " " + testAPIRoot + searchPath:     {{body: issuePage}},
 		http.MethodGet + " " + testAPIRoot + "/issue/10001": {{body: fullIssue}},

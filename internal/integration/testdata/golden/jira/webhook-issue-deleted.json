@@ -22,12 +22,13 @@
     },
     {
       "method": "GET",
-      "path": "/rest/api/2/search",
-      "query": "jql=issuetype+%3D+Story&maxResults=0&validateQuery=true"
+      "path": "/rest/api/2/serverInfo"
     },
     {
-      "method": "GET",
-      "path": "/rest/api/2/serverInfo"
+      "method": "POST",
+      "path": "/rest/api/2/jql/parse",
+      "query": "validation=strict",
+      "body": "{\"queries\":[\"issuetype = Story\"]}"
     }
   ]
 }

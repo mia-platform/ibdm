@@ -74,7 +74,6 @@ func builtInRoutes(t *testing.T) map[string][]fakeResponse {
 	january := testMonth(t, 2026, time.January)
 	routes := testHoursRoutes(t)
 	for _, extra := range []map[string][]fakeResponse{
-		validationRoutes(testOpenBugs, testOpenCriticalBugs, testOpenSecurity),
 		signalsListing(projectScoped(testProjectID, testOpenBugs), []string{"created", "priority"},
 			testItem{id: 10001, priority: "Highest", created: "2026-01-01T10:00:00.000+0000"},
 			testItem{id: 10002, priority: "High", created: "2026-01-14T10:00:00.000+0000"},
@@ -460,7 +459,7 @@ func builtInWebhook(t *testing.T, overrides ...map[string][]fakeResponse) (*webh
 	t.Helper()
 
 	mappers, types := builtInMappings(t)
-	overrides = append([]map[string][]fakeResponse{validationRoutes(testOpenBugs, testOpenCriticalBugs, testOpenSecurity)}, overrides...)
+	overrides = append([]map[string][]fakeResponse{}, overrides...)
 	return newWebhookHarness(t, webhookRoutes(overrides...), types, withHours(testWideCloseDay, nil)), mappers
 }
 

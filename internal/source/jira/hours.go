@@ -240,9 +240,9 @@ func (s *Source) resolveHoursSpec(extra source.Extra) (hoursSpec, error) {
 	return spec, nil
 }
 
-// prepareHours validates the mappings of the worklogTotal data type and groups those whose
-// specs are the same. The query of every category is validated by Jira once per sync.
-func (r *syncRun) prepareHours(ctx context.Context, extras source.MappingExtras) []hoursGroup {
+// resolveHours resolves the mappings of the worklogTotal data type and groups those whose specs
+// are the same. Their category queries are not validated yet.
+func (r *syncRun) resolveHours(extras source.MappingExtras) []hoursGroup {
 	names := extras.Names()
 	if len(names) == 0 {
 		// A data type requested without mappings reads with the configuration alone.
@@ -269,35 +269,10 @@ func (r *syncRun) prepareHours(ctx context.Context, extras source.MappingExtras)
 	groups := make([]hoursGroup, 0, len(keys))
 	for _, key := range keys {
 		group := pending[key]
-		category, stopped, err := r.validateCategories(ctx, group.spec)
-		if stopped {
-			return nil
-		}
-		if err == nil {
-			group.targets = extras.Target(group.mappings)
-			groups = append(groups, *group)
-			continue
-		}
-		for _, name := range group.mappings {
-			r.invalidMapping(worklogTotalType, name, fmt.Errorf("category %s: %w", category, queryValidationError(err)))
-		}
+		group.targets = extras.Target(group.mappings)
+		groups = append(groups, *group)
 	}
 	return groups
-}
-
-// validateCategories validates the query of every category of spec. It returns the name of the
-// first category whose query fails with its error, or true when the sync must stop.
-func (r *syncRun) validateCategories(ctx context.Context, spec hoursSpec) (string, bool, error) {
-	for _, name := range slices.Sorted(maps.Keys(spec.Categories)) {
-		stopped, err := r.validateQuery(ctx, worklogTotalType, spec.Categories[name])
-		if stopped {
-			return "", true, nil
-		}
-		if err != nil {
-			return name, false, err
-		}
-	}
-	return "", false, nil
 }
 
 // hoursOutcome is the result of one hours item: its values when every read succeeded, the error
