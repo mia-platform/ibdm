@@ -29,9 +29,6 @@ const (
 	// signaturePrefix starts the value of signatureHeader.
 	signaturePrefix = "sha256="
 
-	eventProjectCreated = "project_created"
-	eventProjectUpdated = "project_updated"
-	eventProjectDeleted = "project_deleted"
 	eventIssueCreated   = "jira:issue_created"
 	eventIssueUpdated   = "jira:issue_updated"
 	eventIssueDeleted   = "jira:issue_deleted"
@@ -58,15 +55,19 @@ var (
 // eventHandlers maps every Jira event the webhook acts on to its handler. Every other event is
 // ignored.
 var eventHandlers = map[string]func(*webhookStream, context.Context, webhookPayload){
-	eventProjectCreated: (*webhookStream).projectChanged,
-	eventProjectUpdated: (*webhookStream).projectChanged,
-	eventProjectDeleted: (*webhookStream).projectDeleted,
-	eventIssueCreated:   (*webhookStream).issueChanged,
-	eventIssueUpdated:   (*webhookStream).issueChanged,
-	eventIssueDeleted:   (*webhookStream).issueDeleted,
-	eventWorklogCreated: (*webhookStream).worklogChanged,
-	eventWorklogUpdated: (*webhookStream).worklogChanged,
-	eventWorklogDeleted: (*webhookStream).worklogChanged,
+	eventProjectCreated:          (*webhookStream).projectChanged,
+	eventProjectUpdated:          (*webhookStream).projectChanged,
+	eventProjectArchived:         (*webhookStream).projectChanged,
+	eventProjectRestoredArchived: (*webhookStream).projectChanged,
+	eventProjectSoftDeleted:      (*webhookStream).projectChanged,
+	eventProjectRestoredDeleted:  (*webhookStream).projectChanged,
+	eventProjectDeleted:          (*webhookStream).projectDeleted,
+	eventIssueCreated:            (*webhookStream).issueChanged,
+	eventIssueUpdated:            (*webhookStream).issueChanged,
+	eventIssueDeleted:            (*webhookStream).issueDeleted,
+	eventWorklogCreated:          (*webhookStream).worklogChanged,
+	eventWorklogUpdated:          (*webhookStream).worklogChanged,
+	eventWorklogDeleted:          (*webhookStream).worklogChanged,
 }
 
 // clockAggregations lists the aggregations whose values change with the passing of time alone.
@@ -76,7 +77,9 @@ var clockAggregations = []string{aggregationOldest, aggregationCountOlderThan, a
 // of every mapping as a sync does, then returns the webhook Jira calls on every change. A
 // delivery is refused unless it carries a valid signature; an accepted one is answered at once
 // and handled in the background, bound to ctx: when ctx ends, the recomputes waiting for their
-// delay are dropped and the work in progress stops.
+// delay are dropped and the work in progress stops. Jira may send a delivery more than once, and
+// retries one it did not see succeed: handling it again reads the current state again, so a
+// repeated delivery emits the same items.
 //
 // Projects and work items are re-read and emitted, or deleted, as their events arrive; the
 // signals and hours of a project are recomputed once the recompute delay has passed since the
@@ -226,7 +229,9 @@ func logNotKeptCurrent(log logger.Logger, typesToStream map[string]source.Mappin
 
 // handle checks the signature of a delivery and hands it to the background, bound to lifetime,
 // the context of the source. It returns an error, which refuses the delivery, only for a
-// missing or invalid signature and for a body that is not a webhook payload. The body never
+// missing or invalid signature and for a body that is not a webhook payload; an event the
+// source does not act on is accepted, so that Jira does not send it again. The delivery and
+// retry headers Jira adds are not read: a retry is handled as the first delivery. The body never
 // reaches a log line or an error.
 func (w *webhookStream) handle(lifetime, requestCtx context.Context, headers http.Header, body []byte) error {
 	log := logger.FromContext(requestCtx).WithName(loggerName)
@@ -294,72 +299,6 @@ func (w *webhookStream) inScope(log logger.Logger, key string) bool {
 // recomputesAnything reports whether the webhook recomputes signals or hours.
 func (w *webhookStream) recomputesAnything() bool {
 	return len(w.reads.signals) > 0 || len(w.reads.hours) > 0
-}
-
-// projectChanged re-reads and emits the project of a project_created or project_updated
-// event.
-func (w *webhookStream) projectChanged(ctx context.Context, payload webhookPayload) {
-	log := eventLog(ctx, payload.WebhookEvent)
-	if payload.Project == nil || payload.Project.Key == "" {
-		log.Warn("the event names no project, it is ignored")
-		return
-	}
-	key := payload.Project.Key
-	if !w.inScope(log, key) {
-		return
-	}
-	if !w.reads.project.enabled {
-		log.Debug("the project data type is not requested, nothing is read", "project", key)
-		return
-	}
-
-	project, err := w.source.client.getProject(ctx, key)
-	if err != nil {
-		w.fail(ctx, log, "the project cannot be read, it is not emitted", key, projectType, nil, err)
-		return
-	}
-	w.emit(ctx, projectType, source.DataOperationUpsert, w.source.projectValues(project), w.reads.project.targets)
-}
-
-// projectDeleted emits the deletes of the project of a project_deleted event, of its signals
-// and aggregate items of project scope and of its hours items of the open months, and drops its
-// pending recompute. Its components, work items, items of component scope and hours of frozen
-// months stay.
-func (w *webhookStream) projectDeleted(ctx context.Context, payload webhookPayload) {
-	log := eventLog(ctx, payload.WebhookEvent)
-	if payload.Project == nil || payload.Project.Key == "" || payload.Project.ID == "" {
-		log.Warn("the event names no project, it is ignored")
-		return
-	}
-	project := jiraProject{ID: payload.Project.ID, Key: payload.Project.Key}
-	if !w.inScope(log, project.Key) {
-		return
-	}
-	w.recomputes.cancel(string(project.ID))
-
-	if w.reads.project.enabled {
-		w.emit(ctx, projectType, source.DataOperationDelete, map[string]any{projectValuesKey: projectRef(project)}, w.reads.project.targets)
-	}
-	for _, group := range w.reads.signals {
-		if group.spec.Scope != scopeProject {
-			continue
-		}
-		w.emit(ctx, group.dataType, source.DataOperationDelete, map[string]any{projectValuesKey: projectRef(project)}, group.targets)
-	}
-	if len(w.reads.hours) == 0 {
-		return
-	}
-	window, err := w.source.hoursWindowAt(timeSource())
-	if err != nil {
-		w.fail(ctx, log, "the open months are unknown, the hours items are not deleted", project.Key, worklogTotalType, nil, err)
-		return
-	}
-	for _, month := range window.months {
-		for _, group := range w.reads.hours {
-			values := map[string]any{projectValuesKey: projectRef(project), monthValuesKey: month.label()}
-			w.emit(ctx, worklogTotalType, source.DataOperationDelete, values, group.targets)
-		}
-	}
 }
 
 // issueChanged handles a jira:issue_created or jira:issue_updated event: it re-reads the work
@@ -454,7 +393,9 @@ func (w *webhookStream) recomputeIssueProject(ctx context.Context, log logger.Lo
 }
 
 // emitIssue emits record, a work item of project, to the mappings of group when the query of
-// the group selects it, and a delete to them otherwise.
+// the group selects it, and a delete to them otherwise. The search names the work item for
+// reconciliation, so it sees the work item as it is now even before the search index catches up
+// with the change.
 func (w *webhookStream) emitIssue(ctx context.Context, log logger.Logger, project jiraProject, record issueRecord, group issueGroup) {
 	id := string(record.Issue.ID)
 	values, err := w.source.issueValuesOf(project, record.restrictedTo(group.query.selection))
@@ -467,7 +408,7 @@ func (w *webhookStream) emitIssue(ctx context.Context, log logger.Logger, projec
 		return
 	}
 
-	total, err := w.source.client.countIssues(ctx, "id = "+id+" AND "+projectQuery(string(project.ID), group.query.jql))
+	total, err := w.source.client.countIssues(ctx, "id = "+id+" AND "+projectQuery(string(project.ID), group.query.jql), id)
 	if err != nil {
 		w.fail(ctx, log, "the work item cannot be matched against the query of its mappings, it is not emitted", project.Key, issueType, group.mappings, err, "issue", id)
 		return

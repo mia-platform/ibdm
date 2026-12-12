@@ -536,7 +536,7 @@ func TestBuiltInMappingsKeepTheRelationshipOfAMovedWorkItem(t *testing.T) {
 
 	h, mappers := builtInWebhook(t,
 		issueReadRoute(testIssueID, testIssueFields, issueJSON(testIssueID, testOtherProjectID, testOtherKey)),
-		countRoute(fmt.Sprintf("id = %d AND %s", testIssueID, projectQuery(testOtherProjectID, defaultIssuesJQL)), 1),
+		membershipRoute(fmt.Sprintf("id = %d AND %s", testIssueID, projectQuery(testOtherProjectID, defaultIssuesJQL)), 1),
 	)
 	h.deliver(movedEvent(testOtherProjectID, testOtherKey, true))
 	data := h.emitted()

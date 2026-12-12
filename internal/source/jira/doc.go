@@ -120,27 +120,37 @@
 // The failures are logged and returned together at the end. A Retry-After longer than the
 // maximum wait stops the sync at once.
 //
-// The webhook keeps the items current between syncs. Jira Data Center 11.0 signs every delivery
-// with the configured secret: the X-Hub-Signature header carries sha256= and the hex HMAC-SHA256
-// of the raw body, and a delivery without a valid signature is refused. The secret is required to
-// set up the webhook, which first checks the connection and validates the mappings as a sync
-// does. A valid delivery is answered at once and handled in the background; Jira sends deliveries
-// asynchronously and does not retry them, so a change sent while the webhook is down is lost
-// until the next sync. Only the events of the configured projects are handled, whatever the
-// scope of the webhook registered in Jira:
+// The webhook keeps the items current between syncs. Jira Cloud signs every delivery of a
+// webhook registered with a secret: the X-Hub-Signature header carries sha256= and the hex
+// HMAC-SHA256 of the raw body, and a delivery without a valid signature is refused. The secret is
+// required to set up the webhook, which first checks the connection and validates the mappings
+// as a sync does. A valid delivery is answered at once with success and handled in the
+// background, and so is an event the source does not act on, which is ignored. Jira counts only
+// a 200 answer as a success and retries a failed delivery a few times, minutes apart, when the
+// answer is 408, 409, 425, 429 or a server error, or when no answer comes; a refused delivery is
+// answered with a server error, so Jira retries it too. Jira may also send a delivery twice. A
+// retried or repeated delivery is handled as the first one: every event reads the current state
+// again. A change whose deliveries all fail, for instance while the webhook is down for longer
+// than the retries last, waits for the next sync. Only the events of the configured projects are
+// handled, whatever the scope of the webhook registered in Jira:
 //
-//   - project_created and project_updated: the project is read again and emitted.
-//   - project_deleted: deletes are emitted for the project, for its qualitySignals,
-//     securitySignals and issueAggregate items of project scope and for its hours items of the
-//     open months; its components, work items, items of component scope and hours of frozen
-//     months stay.
+//   - project_created, project_updated, project_archived, project_restored_archived,
+//     project_soft_deleted (moved to the recycle bin) and project_restored_deleted: the project
+//     is read again with the project search, asking for every status, and emitted with its
+//     status. Nothing else is emitted or deleted: as in a sync, the other items of a project that
+//     is not live keep their last values, and its pending recompute is dropped.
+//   - project_deleted, sent when a project is deleted for good: deletes are emitted for the
+//     project, for its qualitySignals, securitySignals and issueAggregate items of project scope
+//     and for its hours items of the open months; its components, work items, items of component
+//     scope and hours of frozen months stay.
 //   - jira:issue_created and jira:issue_updated: the work item is read again with the allowed
 //     fields and, for every group of mappings sharing a query, emitted when the query still
 //     selects it and deleted otherwise. The match is asked of Jira's search right after the
-//     event, so it reflects what the search index holds at that moment. A work item Jira no
-//     longer finds, deleted or no longer visible to the account, is deleted from every group,
-//     and so is a work item whose change log shows it moved to a project outside the configured
-//     ones; nothing is recomputed for that project.
+//     event, naming the work item for reconciliation (reconcileIssues), so the search sees the
+//     work item as it is now even before its index catches up. A work item Jira no longer finds,
+//     deleted or no longer visible to the account, is deleted from every group, and so is a work
+//     item whose change log shows it moved to a project outside the configured ones; nothing is
+//     recomputed for that project.
 //   - jira:issue_deleted: a delete of the work item is emitted for every group of mappings.
 //   - worklog_created, worklog_updated and worklog_deleted: they change only the hours of the
 //     month the worklog started in, nothing when that month is frozen.

@@ -128,14 +128,17 @@ func (d *debouncer) fire(id string, entry *pendingRecompute) {
 	d.run(entry.project, entry.request)
 }
 
-// cancel drops the pending recompute of the project with id, if any.
-func (d *debouncer) cancel(id string) {
+// cancel drops the pending recompute of the project with id, if any, and reports whether there
+// was one.
+func (d *debouncer) cancel(id string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if entry, found := d.pending[id]; found {
+	entry, found := d.pending[id]
+	if found {
 		entry.timer.Stop()
 		delete(d.pending, id)
 	}
+	return found
 }
 
 // stop drops every pending recompute and refuses the later requests. The recomputes in progress

@@ -82,8 +82,9 @@ func TestDebouncerCancel(t *testing.T) {
 	d := newDebouncer(time.Minute, clock.afterFunc, recomputes.run)
 
 	d.schedule(testProject, recomputeRequest{signals: true})
-	d.cancel(testProjectID)
-	d.cancel(testOtherProjectID)
+	assert.True(t, d.cancel(testProjectID), "the pending recompute is dropped")
+	assert.False(t, d.cancel(testProjectID), "nothing is pending any more")
+	assert.False(t, d.cancel(testOtherProjectID), "nothing was pending")
 	clock.advance(time.Minute)
 	clock.settle()
 	assert.Empty(t, recomputes.recorded())

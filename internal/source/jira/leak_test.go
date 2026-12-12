@@ -520,6 +520,9 @@ func TestWebhookLeaksNoString(t *testing.T) {
 		getRoute("/project/OPS", nil): {
 			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
 		},
+		getRoute(projectSearchPath, projectSearchValues(testOtherKey)): {
+			{status: http.StatusInternalServerError, body: `{"errorMessages":["Internal server error"],"stack":"LEAK-500"}`},
+		},
 		queryOutcomeRoute(secretInvalid): {
 			{body: `{"errors":["The value 'LEAK-400' does not exist for the field 'labels'."],"warnings":["LEAK-warning"]}`},
 		},

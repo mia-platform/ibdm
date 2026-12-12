@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -156,6 +157,33 @@ func membershipQuery(fragment string) string {
 	return fmt.Sprintf("id = %d AND %s", testIssueID, projectQuery(testProjectID, fragment))
 }
 
+// membershipValues returns the query of the count of query, naming the work item 10001 for
+// reconciliation.
+func membershipValues(query string) url.Values {
+	values := searchValues(query, idField, idPageSize, "")
+	values.Set(queryReconcileIssues, strconv.Itoa(testIssueID))
+	return values
+}
+
+// membershipRouteKey returns the key of the route of the count of query matching the work item
+// 10001.
+func membershipRouteKey(query string) string {
+	return getRoute(searchPath, membershipValues(query))
+}
+
+// membershipRoute returns the route of the count of query matching the work item 10001,
+// answering total work items.
+func membershipRoute(query string, total int) map[string][]fakeResponse {
+	return map[string][]fakeResponse{membershipRouteKey(query): {{body: idPage("", idsFrom(30001, total)...)}}}
+}
+
+// projectSearchValues returns the query of the project search reading the project with key.
+func projectSearchValues(key string) url.Values {
+	return url.Values{
+		queryKeys: {key}, queryStatus: projectStatuses, queryMaxResults: {strconv.Itoa(projectSearchBatchSize)}, queryStartAt: {"0"},
+	}
+}
+
 // qualityMapping is a quality signals mapping counting the work items of testSignalsJQL.
 var qualityMapping = source.Extra{"metrics": []any{map[string]any{"name": "backend", "jql": testSignalsJQL, "aggregation": "count"}}}
 
@@ -168,8 +196,8 @@ func webhookRoutes(overrides ...map[string][]fakeResponse) map[string][]fakeResp
 	for _, extra := range []map[string][]fakeResponse{
 		issueReadRoute(testIssueID, testIssueFields, issueJSON(testIssueID, testProjectID, testProjectKey)),
 		issueProjectRoute(testIssueID, testProjectID, testProjectKey),
-		countRoute(membershipQuery(defaultIssuesJQL), 1),
-		countRoute(membershipQuery(testNarrowJQL), 0),
+		membershipRoute(membershipQuery(defaultIssuesJQL), 1),
+		membershipRoute(membershipQuery(testNarrowJQL), 0),
 		countRoute(projectQuery(testProjectID, testSignalsJQL), 2),
 		countRoute(projectQuery(testOtherProjectID, testSignalsJQL), 5),
 		monthSelections(testProjectID, january, "", []int{testIssueID}, nil),
@@ -511,7 +539,8 @@ func TestWebhookEvents(t *testing.T) {
 	t.Parallel()
 
 	issueRead := requestPath(issuePath+"10001", url.Values{"fields": {strings.Join(testIssueFields, ",")}})
-	membership := requestPath(searchPath, url.Values{"jql": {membershipQuery(defaultIssuesJQL)}, "fields": {idField}, "maxResults": {"5000"}})
+	membership := requestPath(searchPath, membershipValues(membershipQuery(defaultIssuesJQL)))
+	projectSearch := requestPath(projectSearchPath, projectSearchValues(testProjectKey))
 	projectRead := requestPath(issuePath+"10001", url.Values{"fields": {fieldProject}})
 	signalsCount := requestPath(searchPath, url.Values{"jql": {projectQuery(testProjectID, testSignalsJQL)}, "fields": {idField}, "maxResults": {"5000"}})
 	worklogRead := requestPath(issuePath+"10001"+worklogPath, worklogQuery(0, testMonth(t, 2026, time.January)))
@@ -531,12 +560,32 @@ func TestWebhookEvents(t *testing.T) {
 	}{
 		eventProjectCreated: {
 			body:      projectEvent(eventProjectCreated, testProjectID, testProjectKey),
-			requests:  []string{"/project/PROJ?"},
+			requests:  []string{projectSearch},
 			emissions: []sent{{projectType, source.DataOperationUpsert, nil}},
 		},
 		eventProjectUpdated: {
 			body:      projectEvent(eventProjectUpdated, testProjectID, testProjectKey),
-			requests:  []string{"/project/PROJ?"},
+			requests:  []string{projectSearch},
+			emissions: []sent{{projectType, source.DataOperationUpsert, nil}},
+		},
+		eventProjectArchived: {
+			body:      projectEvent(eventProjectArchived, testProjectID, testProjectKey),
+			requests:  []string{projectSearch},
+			emissions: []sent{{projectType, source.DataOperationUpsert, nil}},
+		},
+		eventProjectRestoredArchived: {
+			body:      projectEvent(eventProjectRestoredArchived, testProjectID, testProjectKey),
+			requests:  []string{projectSearch},
+			emissions: []sent{{projectType, source.DataOperationUpsert, nil}},
+		},
+		eventProjectSoftDeleted: {
+			body:      projectEvent(eventProjectSoftDeleted, testProjectID, testProjectKey),
+			requests:  []string{projectSearch},
+			emissions: []sent{{projectType, source.DataOperationUpsert, nil}},
+		},
+		eventProjectRestoredDeleted: {
+			body:      projectEvent(eventProjectRestoredDeleted, testProjectID, testProjectKey),
+			requests:  []string{projectSearch},
 			emissions: []sent{{projectType, source.DataOperationUpsert, nil}},
 		},
 		eventProjectDeleted: {
@@ -730,7 +779,7 @@ func TestWebhookIssueSelectedFieldsPerGroup(t *testing.T) {
 	}}
 	routes := webhookRoutes(
 		issueReadRoute(testIssueID, fields, issueJSON(testIssueID, testProjectID, testProjectKey)),
-		countRoute(membershipQuery(testNarrowJQL), 1),
+		membershipRoute(membershipQuery(testNarrowJQL), 1),
 	)
 	h := newWebhookHarness(t, routes, types)
 	h.deliver(issueEvent(eventIssueUpdated, testIssueID, testProjectID, testProjectKey))
@@ -750,12 +799,16 @@ func TestWebhookIgnoresProjectsOutsideTheScope(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]string{
-		eventProjectCreated: projectEvent(eventProjectCreated, "10009", "OTHER"),
-		eventProjectUpdated: projectEvent(eventProjectUpdated, "10009", "OTHER"),
-		eventProjectDeleted: projectEvent(eventProjectDeleted, "10009", "OTHER"),
-		eventIssueCreated:   issueEvent(eventIssueCreated, 10090, "10009", "OTHER"),
-		eventIssueUpdated:   issueEvent(eventIssueUpdated, 10090, "10009", "OTHER"),
-		eventIssueDeleted:   issueEvent(eventIssueDeleted, 10090, "10009", "OTHER"),
+		eventProjectCreated:          projectEvent(eventProjectCreated, "10009", "OTHER"),
+		eventProjectUpdated:          projectEvent(eventProjectUpdated, "10009", "OTHER"),
+		eventProjectDeleted:          projectEvent(eventProjectDeleted, "10009", "OTHER"),
+		eventProjectArchived:         projectEvent(eventProjectArchived, "10009", "OTHER"),
+		eventProjectRestoredArchived: projectEvent(eventProjectRestoredArchived, "10009", "OTHER"),
+		eventProjectSoftDeleted:      projectEvent(eventProjectSoftDeleted, "10009", "OTHER"),
+		eventProjectRestoredDeleted:  projectEvent(eventProjectRestoredDeleted, "10009", "OTHER"),
+		eventIssueCreated:            issueEvent(eventIssueCreated, 10090, "10009", "OTHER"),
+		eventIssueUpdated:            issueEvent(eventIssueUpdated, 10090, "10009", "OTHER"),
+		eventIssueDeleted:            issueEvent(eventIssueDeleted, 10090, "10009", "OTHER"),
 	}
 
 	for name, body := range testCases {
@@ -1158,7 +1211,7 @@ func TestWebhookEventFailures(t *testing.T) {
 	t.Run("project read fails", func(t *testing.T) {
 		t.Parallel()
 
-		h := newWebhookHarness(t, webhookRoutes(map[string][]fakeResponse{getRoute("/project/PROJ", nil): {failingResponse}}), webhookTypes())
+		h := newWebhookHarness(t, webhookRoutes(map[string][]fakeResponse{getRoute(projectSearchPath, nil): {failingResponse}}), webhookTypes())
 		h.deliver(projectEvent(eventProjectUpdated, testProjectID, testProjectKey))
 		assert.Empty(t, h.emitted())
 		entries := entriesWithMessage(t, h.logs.String(), "the project cannot be read, it is not emitted")
@@ -1235,7 +1288,7 @@ func TestWebhookEventFailures(t *testing.T) {
 		t.Parallel()
 
 		failing := map[string][]fakeResponse{
-			idRoute(membershipQuery(defaultIssuesJQL), ""): {failingResponse},
+			membershipRouteKey(membershipQuery(defaultIssuesJQL)): {failingResponse},
 		}
 		h := newWebhookHarness(t, webhookRoutes(failing), webhookTypes())
 		h.deliver(issueEvent(eventIssueUpdated, testIssueID, testProjectID, testProjectKey))
@@ -1595,8 +1648,8 @@ func TestWebhookWorkItemMoved(t *testing.T) {
 
 		routes := webhookRoutes(
 			issueReadRoute(testIssueID, testIssueFields, issueJSON(testIssueID, testOtherProjectID, testOtherKey)),
-			countRoute(fmt.Sprintf("id = %d AND %s", testIssueID, projectQuery(testOtherProjectID, defaultIssuesJQL)), 1),
-			countRoute(fmt.Sprintf("id = %d AND %s", testIssueID, projectQuery(testOtherProjectID, testNarrowJQL)), 0),
+			membershipRoute(fmt.Sprintf("id = %d AND %s", testIssueID, projectQuery(testOtherProjectID, defaultIssuesJQL)), 1),
+			membershipRoute(fmt.Sprintf("id = %d AND %s", testIssueID, projectQuery(testOtherProjectID, testNarrowJQL)), 0),
 		)
 		h := newWebhookHarness(t, routes, types)
 		h.deliver(movedEvent(testOtherProjectID, testOtherKey, true))
