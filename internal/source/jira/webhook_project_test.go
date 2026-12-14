@@ -33,13 +33,12 @@ func projectRoute(response fakeResponse) map[string][]fakeResponse {
 	return map[string][]fakeResponse{getRoute(projectPath+testProjectKey, nil): {response}}
 }
 
-// withPendingRecompute delivers a work item deletion of PROJ, which asks for a recompute of the
-// project, and drops what it emitted.
+// withPendingRecompute asks for a recompute of the signals and hours of PROJ, as a work item
+// event of the project does while it is live.
 func withPendingRecompute(t *testing.T, h *webhookHarness) {
 	t.Helper()
 
-	h.deliver(issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey))
-	h.emitted()
+	h.stream.recomputes.schedule(jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
 	require.Equal(t, 1, h.pending())
 }
 
@@ -132,7 +131,7 @@ func TestWebhookProjectLifecycleWithoutProjectMappings(t *testing.T) {
 		"moved to the recycle bin":      {body: projectEvent(eventProjectSoftDeleted, testProjectID, testProjectKey)},
 		"restored from the archive":     {body: projectEvent(eventProjectRestoredArchived, testProjectID, testProjectKey), keepsPending: true},
 		"restored from the recycle bin": {body: projectEvent(eventProjectRestoredDeleted, testProjectID, testProjectKey), keepsPending: true},
-		"archived, without project id":  {body: `{"webhookEvent":"project_archived","project":{"key":"PROJ"}}`, keepsPending: true},
+		"archived, without project id":  {body: `{"webhookEvent":"project_archived","project":{"key":"PROJ"}}`},
 	}
 
 	for name, tc := range testCases {

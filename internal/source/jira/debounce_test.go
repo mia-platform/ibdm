@@ -95,6 +95,24 @@ func TestDebouncerCancel(t *testing.T) {
 	assert.Equal(t, []recomputeRun{{project: testProject, request: recomputeRequest{allMonths: true}}}, recomputes.recorded())
 }
 
+func TestDebouncerCancelKey(t *testing.T) {
+	t.Parallel()
+
+	clock := &fakeClock{}
+	recomputes := &recordingRecomputes{}
+	d := newDebouncer(time.Minute, clock.afterFunc, recomputes.run)
+
+	d.schedule(testProject, recomputeRequest{signals: true})
+	d.schedule(testOtherProject, recomputeRequest{signals: true})
+	assert.True(t, d.cancelKey(testProjectKey), "the pending recompute is found by key")
+	assert.False(t, d.cancelKey(testProjectKey), "nothing is pending any more")
+	assert.False(t, d.cancelKey("NOPE"), "nothing was pending")
+	clock.advance(time.Minute)
+	clock.settle()
+	assert.Equal(t, []recomputeRun{{project: testOtherProject, request: recomputeRequest{signals: true}}}, recomputes.recorded(),
+		"the other project keeps its recompute")
+}
+
 func TestDebouncerIgnoresAReplacedTimer(t *testing.T) {
 	t.Parallel()
 

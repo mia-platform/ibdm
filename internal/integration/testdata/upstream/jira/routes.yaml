@@ -25,6 +25,11 @@ routes:
     path: /rest/api/2/project/search
     query: {keys: OPS, status: live}
     body: projects.json
+  # PROJ alone, as the webhook reads it to check that it is live.
+  - method: GET
+    path: /rest/api/2/project/search
+    query: {keys: PROJ, status: live}
+    body: projects-proj.json
   - method: GET
     path: /rest/api/2/project/PROJ/component
     query: {componentSource: jira, startAt: "0"}

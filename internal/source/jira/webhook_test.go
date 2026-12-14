@@ -598,46 +598,46 @@ func TestWebhookEvents(t *testing.T) {
 		},
 		eventIssueCreated: {
 			body:              issueEvent(eventIssueCreated, testIssueID, testProjectID, testProjectKey),
-			requests:          []string{issueRead, membership},
+			requests:          []string{issueRead, projectSearch, membership},
 			emissions:         []sent{{issueType, source.DataOperationUpsert, nil}},
 			recomputes:        true,
-			recomputeRequests: []string{signalsCount},
+			recomputeRequests: []string{projectSearch, signalsCount},
 			recomputed:        signalsAndHours,
 		},
 		eventIssueUpdated: {
 			body:              issueEvent(eventIssueUpdated, testIssueID, testProjectID, testProjectKey),
-			requests:          []string{issueRead, membership},
+			requests:          []string{issueRead, projectSearch, membership},
 			emissions:         []sent{{issueType, source.DataOperationUpsert, nil}},
 			recomputes:        true,
-			recomputeRequests: []string{signalsCount},
+			recomputeRequests: []string{projectSearch, signalsCount},
 			recomputed:        signalsAndHours,
 		},
 		eventIssueDeleted: {
 			body:              issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey),
 			emissions:         []sent{{issueType, source.DataOperationDelete, nil}},
 			recomputes:        true,
-			recomputeRequests: []string{signalsCount},
+			recomputeRequests: []string{projectSearch, signalsCount},
 			recomputed:        signalsAndHours,
 		},
 		eventWorklogCreated: {
 			body:              worklogEvent(eventWorklogCreated, testIssueID, "2026-01-12T09:00:00.000+0100"),
 			requests:          []string{projectRead},
 			recomputes:        true,
-			recomputeRequests: []string{worklogRead},
+			recomputeRequests: []string{projectSearch, worklogRead},
 			recomputed:        []sent{{worklogTotalType, source.DataOperationUpsert, nil}},
 		},
 		eventWorklogUpdated: {
 			body:              worklogEvent(eventWorklogUpdated, testIssueID, "2026-01-12T09:00:00.000+0100"),
 			requests:          []string{projectRead},
 			recomputes:        true,
-			recomputeRequests: []string{worklogRead},
+			recomputeRequests: []string{projectSearch, worklogRead},
 			recomputed:        []sent{{worklogTotalType, source.DataOperationUpsert, nil}},
 		},
 		eventWorklogDeleted: {
 			body:              worklogEvent(eventWorklogDeleted, testIssueID, "2026-01-12T09:00:00.000+0100"),
 			requests:          []string{projectRead},
 			recomputes:        true,
-			recomputeRequests: []string{worklogRead},
+			recomputeRequests: []string{projectSearch, worklogRead},
 			recomputed:        []sent{{worklogTotalType, source.DataOperationUpsert, nil}},
 		},
 	}
@@ -862,6 +862,7 @@ func TestWebhookProjectDeleted(t *testing.T) {
 	h.deliver(issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey))
 	h.emitted()
 	require.Equal(t, 1, h.pending())
+	before := len(h.requests())
 
 	h.deliver(projectEvent(eventProjectDeleted, testProjectID, testProjectKey))
 	data := h.emitted()
@@ -878,11 +879,11 @@ func TestWebhookProjectDeleted(t *testing.T) {
 	for _, d := range data {
 		assert.Equal(t, map[string]any{keyID: testProjectID, keyKey: testProjectKey}, d.Values[projectValuesKey])
 	}
-	assert.Empty(t, h.requests(), "a deleted project is not read")
+	assert.Empty(t, h.requests()[before:], "a deleted project is not read")
 
 	assert.Zero(t, h.pending(), "the pending recompute of the project is dropped")
 	h.fire()
-	assert.Empty(t, h.requests())
+	assert.Empty(t, h.requests()[before:])
 	assert.Empty(t, h.emitted())
 }
 
@@ -1103,11 +1104,12 @@ func TestWebhookCancellation(t *testing.T) {
 		h.deliver(issueEvent(eventIssueDeleted, 10010, testOtherProjectID, testOtherKey))
 		h.emitted()
 		require.Equal(t, 2, h.pending())
+		before := len(h.requests())
 
 		h.cancel()
 		require.Eventually(t, func() bool { return h.pending() == 0 }, promptly, time.Millisecond)
 		h.fire()
-		assert.Empty(t, h.requests())
+		assert.Empty(t, h.requests()[before:])
 		assert.Empty(t, h.emitted())
 
 		body := issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey)

@@ -151,6 +151,8 @@ type webhookStream struct {
 	recomputes *debouncer
 	// work counts the deliveries being handled in the background.
 	work sync.WaitGroup
+	// left remembers the projects seen leaving the live status.
+	left leftProjects
 }
 
 // prepare checks the connection and validates the mappings of typesToStream, as a sync does
@@ -302,10 +304,10 @@ func (w *webhookStream) recomputesAnything() bool {
 }
 
 // issueChanged handles a jira:issue_created or jira:issue_updated event: it re-reads the work
-// item and, for every group of issue mappings, emits it when the query of the group still
-// selects it and a delete otherwise. A work item Jira no longer finds, deleted or no longer
-// visible to the account, is deleted from every group. Then it asks for a recompute of the signals and hours of
-// the project.
+// item and, when its project is live, for every group of issue mappings, emits it when the
+// query of the group still selects it and a delete otherwise. A work item Jira no longer finds,
+// deleted or no longer visible to the account, is deleted from every group, whatever the status
+// of its project. Then it asks for a recompute of the signals and hours of the project.
 func (w *webhookStream) issueChanged(ctx context.Context, payload webhookPayload) {
 	log := eventLog(ctx, payload.WebhookEvent)
 	id, project, ok := w.issueOf(log, payload)
@@ -323,12 +325,7 @@ func (w *webhookStream) issueChanged(ctx context.Context, payload webhookPayload
 	selection := unionSelection(w.reads.issues)
 	record, err := w.readIssue(ctx, id, selection)
 	if code, ok := statusCode(err); ok && code == http.StatusNotFound {
-		// The work item is gone, or the account can no longer see it.
-		log.Debug("the work item is not found or not visible, it is deleted", "issue", id, "project", projectKey(project))
-		w.deleteIssue(ctx, id, project)
-		if project != nil {
-			w.scheduleRecompute(ctx, log, jiraProject{ID: project.ID, Key: project.Key}, recomputeRequest{signals: true, allMonths: true})
-		}
+		w.issueNotFound(ctx, log, id, project)
 		return
 	}
 	if err != nil {
@@ -346,9 +343,16 @@ func (w *webhookStream) issueChanged(ctx context.Context, payload webhookPayload
 	if w.outOfScope(ctx, log, payload, id, current.Key) {
 		return
 	}
+	live, ok, failed := w.checkLive(ctx, log, current, "the project of the work item cannot be read, the work item is not emitted", issueType, "issue", id)
+	if !ok {
+		if failed {
+			w.scheduleRecompute(ctx, log, current, recomputeRequest{signals: true, allMonths: true})
+		}
+		return
+	}
 
 	for _, group := range w.reads.issues {
-		w.emitIssue(ctx, log, current, record, group)
+		w.emitIssue(ctx, log, live, record, group)
 	}
 	w.scheduleRecompute(ctx, log, current, recomputeRequest{signals: true, allMonths: true})
 }
@@ -392,11 +396,12 @@ func (w *webhookStream) recomputeIssueProject(ctx context.Context, log logger.Lo
 	w.scheduleRecompute(ctx, log, jiraProject{ID: project.ID, Key: project.Key}, recomputeRequest{signals: true, allMonths: true})
 }
 
-// emitIssue emits record, a work item of project, to the mappings of group when the query of
-// the group selects it, and a delete to them otherwise. The search names the work item for
-// reconciliation, so it sees the work item as it is now even before the search index catches up
-// with the change.
-func (w *webhookStream) emitIssue(ctx context.Context, log logger.Logger, project jiraProject, record issueRecord, group issueGroup) {
+// emitIssue emits record, a work item of the live project, to the mappings of group when the
+// query of the group selects it, and a delete to them otherwise; nothing when the project left
+// the live status meanwhile. The search names the work item for reconciliation, so it sees the
+// work item as it is now even before the search index catches up with the change.
+func (w *webhookStream) emitIssue(ctx context.Context, log logger.Logger, live liveness, record issueRecord, group issueGroup) {
+	project := live.project
 	id := string(record.Issue.ID)
 	values, err := w.source.issueValuesOf(project, record.restrictedTo(group.query.selection))
 	if err != nil {
@@ -418,11 +423,16 @@ func (w *webhookStream) emitIssue(ctx context.Context, log logger.Logger, projec
 	if total == 0 {
 		operation = source.DataOperationDelete
 	}
+	if !w.holds(log, live, issueType) {
+		return
+	}
 	w.emit(ctx, issueType, operation, values, group.targets)
 }
 
 // issueDeleted handles a jira:issue_deleted event: it emits a delete of the work item to every
-// group of issue mappings, then asks for a recompute of the signals and hours of the project.
+// group of issue mappings, whatever the status of the project, since Jira tells it is gone, then
+// asks for a recompute of the signals and hours of the project, which checks that the project is
+// live.
 func (w *webhookStream) issueDeleted(ctx context.Context, payload webhookPayload) {
 	log := eventLog(ctx, payload.WebhookEvent)
 	id, ref, ok := w.issueOf(log, payload)
@@ -534,10 +544,17 @@ func (w *webhookStream) scheduleRecompute(ctx context.Context, log logger.Logger
 }
 
 // recompute computes and emits the signals and hours items of project that request asks for,
-// with the functions the sync uses. Only the months still open now are recomputed. A withheld
-// item is logged and keeps its previous value in the Catalog.
+// with the functions the sync uses, when the project is live now: Jira's searches skip the work
+// items of a project that is not live, so its items keep their previous values, as in a sync.
+// Only the months still open now are recomputed. A withheld item is logged and keeps its
+// previous value in the Catalog, and so does every item when the project leaves the live status
+// during the recompute.
 func (w *webhookStream) recompute(ctx context.Context, project jiraProject, request recomputeRequest) {
 	log := logger.FromContext(ctx).WithName(loggerName)
+	live, ok, _ := w.checkLive(ctx, log, project, "the project cannot be read, its signals and hours are not recomputed", projectType)
+	if !ok {
+		return
+	}
 	log.Debug("recomputing the project", "project", project.Key)
 
 	if request.signals {
@@ -547,7 +564,9 @@ func (w *webhookStream) recompute(ctx context.Context, project jiraProject, requ
 				w.withholdSignals(ctx, log, project.Key, outcome)
 				return
 			}
-			w.emitAt(ctx, group.dataType, source.DataOperationUpsert, outcome.values, group.targets, outcome.computedAt)
+			if w.holds(log, live, group.dataType) {
+				w.emitAt(ctx, group.dataType, source.DataOperationUpsert, outcome.values, group.targets, outcome.computedAt)
+			}
 		})
 	}
 
@@ -573,7 +592,9 @@ func (w *webhookStream) recompute(ctx context.Context, project jiraProject, requ
 				fmt.Errorf("month %s: %w", month, outcome.err), "month", month)
 			return
 		}
-		w.emitAt(ctx, worklogTotalType, source.DataOperationUpsert, outcome.values, outcome.group.targets, outcome.computedAt)
+		if w.holds(log, live, worklogTotalType) {
+			w.emitAt(ctx, worklogTotalType, source.DataOperationUpsert, outcome.values, outcome.group.targets, outcome.computedAt)
+		}
 	})
 }
 

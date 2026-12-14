@@ -143,20 +143,22 @@
 //     project_soft_deleted (moved to the recycle bin) and project_restored_deleted: the project
 //     is read again with the project search, asking for every status, and emitted with its
 //     status. Nothing else is emitted or deleted: as in a sync, the other items of a project that
-//     is not live keep their last values, and its pending recompute is dropped.
+//     is not live keep their last values, and its pending recompute is dropped, found by its key
+//     when the event carries no project id.
 //   - project_deleted, sent when a project is deleted for good: deletes are emitted for the
 //     project, for its qualitySignals, securitySignals and issueAggregate items of project scope
 //     and for its hours items of the open months; its components, work items, items of component
 //     scope and hours of frozen months stay.
 //   - jira:issue_created and jira:issue_updated: the work item is read again with the allowed
-//     fields and, for every group of mappings sharing a query, emitted when the query still
-//     selects it and deleted otherwise. The match is asked of Jira's search right after the
+//     fields and, when its project is live, for every group of mappings sharing a query, emitted
+//     when the query still selects it and deleted otherwise. The match is asked of Jira's search right after the
 //     event, naming the work item for reconciliation (reconcileIssues), so the search sees the
 //     work item as it is now even before its index catches up. A work item Jira no longer finds,
-//     deleted or no longer visible to the account, is deleted from every group, and so is a work
-//     item whose change log shows it moved to a project outside the configured ones; nothing is
-//     recomputed for that project.
-//   - jira:issue_deleted: a delete of the work item is emitted for every group of mappings.
+//     deleted or no longer visible to the account, is deleted from every group whatever the
+//     status of its project, and so is a work item whose change log shows it moved to a project
+//     outside the configured ones; nothing is recomputed for that project.
+//   - jira:issue_deleted: a delete of the work item is emitted for every group of mappings,
+//     whatever the status of the project: Jira tells it is gone.
 //   - worklog_created, worklog_updated and worklog_deleted: they change only the hours of the
 //     month the worklog started in, nothing when that month is frozen.
 //
@@ -165,6 +167,18 @@
 // delay, the changes that arrive before it ends join it, and the recompute then runs once, with
 // the same computation as a sync, which also gives the search index of the site time to catch
 // up. When the webhook stops, the recomputes still waiting are dropped and those running stop.
+//
+// The signals and hours of a project that is not live, archived or in the recycle bin, are not
+// recomputed, and its work items are not matched: Jira's searches skip the work items of such a
+// project, so a recompute would write zeros and a match would delete the work item. The status
+// is read with the same project search as the project events, when a recompute starts and
+// before a work item is matched, so a repeated or late delivery, or a webhook started after the
+// project left, changes nothing; a project Jira does not return counts as not live, and when the
+// read fails nothing is written and the failure is logged. A project event handled while a
+// recompute or a match of the project is in progress, and showing the project leaving, voids it:
+// what it computed is not emitted. The status is read once, before the searches: a project that
+// leaves while they run, and whose event arrives only after the results are emitted, keeps what
+// they wrote until it is live again and recomputed.
 // Jira sends no component events, and some metrics change with the passing of time alone: at
 // start, the webhook logs the selected mappings it does not keep current, which need a sync.
 //

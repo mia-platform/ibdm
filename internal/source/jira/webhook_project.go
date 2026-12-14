@@ -33,8 +33,8 @@ var projectLeavingEvents = []string{eventProjectArchived, eventProjectSoftDelete
 // updated, archived, moved to the recycle bin, or restored from either. It reads the project
 // again, as a sync reads it, and emits it with its status: live, archived, or deleted when it is
 // in the recycle bin. Nothing else is emitted or deleted for the project. A project that is not
-// live loses its pending recompute: the searches no longer select its work items, and a sync
-// leaves its signals and hours as they were.
+// live loses its pending recompute, and one in progress emits nothing more: the searches no
+// longer select its work items, and a sync leaves its signals and hours as they were.
 func (w *webhookStream) projectChanged(ctx context.Context, payload webhookPayload) {
 	log := eventLog(ctx, payload.WebhookEvent)
 	if payload.Project == nil || payload.Project.Key == "" {
@@ -46,6 +46,7 @@ func (w *webhookStream) projectChanged(ctx context.Context, payload webhookPaylo
 		return
 	}
 	if slices.Contains(projectLeavingEvents, payload.WebhookEvent) {
+		w.left.mark(string(payload.Project.ID), key)
 		w.dropRecompute(log, key, string(payload.Project.ID))
 	}
 	if !w.reads.project.enabled {
@@ -59,6 +60,7 @@ func (w *webhookStream) projectChanged(ctx context.Context, payload webhookPaylo
 		return
 	}
 	if project.status() != projectStatusLive {
+		w.left.mark(string(project.ID), key)
 		w.dropRecompute(log, key, string(project.ID))
 	}
 	w.emit(ctx, projectType, source.DataOperationUpsert, w.source.projectValues(project), w.reads.project.targets)
@@ -73,13 +75,16 @@ func (w *webhookStream) readProject(ctx context.Context, key string) (jiraProjec
 	return read.project, read.err
 }
 
-// dropRecompute drops the pending recompute of the project with id and key, if any. An empty id
-// drops nothing.
+// dropRecompute drops the pending recompute of the project with id and key, if any. With an
+// empty id, the pending recompute is found by key.
 func (w *webhookStream) dropRecompute(log logger.Logger, key, id string) {
-	if id == "" {
-		return
+	dropped := false
+	if id != "" {
+		dropped = w.recomputes.cancel(id)
+	} else {
+		dropped = w.recomputes.cancelKey(key)
 	}
-	if w.recomputes.cancel(id) {
+	if dropped {
 		log.Debug("the project is not live, its pending recompute is dropped", "project", key)
 	}
 }
@@ -98,6 +103,7 @@ func (w *webhookStream) projectDeleted(ctx context.Context, payload webhookPaylo
 	if !w.inScope(log, project.Key) {
 		return
 	}
+	w.left.mark(string(project.ID), project.Key)
 	w.recomputes.cancel(string(project.ID))
 
 	if w.reads.project.enabled {

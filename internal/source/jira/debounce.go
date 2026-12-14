@@ -141,6 +141,21 @@ func (d *debouncer) cancel(id string) bool {
 	return found
 }
 
+// cancelKey drops the pending recompute of the project with key, if any, and reports whether
+// there was one.
+func (d *debouncer) cancelKey(key string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for id, entry := range d.pending {
+		if entry.project.Key == key {
+			entry.timer.Stop()
+			delete(d.pending, id)
+			return true
+		}
+	}
+	return false
+}
+
 // stop drops every pending recompute and refuses the later requests. The recomputes in progress
 // end on their own, on the cancellation of their context.
 func (d *debouncer) stop() {
