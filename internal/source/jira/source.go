@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -56,6 +57,10 @@ type Source struct {
 	webhook webhookSettings
 	// afterFunc starts the timers of the webhook recomputes. Tests replace it with a fake clock.
 	afterFunc afterFunc
+	// background starts the webhook work that goes on after a delivery is answered: the
+	// handling of the delivery and the recomputes. It is inflight.Go, so that the server waits
+	// for that work when it stops; tests replace it to wait for the work themselves.
+	background startFunc
 
 	// syncLock keeps a second sync from starting while one runs.
 	syncLock sync.Mutex
@@ -103,8 +108,9 @@ func newSource(s settings) (*Source, error) {
 			closeDay:   s.hours.closeDay,
 			categories: maps.Clone(s.hours.categories),
 		},
-		webhook:   s.webhook,
-		afterFunc: realAfterFunc,
+		webhook:    s.webhook,
+		afterFunc:  realAfterFunc,
+		background: inflight.Go,
 	}, nil
 }
 

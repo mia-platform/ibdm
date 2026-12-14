@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -250,11 +251,30 @@ type webhookHarness struct {
 	logs    *lockedBuffer
 	// startRequests is the number of requests made to start the stream.
 	startRequests int
+	// background counts the work started after the deliveries, unless the harness starts it
+	// with inflight.Go.
+	background *sync.WaitGroup
 }
 
 // newWebhookHarness starts a webhook stream for typesToStream against routes, for the projects
-// PROJ and OPS, with hours enabled and the settings changed by options.
+// PROJ and OPS, with hours enabled and the settings changed by options. The work started after
+// the deliveries is counted by the harness, which waits for it with wait.
 func newWebhookHarness(t *testing.T, routes map[string][]fakeResponse, typesToStream map[string]source.MappingExtras, options ...func(*settings)) *webhookHarness {
+	t.Helper()
+	return startWebhookHarness(t, nil, routes, typesToStream, options...)
+}
+
+// newInflightWebhookHarness is newWebhookHarness with the work started after the deliveries
+// started by inflight.Go, as in production: it is tracked by the inflight group of the context
+// given to handle, and wait does not see it.
+func newInflightWebhookHarness(t *testing.T, routes map[string][]fakeResponse, typesToStream map[string]source.MappingExtras) *webhookHarness {
+	t.Helper()
+	return startWebhookHarness(t, inflight.Go, routes, typesToStream)
+}
+
+// startWebhookHarness starts the harness of newWebhookHarness, starting the work after the
+// deliveries with start, or counting it when start is nil.
+func startWebhookHarness(t *testing.T, start startFunc, routes map[string][]fakeResponse, typesToStream map[string]source.MappingExtras, options ...func(*settings)) *webhookHarness {
 	t.Helper()
 
 	fake := newFakeJira(routes)
@@ -262,6 +282,13 @@ func newWebhookHarness(t *testing.T, routes map[string][]fakeResponse, typesToSt
 	src, _ := newTestSource(t, fake, append(base, options...)...)
 	clock := &fakeClock{}
 	src.afterFunc = clock.afterFunc
+	background := new(sync.WaitGroup)
+	src.background = start
+	if start == nil {
+		src.background = func(ctx context.Context, work func(context.Context)) {
+			background.Go(func() { work(ctx) })
+		}
+	}
 
 	ctx, logs := contextWithLogger(t)
 	ctx, cancel := context.WithCancel(ctx)
@@ -271,14 +298,20 @@ func newWebhookHarness(t *testing.T, routes map[string][]fakeResponse, typesToSt
 
 	h := &webhookHarness{
 		t: t, ctx: ctx, cancel: cancel, fake: fake, clock: clock, src: src, stream: stream,
-		results: results, logs: logs, startRequests: len(fake.recorded()),
+		results: results, logs: logs, startRequests: len(fake.recorded()), background: background,
 	}
 	t.Cleanup(func() {
 		cancel()
-		stream.work.Wait()
+		h.wait()
 		clock.settle()
+		h.wait()
 	})
 	return h
+}
+
+// wait waits for the work the harness counted to end.
+func (h *webhookHarness) wait() {
+	h.background.Wait()
 }
 
 // deliver hands body, signed, to the webhook, and waits for its background work to end.
@@ -286,13 +319,14 @@ func (h *webhookHarness) deliver(body string) {
 	h.t.Helper()
 
 	require.NoError(h.t, h.stream.handle(h.ctx, h.ctx, sign(body), []byte(body)))
-	h.stream.work.Wait()
+	h.wait()
 }
 
 // fire lets the recompute delay pass and waits for the recomputes to end.
 func (h *webhookHarness) fire() {
 	h.clock.advance(h.src.webhook.recomputeDelay)
 	h.clock.settle()
+	h.wait()
 }
 
 // pending returns the number of recomputes waiting for their delay.
@@ -500,7 +534,7 @@ func TestWebhookRefusesUnsignedDeliveries(t *testing.T) {
 			err := h.stream.handle(h.ctx, h.ctx, headers, []byte(body))
 			require.ErrorIs(t, err, ErrJiraSource)
 			require.ErrorIs(t, err, errInvalidSignature)
-			h.stream.work.Wait()
+			h.wait()
 
 			assert.Empty(t, h.requests(), "nothing is read")
 			assert.Empty(t, h.emitted())
@@ -988,6 +1022,7 @@ func TestWebhookDebounce(t *testing.T) {
 
 		h.clock.advance(h.src.webhook.recomputeDelay - 10*time.Second)
 		h.clock.settle()
+		h.wait()
 		data := h.emitted()
 		assert.Equal(t, []sent{{qualitySignalsType, source.DataOperationUpsert, nil}}, emissionsOf(data))
 		assert.Equal(t, 1, countPaths(h.requests(), searchPath+"?"), "one recompute")
@@ -1004,6 +1039,7 @@ func TestWebhookDebounce(t *testing.T) {
 		h.deliver(issueEvent(eventIssueUpdated, testIssueID, testProjectID, testProjectKey))
 		h.clock.advance(h.src.webhook.recomputeDelay - time.Second)
 		h.clock.settle()
+		h.wait()
 		assert.Empty(t, h.emitted())
 		assert.Equal(t, 1, h.pending())
 	})
@@ -1089,7 +1125,7 @@ func TestWebhookAnswersBeforeTheWorkEnds(t *testing.T) {
 	assert.Empty(t, h.emitted())
 
 	close(hold)
-	h.stream.work.Wait()
+	h.wait()
 	assert.Equal(t, []sent{{projectType, source.DataOperationUpsert, nil}}, emissionsOf(h.emitted()))
 }
 
@@ -1114,7 +1150,7 @@ func TestWebhookCancellation(t *testing.T) {
 
 		body := issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey)
 		require.NoError(t, h.stream.handle(h.ctx, h.ctx, sign(body), []byte(body)))
-		h.stream.work.Wait()
+		h.wait()
 		assert.Empty(t, h.emitted(), "a delivery after the end does nothing")
 		assert.Zero(t, h.pending())
 	})
@@ -1136,7 +1172,7 @@ func TestWebhookCancellation(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			h.clock.settle()
-			h.stream.recomputes.wait()
+			h.wait()
 			close(done)
 		}()
 		select {
@@ -1164,7 +1200,7 @@ func TestWebhookCancellation(t *testing.T) {
 
 		done := make(chan struct{})
 		go func() {
-			h.stream.work.Wait()
+			h.wait()
 			close(done)
 		}()
 		select {

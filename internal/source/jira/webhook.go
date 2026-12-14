@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mia-platform/ibdm/internal/logger"
@@ -77,9 +76,11 @@ var clockAggregations = []string{aggregationOldest, aggregationCountOlderThan, a
 // of every mapping as a sync does, then returns the webhook Jira calls on every change. A
 // delivery is refused unless it carries a valid signature; an accepted one is answered at once
 // and handled in the background, bound to ctx: when ctx ends, the recomputes waiting for their
-// delay are dropped and the work in progress stops. Jira may send a delivery more than once, and
-// retries one it did not see succeed: handling it again reads the current state again, so a
-// repeated delivery emits the same items.
+// delay are dropped and the work in progress stops. The handling of a delivery and the
+// recomputes are started with inflight.Go and the context of the handler, so that the server
+// waits for them when it stops; a recompute whose delay ends after that is not started. Jira
+// may send a delivery more than once, and retries one it did not see succeed: handling it again
+// reads the current state again, so a repeated delivery emits the same items.
 //
 // Projects and work items are re-read and emitted, or deleted, as their events arrive; the
 // signals and hours of a project are recomputed once the recompute delay has passed since the
@@ -116,7 +117,7 @@ func (s *Source) startWebhookStream(ctx context.Context, typesToStream map[strin
 		}
 	}
 
-	stream.recomputes = newDebouncer(s.webhook.recomputeDelay, s.afterFunc, func(project jiraProject, request recomputeRequest) {
+	stream.recomputes = newDebouncer(s.webhook.recomputeDelay, s.afterFunc, s.background, func(project jiraProject, request recomputeRequest) {
 		stream.recompute(ctx, project, request)
 	})
 	context.AfterFunc(ctx, stream.recomputes.stop)
@@ -149,8 +150,6 @@ type webhookStream struct {
 	reads   syncReads
 	// recomputes coalesces the recomputes of the signals and hours of every project.
 	recomputes *debouncer
-	// work counts the deliveries being handled in the background.
-	work sync.WaitGroup
 	// left remembers the projects seen leaving the live status.
 	left leftProjects
 }
@@ -233,12 +232,12 @@ func logNotKeptCurrent(log logger.Logger, typesToStream map[string]source.Mappin
 	}
 }
 
-// handle checks the signature of a delivery and hands it to the background, bound to lifetime,
-// the context of the source. It returns an error, which refuses the delivery, only for a
-// missing or invalid signature and for a body that is not a webhook payload; an event the
-// source does not act on is accepted, so that Jira does not send it again. The delivery and
-// retry headers Jira adds are not read: a retry is handled as the first delivery. The body never
-// reaches a log line or an error.
+// handle checks the signature of a delivery and hands it to the background, started with
+// requestCtx, the context of the handler, and bound to lifetime, the context of the source. It
+// returns an error, which refuses the delivery, only for a missing or invalid signature and for
+// a body that is not a webhook payload; an event the source does not act on is accepted, so
+// that Jira does not send it again. The delivery and retry headers Jira adds are not read: a
+// retry is handled as the first delivery. The body never reaches a log line or an error.
 func (w *webhookStream) handle(lifetime, requestCtx context.Context, headers http.Header, body []byte) error {
 	log := logger.FromContext(requestCtx).WithName(loggerName)
 
@@ -262,10 +261,15 @@ func (w *webhookStream) handle(lifetime, requestCtx context.Context, headers htt
 		return nil
 	}
 
-	// The work goes on after the answer, so it is bound to the source, and it logs with the
-	// logger of the request.
-	workCtx := logger.WithContext(lifetime, logger.FromContext(requestCtx))
-	w.work.Go(func() { process(w, workCtx, payload) })
+	// The work goes on after the answer. Its context has the values of the handler context, the
+	// logger of the request and the inflight group of the server, which also tracks the
+	// recomputes it asks for, and it stops when the handler context or the source ends.
+	w.source.background(requestCtx, func(ctx context.Context) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(lifetime, cancel)()
+		process(w, ctx, payload)
+	})
 	return nil
 }
 
@@ -540,7 +544,7 @@ func (w *webhookStream) scheduleRecompute(ctx context.Context, log logger.Logger
 		return
 	}
 
-	if w.recomputes.schedule(project, request) {
+	if w.recomputes.schedule(ctx, project, request) {
 		log.Trace("the change joins the pending recompute of the project", "project", project.Key)
 		return
 	}

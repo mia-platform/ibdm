@@ -4,6 +4,7 @@
 package jira
 
 import (
+	"context"
 	"maps"
 	"sync"
 	"time"
@@ -18,6 +19,10 @@ type timer interface {
 // afterFunc calls f in its own goroutine once d has elapsed, unless the returned timer is
 // stopped first.
 type afterFunc func(d time.Duration, f func()) timer
+
+// startFunc runs work in its own goroutine with ctx. The webhook starts the work that goes on
+// after a delivery is answered with inflight.Go, so that the server waits for it when it stops.
+type startFunc func(ctx context.Context, work func(ctx context.Context))
 
 // realAfterFunc is the afterFunc of the wall clock.
 func realAfterFunc(d time.Duration, f func()) timer {
@@ -62,27 +67,29 @@ type pendingRecompute struct {
 
 // debouncer coalesces the recomputes of every project: the first request for a project starts
 // a timer of delay, and the requests that arrive before it fires join it, so a burst of changes
-// in one project costs one recompute. A stopped debouncer drops its pending timers and accepts
-// no request any more.
+// in one project costs one recompute. A due recompute is started with start, given the context
+// of the request that started its timer. A stopped debouncer drops its pending timers and
+// accepts no request any more.
 type debouncer struct {
 	delay     time.Duration
 	afterFunc afterFunc
-	// run recomputes a project. It is called in the goroutine of the timer.
+	start     startFunc
+	// run recomputes a project. It is called in the goroutine started by start.
 	run func(project jiraProject, request recomputeRequest)
 
 	mu sync.Mutex
 	// pending holds the recomputes waiting for their timer, by project id.
 	pending map[string]*pendingRecompute
 	stopped bool
-	// running counts the recomputes in progress.
-	running sync.WaitGroup
 }
 
-// newDebouncer returns a debouncer that calls run delay after the first request for a project.
-func newDebouncer(delay time.Duration, after afterFunc, run func(jiraProject, recomputeRequest)) *debouncer {
+// newDebouncer returns a debouncer that starts run with start delay after the first request
+// for a project.
+func newDebouncer(delay time.Duration, after afterFunc, start startFunc, run func(jiraProject, recomputeRequest)) *debouncer {
 	return &debouncer{
 		delay:     delay,
 		afterFunc: after,
+		start:     start,
 		run:       run,
 		pending:   make(map[string]*pendingRecompute),
 	}
@@ -90,7 +97,9 @@ func newDebouncer(delay time.Duration, after afterFunc, run func(jiraProject, re
 
 // schedule asks for a recompute of project covering request. It reports whether the request
 // joined a pending recompute of the project, and does nothing once the debouncer is stopped.
-func (d *debouncer) schedule(project jiraProject, request recomputeRequest) bool {
+// The recompute is started with the values of ctx, the context of the first request for the
+// project, without its cancellation: it runs after the work that asked for it has ended.
+func (d *debouncer) schedule(ctx context.Context, project jiraProject, request recomputeRequest) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.stopped {
@@ -107,25 +116,25 @@ func (d *debouncer) schedule(project jiraProject, request recomputeRequest) bool
 
 	entry := &pendingRecompute{project: project}
 	entry.request.merge(request)
-	entry.timer = d.afterFunc(d.delay, func() { d.fire(id, entry) })
+	startCtx := context.WithoutCancel(ctx)
+	entry.timer = d.afterFunc(d.delay, func() { d.fire(startCtx, id, entry) })
 	d.pending[id] = entry
 	return false
 }
 
-// fire runs the recompute of entry, the pending recompute of the project with id, unless it was
-// dropped or replaced in the meantime.
-func (d *debouncer) fire(id string, entry *pendingRecompute) {
+// fire starts the recompute of entry, the pending recompute of the project with id, with ctx,
+// unless it was dropped or replaced in the meantime.
+func (d *debouncer) fire(ctx context.Context, id string, entry *pendingRecompute) {
 	d.mu.Lock()
 	if d.stopped || d.pending[id] != entry {
 		d.mu.Unlock()
 		return
 	}
 	delete(d.pending, id)
-	d.running.Add(1)
 	d.mu.Unlock()
 
-	defer d.running.Done()
-	d.run(entry.project, entry.request)
+	// Once removed from pending, entry is no longer written.
+	d.start(ctx, func(context.Context) { d.run(entry.project, entry.request) })
 }
 
 // cancel drops the pending recompute of the project with id, if any, and reports whether there
@@ -166,9 +175,4 @@ func (d *debouncer) stop() {
 		entry.timer.Stop()
 		delete(d.pending, id)
 	}
-}
-
-// wait returns once no recompute is in progress.
-func (d *debouncer) wait() {
-	d.running.Wait()
 }

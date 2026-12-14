@@ -38,7 +38,7 @@ func projectRoute(response fakeResponse) map[string][]fakeResponse {
 func withPendingRecompute(t *testing.T, h *webhookHarness) {
 	t.Helper()
 
-	h.stream.recomputes.schedule(jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
+	h.stream.recomputes.schedule(h.ctx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
 	require.Equal(t, 1, h.pending())
 }
 
@@ -286,7 +286,7 @@ func TestWebhookRetriedDelivery(t *testing.T) {
 			headers.Set("X-Atlassian-Webhook-Identifier", "my-delivery-identifier")
 			headers.Set("X-Atlassian-Webhook-Retry", "2")
 			require.NoError(t, retried.stream.handle(retried.ctx, retried.ctx, headers, []byte(body)), "the delivery is accepted")
-			retried.stream.work.Wait()
+			retried.wait()
 			retried.fire()
 
 			emitted := encodedWithoutSite(t, first)

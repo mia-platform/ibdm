@@ -161,7 +161,7 @@ func TestWebhookArchiveWithoutProjectIDDropsThePendingRecompute(t *testing.T) {
 
 	types := map[string]source.MappingExtras{qualitySignalsType: {"quality": qualityMapping}}
 	h := newWebhookHarness(t, webhookRoutes(), types)
-	h.stream.recomputes.schedule(jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
+	h.stream.recomputes.schedule(h.ctx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
 	require.Equal(t, 1, h.pending())
 
 	h.deliver(`{"webhookEvent":"project_archived","project":{"key":"PROJ"}}`)
@@ -232,7 +232,7 @@ func TestWebhookProjectLeavesDuringARecompute(t *testing.T) {
 	// archived.
 	routes := webhookRoutes(projectSearchRoute(projectWithStatus(false, false), projectWithStatus(true, false)))
 	h := newWebhookHarness(t, routes, webhookTypes())
-	h.stream.recomputes.schedule(jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
+	h.stream.recomputes.schedule(h.ctx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
 
 	release := h.holdRequests()
 	fired := make(chan struct{})
@@ -250,7 +250,7 @@ func TestWebhookProjectLeavesDuringARecompute(t *testing.T) {
 	case <-time.After(promptly):
 		t.Fatal("the recompute did not end")
 	}
-	h.stream.work.Wait()
+	h.wait()
 	data := h.emitted()
 	require.Equal(t, []sent{{projectType, source.DataOperationUpsert, nil}}, emissionsOf(data), "only the project is emitted")
 	assert.Equal(t, projectStatusArchived, valueAt(t, data[0], "project.status"))
@@ -266,7 +266,7 @@ func TestWebhookProjectStatusUnreadable(t *testing.T) {
 		t.Parallel()
 
 		h := newWebhookHarness(t, failing, webhookTypes())
-		h.stream.recomputes.schedule(jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
+		h.stream.recomputes.schedule(h.ctx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
 		h.fire()
 		assert.Empty(t, h.emitted(), "nothing is recomputed")
 		assert.Empty(t, workRequests(h.requests()))
@@ -333,7 +333,7 @@ func TestWebhookProjectLeavesDuringAMatch(t *testing.T) {
 	require.Eventually(t, func() bool { return h.fake.currentInFlight() == 2 }, promptly, time.Millisecond)
 	release()
 
-	h.stream.work.Wait()
+	h.wait()
 	data := h.emitted()
 	require.Equal(t, []sent{{projectType, source.DataOperationUpsert, nil}}, emissionsOf(data), "the work item is not emitted")
 	assert.Equal(t, projectStatusArchived, valueAt(t, data[0], "project.status"))
