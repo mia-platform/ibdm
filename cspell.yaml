@@ -71,6 +71,8 @@ ignoreWords:
   - gopath
   - hclog
   - metav
+  - modack
+  - modacks
   - mygroup
   - myresult
   - mysecret

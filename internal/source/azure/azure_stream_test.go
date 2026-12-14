@@ -363,7 +363,7 @@ func TestPartitionEventHandler(t *testing.T) {
 			dataChannel := make(chan source.Data, 100)
 			handler := partitionEventHandler(client, test.typesToFilter, dataChannel)
 
-			handler(ctx, test.azureData)
+			require.NoError(t, handler(ctx, test.azureData))
 			close(dataChannel)
 
 			var receivedData []source.Data
@@ -834,9 +834,10 @@ func TestPartitionEventHandlerAPIVersionGroups(t *testing.T) {
 				functionAppsType: functionAppsMappings,
 			}
 			dataChannel := make(chan source.Data, 100)
-			partitionEventHandler(client, typesToFilter, dataChannel)(ctx, &azeventhubs.ReceivedEventData{
+			err = partitionEventHandler(client, typesToFilter, dataChannel)(ctx, &azeventhubs.ReceivedEventData{
 				EventData: azeventhubs.EventData{Body: test.eventBody},
 			})
+			require.NoError(t, err)
 			close(dataChannel)
 
 			var receivedData []source.Data

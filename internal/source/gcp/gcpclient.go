@@ -310,44 +310,60 @@ func (g *Source) StartEventStream(ctx context.Context, typesToStream map[string]
 	)
 
 	subscriber := client.Subscriber(g.p.config.SubscriptionID)
-	err = subscriber.Receive(ctx, func(_ context.Context, msg *pubsub.Message) {
-		event, err := gcpListenerHandler(msg.Data)
-		if err != nil {
-			// TODO: create the subscription if it does not exist.
-			log.Error("failed to handle Pub/Sub message", "messageId", msg.ID, "error", err)
-			msg.Nack()
-			return
-		}
-
-		if !event.IsTypeIn(types) {
-			log.Debug("skipping event of unrequested type",
-				"messageId", msg.ID,
-				"eventType", event.GetAssetType(),
-			)
+	err = subscriber.Receive(ctx, func(ctx context.Context, msg *pubsub.Message) {
+		if handleMessage(ctx, log, msg, types, results) {
 			msg.Ack()
 			return
 		}
-
-		valuesMap := event.GetAsset()
-		if valuesMap == nil {
-			log.Error("failed to convert asset to map",
-				"messageId", msg.ID,
-				"eventType", event.GetAssetType(),
-			)
-			msg.Nack()
-			return
-		}
-
-		results <- source.Data{
-			Type:      event.GetAssetType(),
-			Operation: event.Operation(),
-			Values:    valuesMap,
-			Time:      event.GetEventTime(),
-		}
-		msg.Ack()
+		msg.Nack()
 	})
 
 	return handleError(err)
+}
+
+// handleMessage sends the item of msg on results when its type is one of types, and reports
+// whether msg is to be acknowledged. A message that cannot be read, or whose item is not sent
+// because ctx is done first, is not acknowledged, so Pub/Sub delivers it again.
+func handleMessage(ctx context.Context, log logger.Logger, msg *pubsub.Message, types []string, results chan<- source.Data) bool {
+	event, err := gcpListenerHandler(msg.Data)
+	if err != nil {
+		// TODO: create the subscription if it does not exist.
+		log.Error("failed to handle Pub/Sub message", "messageId", msg.ID, "error", err)
+		return false
+	}
+
+	if !event.IsTypeIn(types) {
+		log.Debug("skipping event of unrequested type",
+			"messageId", msg.ID,
+			"eventType", event.GetAssetType(),
+		)
+		return true
+	}
+
+	valuesMap := event.GetAsset()
+	if valuesMap == nil {
+		log.Error("failed to convert asset to map",
+			"messageId", msg.ID,
+			"eventType", event.GetAssetType(),
+		)
+		return false
+	}
+
+	data := source.Data{
+		Type:      event.GetAssetType(),
+		Operation: event.Operation(),
+		Values:    valuesMap,
+		Time:      event.GetEventTime(),
+	}
+	if err := send(ctx, results, data); err != nil {
+		log.Debug("stopping before sending the event, it will be delivered again",
+			"messageId", msg.ID,
+			"eventType", event.GetAssetType(),
+		)
+		return false
+	}
+
+	return true
 }
 
 // gcpListenerHandler decodes Pub/Sub payloads into GCPEvent instances.

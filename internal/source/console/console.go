@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
 	"github.com/mia-platform/ibdm/internal/source/console/service"
@@ -661,11 +662,11 @@ func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source
 
 			log.Trace("received event", "type", ev.EventName, "resource", ev.GetResource(), "payload", ev.Payload, "timestamp", ev.UnixEventTimestamp())
 
-			go func(ctx context.Context) {
+			inflight.Go(ctx, func(ctx context.Context) {
 				if err := s.handleEvent(ctx, ev, typesToStream, results); err != nil {
 					log.Error("error processing event chain", "error", err.Error())
 				}
-			}(ctx)
+			})
 			return nil
 		},
 	}, nil
