@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
 )
@@ -43,7 +44,7 @@ func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source
 				return err
 			}
 
-			go func() {
+			inflight.Go(ctx, func(ctx context.Context) {
 				eventType := headers.Get(bitbucketEventHeader)
 				processor, ok := eventProcessors[eventType]
 				if !ok {
@@ -58,9 +59,14 @@ func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source
 				}
 
 				for _, d := range data {
-					results <- d
+					select {
+					case results <- d:
+					case <-ctx.Done():
+						log.Debug("context done before every item of the webhook event was sent", "event", eventType)
+						return
+					}
 				}
-			}()
+			})
 
 			return nil
 		},

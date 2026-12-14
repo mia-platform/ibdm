@@ -22,6 +22,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 
+	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
 )
@@ -164,14 +165,16 @@ func (s *Source) webhookHandler(typesToStream map[string]source.MappingExtras, d
 			return handleErr(err)
 		}
 
-		go dispatchWebhookEvent(log, body, typesToStream, dataChannel)
+		inflight.Go(ctx, func(ctx context.Context) {
+			dispatchWebhookEvent(ctx, log, body, typesToStream, dataChannel)
+		})
 		return nil
 	}
 }
 
 // dispatchWebhookEvent parses a webhook body and emits its resource to every type with a mapping
-// listing its event type.
-func dispatchWebhookEvent(log logger.Logger, body []byte, typesToStream map[string]source.MappingExtras, dataChannel chan<- source.Data) {
+// listing its event type. It stops sending when ctx is done.
+func dispatchWebhookEvent(ctx context.Context, log logger.Logger, body []byte, typesToStream map[string]source.MappingExtras, dataChannel chan<- source.Data) {
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {
 		log.Error("failed to unmarshal webhook payload", "error", err)
@@ -201,12 +204,18 @@ func dispatchWebhookEvent(log logger.Logger, body []byte, typesToStream map[stri
 
 		log.Debug("webhook handled", "webhookType", eventType, "resourceType", typeString)
 		handled = true
-		dataChannel <- source.Data{
+		data := source.Data{
 			Type:      typeString,
 			Operation: operation,
 			Time:      operationTime,
 			Values:    webhookValues(typeString, resource),
 			Mappings:  extras.Target(matched),
+		}
+		select {
+		case dataChannel <- data:
+		case <-ctx.Done():
+			log.Debug("context done before every item of the webhook event was sent", "webhookType", eventType)
+			return
 		}
 	}
 

@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/info"
 	"github.com/mia-platform/ibdm/internal/logger"
 )
@@ -39,7 +40,8 @@ type Server interface {
 	AddRoute(method string, path string, handler func(ctx context.Context, headers http.Header, body []byte) error) error
 	// Start listens and serves until the server is stopped or fails.
 	Start() error
-	// Stop shuts the server down gracefully, waiting for active requests until ctx is done.
+	// Stop shuts the server down gracefully, waiting for active requests, and for the work their
+	// handlers started through inflight.Go, until ctx is done.
 	Stop(context.Context) error
 	// StartAsync runs Start in a goroutine; the returned channel receives its result and is closed.
 	StartAsync() <-chan error
@@ -53,6 +55,9 @@ type impServer struct {
 	appCtx    context.Context
 	webhook   *listener
 	listeners []*listener
+
+	// inflight tracks the work started by webhook handlers that goes on after the response.
+	inflight *inflight.Group
 }
 
 var (
@@ -92,6 +97,7 @@ func newServer(ctx context.Context, cfg config) *impServer {
 		appCtx:    ctx,
 		webhook:   webhook,
 		listeners: []*listener{webhook},
+		inflight:  new(inflight.Group),
 	}
 }
 
@@ -137,8 +143,9 @@ func handle(mux *http.ServeMux, pattern string, handler http.Handler) (err error
 
 // webhookHandler adapts handler to net/http. The handler receives a copy of the headers and the
 // whole body, so it may keep using them after the response is sent, and a context derived from
-// the application context carrying the request logger: work started by the handler is not
-// cancelled when the response is sent.
+// the application context carrying the request logger and the inflight group of the server: work
+// started by the handler through inflight.Go is not cancelled when the response is sent, and Stop
+// waits for it.
 func (s *impServer) webhookHandler(handler func(ctx context.Context, headers http.Header, body []byte) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		log := logger.FromContext(r.Context())
@@ -156,7 +163,7 @@ func (s *impServer) webhookHandler(handler func(ctx context.Context, headers htt
 
 		// Sources start work from the handler that must go on after the response is sent, so the
 		// context comes from the application, not from the request.
-		ctx := logger.WithContext(s.appCtx, log)
+		ctx := inflight.WithGroup(logger.WithContext(s.appCtx, log), s.inflight)
 		if err := handler(ctx, r.Header.Clone(), body); err != nil { //nolint:contextcheck // see above
 			writeError(w, log, http.StatusInternalServerError, msgWebhookError)
 			return
@@ -207,14 +214,19 @@ func (s *impServer) Start() error {
 	return nil
 }
 
-// Stop shuts every listener down gracefully. Stopping a server that has not started yet makes a
-// later Start return immediately.
+// Stop shuts every listener down gracefully, then waits for the work the webhook handlers started
+// through inflight.Go, until ctx is done; work started after that is refused. Stopping a server
+// that has not started yet makes a later Start return immediately.
 func (s *impServer) Stop(ctx context.Context) error {
 	var errs []error
 	for _, l := range s.listeners {
 		if err := l.shutdown(ctx); err != nil {
 			errs = append(errs, err)
 		}
+	}
+
+	if err := s.inflight.Wait(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("waiting for webhook work: %w", err))
 	}
 
 	if err := errors.Join(errs...); err != nil {
