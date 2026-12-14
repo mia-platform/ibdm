@@ -12,6 +12,10 @@ import (
 	"slices"
 )
 
+// errQueriesNotValidated is wrapped in the error of a webhook start whose queries Jira did not
+// judge: the validation call failed, or its answer cannot be used.
+var errQueriesNotValidated = errors.New("the queries of the mappings cannot be validated")
+
 // pendingQuery is a query to validate, with the data type of the first mapping holding it.
 type pendingQuery struct {
 	jql      string
@@ -48,8 +52,9 @@ func (p syncReads) queries() []pendingQuery {
 
 // validateQueries asks Jira to validate queries, at most maxParsedQueries in one call, and
 // records the outcome of each. A call that fails gives its error to every query it held. It
-// returns true when the sync must stop instead: a rate limit stop stops it, and so does a
-// cancellation.
+// returns true when the run must stop instead: a rate limit stop stops it, and so does a
+// cancellation; with requireValidation set, so does a call that fails without Jira judging its
+// queries.
 func (r *syncRun) validateQueries(ctx context.Context, queries []pendingQuery) bool {
 	for batch := range slices.Chunk(queries, maxParsedQueries) {
 		texts := make([]string, 0, len(batch))
@@ -64,6 +69,11 @@ func (r *syncRun) validateQueries(ctx context.Context, queries []pendingQuery) b
 			return true
 		case ctx.Err() != nil:
 			return true
+		case err != nil && r.requireValidation && !judgedByJira(err):
+			r.mu.Lock()
+			r.stopErr = validationFailure(err)
+			r.mu.Unlock()
+			return true
 		}
 
 		for i, query := range batch {
@@ -75,6 +85,34 @@ func (r *syncRun) validateQueries(ctx context.Context, queries []pendingQuery) b
 		}
 	}
 	return false
+}
+
+// judgedByJira reports whether err, the error of a validation call, is Jira's verdict on the
+// queries of the call: Jira refuses an invalid query with a 400.
+func judgedByJira(err error) bool {
+	code, ok := statusCode(err)
+	return ok && code == http.StatusBadRequest
+}
+
+// validationFailure describes err, the error of a validation call Jira did not judge the queries
+// of, by its cause alone: the call and the answer may hold the queries, so neither is quoted.
+func validationFailure(err error) error {
+	var cause string
+	if code, ok := statusCode(err); ok {
+		cause = fmt.Sprintf("jira answered with status %d", code)
+	} else {
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			cause = "jira did not answer in time"
+		case errors.Is(err, errParseMismatch):
+			cause = "jira did not answer for every query"
+		case errors.Is(err, errUndecodableResponse):
+			cause = "the answer of jira cannot be decoded"
+		default:
+			cause = "the call to jira failed"
+		}
+	}
+	return fmt.Errorf("%w: %s", errQueriesNotValidated, cause)
 }
 
 // validation returns the outcome of the validation of jql, a query of a mapping. A query that was

@@ -159,6 +159,10 @@ type syncRun struct {
 	// validated holds the outcome of the validation of every distinct query of the mappings.
 	// Only the preparation, which runs alone, reads and writes it.
 	validated map[string]error
+	// requireValidation makes a validation call that fails without Jira judging its queries stop
+	// the run, instead of skipping the mappings of those queries. The webhook sets it: it
+	// validates once for its whole life, while a sync validates again on its next run.
+	requireValidation bool
 }
 
 // prepare validates the mappings of the requested data types. The mappings are resolved first,

@@ -129,7 +129,11 @@
 // webhook registered with a secret: the X-Hub-Signature header carries sha256= and the hex
 // HMAC-SHA256 of the raw body, and a delivery without a valid signature is refused. The secret is
 // required to set up the webhook, which first checks the connection and validates the mappings
-// as a sync does. A valid delivery is answered at once with success and handled in the
+// as a sync does, once for its whole life. A query Jira reports errors or warnings for, or a call
+// Jira refuses, skips the mappings of its queries as in a sync; but a validation call that fails
+// without Jira judging its queries (no answer in time, a server error, an answer that cannot be
+// decoded or that misses a query) keeps the webhook from starting, with an error naming the cause
+// and never a query, so that it is not served without those mappings. A valid delivery is answered at once with success and handled in the
 // background, and so is an event the source does not act on, which is ignored. Jira counts only
 // a 200 answer as a success and retries a failed delivery a few times, minutes apart, when the
 // answer is 408, 409, 425, 429 or a server error, or when no answer comes; a refused delivery is

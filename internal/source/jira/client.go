@@ -163,7 +163,7 @@ func (c *client) attempt(ctx context.Context, request apiRequest, target any) (r
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(target); err != nil {
-		return retryHint{}, fmt.Errorf("failed to decode the response of %s: %w", path, withoutURL(err))
+		return retryHint{}, fmt.Errorf("%w of %s: %w", errUndecodableResponse, path, withoutURL(err))
 	}
 
 	return retryHint{}, nil

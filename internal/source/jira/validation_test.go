@@ -4,12 +4,15 @@
 package jira
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -216,4 +219,205 @@ func TestQueryValidationError(t *testing.T) {
 			assert.True(t, strings.HasPrefix(err.Error(), tc.expected), err.Error())
 		})
 	}
+}
+
+// stallingParse serves fake, except the validation calls, which it never answers: each waits
+// until its client gives up. The body is read first: the server notices a closed connection only
+// once the body is consumed.
+func stallingParse(fake *fakeJira) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != parseRequest {
+			fake.ServeHTTP(w, r)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	})
+}
+
+// secretQueryDefinition is a definition the source must never pass on: it is the query of the
+// secret mapping of webhookValidationTypes.
+const secretQueryDefinition = `labels = "LEAK-jql"`
+
+// withSecretDefinition defines secret as secretQueryDefinition.
+func withSecretDefinition(s *settings) {
+	s.definitions["secret"] = secretQueryDefinition
+}
+
+// webhookValidationTypes requests two issue mappings, one holding the secret query, and a
+// quality signals mapping.
+func webhookValidationTypes() map[string]source.MappingExtras {
+	return map[string]source.MappingExtras{
+		issueType:          {"issues": {}, "secret": {"jql": "${secret}"}},
+		qualitySignalsType: {"quality": qualityMapping},
+	}
+}
+
+func TestWebhookStartFailsWhenTheQueriesCannotBeValidated(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		handler  func(*fakeJira) http.Handler
+		timeout  time.Duration
+		expected string
+	}{
+		"a bad gateway": {
+			handler: func(fake *fakeJira) http.Handler {
+				return failingParseCall(fake, 1, fakeResponse{status: http.StatusBadGateway, body: `{"errorMessages":["LEAK-502"],"errors":{"jql":"LEAK-jql"}}`})
+			},
+			expected: "jira answered with status 502",
+		},
+		"a service unavailable without retry": {
+			handler: func(fake *fakeJira) http.Handler {
+				return failingParseCall(fake, 1, fakeResponse{status: http.StatusServiceUnavailable, body: `LEAK-503`})
+			},
+			expected: "jira answered with status 503",
+		},
+		"a timeout": {
+			handler:  stallingParse,
+			timeout:  200 * time.Millisecond,
+			expected: "jira did not answer in time",
+		},
+		"a malformed answer": {
+			handler: func(fake *fakeJira) http.Handler {
+				return failingParseCall(fake, 1, fakeResponse{status: http.StatusOK, body: `{"queries":[{"query":"LEAK-jql"`})
+			},
+			expected: "the answer of jira cannot be decoded",
+		},
+		"a short answer": {
+			handler: func(fake *fakeJira) http.Handler {
+				return failingParseCall(fake, 1, fakeResponse{status: http.StatusOK, body: `{"queries":[{"query":"LEAK-jql","errors":[]}]}`})
+			},
+			expected: "jira did not answer for every query",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeJira(webhookRoutes())
+			options := []func(*settings){withProjects(testProjectKey, testOtherKey), withWebhookSecret, withSecretDefinition}
+			if tc.timeout > 0 {
+				options = append(options, func(s *settings) { s.httpTimeout = tc.timeout })
+			}
+			src, _ := newTestSource(t, tc.handler(fake), options...)
+			ctx, logs := contextWithLogger(t)
+			results := make(chan source.Data, 10)
+
+			webhook, err := src.GetWebhook(ctx, webhookValidationTypes(), results)
+			require.ErrorIs(t, err, ErrJiraSource)
+			require.ErrorIs(t, err, errQueriesNotValidated)
+			require.NotErrorIs(t, err, ErrRateLimited)
+			assert.EqualError(t, err, "jira source: the queries of the mappings cannot be validated: "+tc.expected)
+			assert.Nil(t, webhook.Handler, "no webhook is served")
+			assert.Empty(t, webhook.Path)
+
+			assertNoMarker(t, err.Error())
+			assertNoMarker(t, logs.String())
+			assert.NotContains(t, err.Error(), testSignalsJQL)
+			assert.Empty(t, entriesWithMessage(t, logs.String(), "a mapping is invalid, it is skipped"), "no mapping is skipped")
+			assert.Empty(t, issueSearches(fake), "nothing is read")
+			assert.Empty(t, results)
+		})
+	}
+}
+
+func TestWebhookStartSkipsTheMappingsOfQueriesJiraRefuses(t *testing.T) {
+	t.Parallel()
+
+	secretQuery := "(" + secretQueryDefinition + ")"
+	testCases := map[string]struct {
+		routes   map[string][]fakeResponse
+		skipped  []string
+		expected []sent
+	}{
+		"an outcome with errors": {
+			routes:   map[string][]fakeResponse{queryOutcomeRoute(secretQuery): {{body: `{"errors":["The value 'LEAK-jql' does not exist."]}`}}},
+			skipped:  []string{"secret"},
+			expected: []sent{{issueType, source.DataOperationUpsert, []string{"issues"}}},
+		},
+		"an outcome with warnings": {
+			routes:   map[string][]fakeResponse{queryOutcomeRoute(secretQuery): {{body: `{"warnings":["LEAK-warning"]}`}}},
+			skipped:  []string{"secret"},
+			expected: []sent{{issueType, source.DataOperationUpsert, []string{"issues"}}},
+		},
+		"a refused call": {
+			routes:  map[string][]fakeResponse{parseRoute: {{status: http.StatusBadRequest, body: `{"errorMessages":["The value 'LEAK-jql' does not exist."]}`}}},
+			skipped: []string{"issues", "quality", "secret"},
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newWebhookHarness(t, webhookRoutes(tc.routes), webhookValidationTypes(), withSecretDefinition)
+			var skipped []string
+			for _, entry := range entriesWithMessage(t, h.logs.String(), "a mapping is invalid, it is skipped") {
+				name, _ := entry["mapping"].(string)
+				skipped = append(skipped, name)
+			}
+			assert.ElementsMatch(t, tc.skipped, skipped)
+
+			h.deliver(issueEvent(eventIssueUpdated, testIssueID, testProjectID, testProjectKey))
+			assert.Equal(t, tc.expected, emissionsOf(h.emitted()))
+			assertNoMarker(t, h.logs.String())
+		})
+	}
+}
+
+func TestSyncSkipsTheMappingsOfAFailedValidationCall(t *testing.T) {
+	t.Parallel()
+
+	// A sync validates again on its next run: a failed call skips the mappings of its queries,
+	// and the sync goes on.
+	routes := withRoutes(syncRoutes(), map[string][]fakeResponse{
+		parseRoute: {{status: http.StatusBadGateway, body: `{"errorMessages":["Bad gateway"],"stack":"LEAK-502"}`}},
+	})
+	result := runSync(t, routes, map[string]source.MappingExtras{
+		projectType: {"projects": {}},
+		issueType:   {"issues": {}, "secret": {"jql": "${secret}"}},
+	}, withProjects(testProjectKey), withSecretDefinition)
+
+	require.ErrorIs(t, result.err, ErrJiraSource)
+	require.NotErrorIs(t, result.err, errQueriesNotValidated)
+	for _, expected := range []string{
+		"mapping issues: the query cannot be validated: jira API returned status 502 for /jql/parse: Bad gateway",
+		"mapping secret: the query cannot be validated",
+	} {
+		assert.ErrorContains(t, result.err, expected)
+	}
+	assert.Equal(t, map[string]int{projectType: 1}, countByType(result.data), "the project is still emitted")
+	assert.Empty(t, issueSearches(result.fake))
+	assertNoMarker(t, result.err.Error())
+	assertNoMarker(t, result.logs)
+}
+
+func TestValidationFailureNamesItsCause(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		err      error
+		expected string
+	}{
+		"an error status":    {err: &statusError{StatusCode: http.StatusInternalServerError, Path: jqlParsePath, Message: "LEAK-500"}, expected: "jira answered with status 500"},
+		"a timeout":          {err: fmt.Errorf("failed to call %s: %w", jqlParsePath, context.DeadlineExceeded), expected: "jira did not answer in time"},
+		"a short answer":     {err: fmt.Errorf("%w: 0 outcomes for 1 queries", errParseMismatch), expected: "jira did not answer for every query"},
+		"a malformed answer": {err: fmt.Errorf("%w of %s: LEAK-json", errUndecodableResponse, jqlParsePath), expected: "the answer of jira cannot be decoded"},
+		"a transport error":  {err: fmt.Errorf("failed to call %s: LEAK-connection refused", jqlParsePath), expected: "the call to jira failed"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.False(t, judgedByJira(tc.err))
+			err := validationFailure(tc.err)
+			require.ErrorIs(t, err, errQueriesNotValidated)
+			assert.EqualError(t, err, "the queries of the mappings cannot be validated: "+tc.expected)
+		})
+	}
+
+	assert.True(t, judgedByJira(&statusError{StatusCode: http.StatusBadRequest, Path: jqlParsePath}))
 }

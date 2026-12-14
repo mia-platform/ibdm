@@ -43,6 +43,10 @@ var (
 	// is not Jira Cloud.
 	ErrUnsupportedServer = errors.New("unsupported jira server")
 
+	// errUndecodableResponse is wrapped in the error of a successful response whose body cannot
+	// be decoded.
+	errUndecodableResponse = errors.New("failed to decode the response")
+
 	// errSearchWarnings is wrapped in the error of a search whose response carries warnings:
 	// Jira ignored part of the query, so the results would be incomplete or wrong.
 	errSearchWarnings = errors.New("jira search returned warnings")

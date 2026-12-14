@@ -157,8 +157,9 @@ type webhookStream struct {
 
 // prepare checks the connection and validates the mappings of typesToStream, as a sync does
 // before reading the projects. A failing connection check, a time zone the hours cannot be cut
-// in, or a Retry-After longer than the maximum wait during the validation fail the start; an
-// invalid mapping is logged and skipped.
+// in, a Retry-After longer than the maximum wait during the validation, or a validation call
+// that fails without Jira judging its queries fail the start; an invalid mapping is logged and
+// skipped.
 func (w *webhookStream) prepare(ctx context.Context, log logger.Logger, typesToStream map[string]source.MappingExtras) error {
 	s := w.source
 	if err := s.CheckConnection(ctx); err != nil {
@@ -178,6 +179,9 @@ func (w *webhookStream) prepare(ctx context.Context, log logger.Logger, typesToS
 		cancel:    cancel,
 		emitted:   make(map[string]int),
 		validated: make(map[string]error),
+		// The reads are validated once for the life of the stream: a query left unchecked
+		// would leave its mappings out until the next start.
+		requireValidation: true,
 	}
 	w.reads = run.prepare(prepareCtx, typesToStream)
 	switch {

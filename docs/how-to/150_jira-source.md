@@ -36,7 +36,8 @@ ibdm run jira --include-internal-mappings=all
 ```
 
 Checks the connection and validates every query as a sync does, then serves the webhook on
-`JIRA_WEBHOOK_PATH` and handles every delivery in the background. The server listens on
+`JIRA_WEBHOOK_PATH` and handles every delivery in the background. The webhook does not start when
+its queries cannot be validated: see [Error Handling](#error-handling). The server listens on
 `HTTP_HOST` (default `0.0.0.0`) and `HTTP_PORT` (default `3000`).
 
 ## Internal Mappings and Their Dependencies
@@ -525,6 +526,14 @@ Three failures stop the work at once:
   it.
 
 A request that exceeds `JIRA_HTTP_TIMEOUT` counts as a failure.
+
+In `run`, the queries are validated once, when the webhook starts, and the same three failures
+keep it from starting. So does a validation request that fails without Jira judging the queries:
+no answer within `JIRA_HTTP_TIMEOUT`, an error status other than `400` once the retries are spent,
+or an answer that cannot be decoded or misses a query. `ibdm run` exits with an error naming the
+cause, never a query, and validates the queries again when it is started again.
+A query Jira reports as invalid, or a validation request Jira refuses with a `400`, skips the
+mappings using it, as in a sync, and the webhook starts with the other mappings.
 
 In `run`, a failure while handling an event is logged at Error level, and nothing is written for
 it. A work item that cannot be read again is neither written nor deleted.
