@@ -48,6 +48,8 @@ type route struct {
 	Body string `yaml:"body"`
 
 	body []byte
+	// gate, when set, holds the matching requests until the test opens it.
+	gate *gate
 }
 
 // routeTable is the content of a routes.yaml file.
@@ -169,6 +171,10 @@ func (u *fakeUpstream) handle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		u.recordUnexpected(r.Method + " " + r.URL.String())
 		http.NotFound(w, r)
+		return
+	}
+	if matched.gate != nil && !matched.gate.hold(r) {
+		// the client gave up while the request was held: there is nobody to answer
 		return
 	}
 
