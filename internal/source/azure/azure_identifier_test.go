@@ -120,7 +120,7 @@ func streamedManagedCluster(t *testing.T, body json.RawMessage) source.Data {
 		managedClustersType: {testMappingName: {apiVersionKey: managedClustersAPIVersion}},
 	}, dataChannel)
 
-	handler(ctx, &azeventhubs.ReceivedEventData{EventData: azeventhubs.EventData{Body: body}})
+	require.NoError(t, handler(ctx, &azeventhubs.ReceivedEventData{EventData: azeventhubs.EventData{Body: body}}))
 	close(dataChannel)
 
 	data, ok := <-dataChannel
