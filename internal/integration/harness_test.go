@@ -11,10 +11,12 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -184,16 +186,104 @@ func (b *syncBuffer) String() string {
 	return b.buffer.String()
 }
 
-// process is a server started with startIBDM. The test cleanup kills it.
+// process is an ibdm process started in the background with startIBDM or launchIBDM. The test can
+// signal it and wait for its exit status; the test cleanup kills it if it is still running.
 type process struct {
+	// baseURL is the address of the server; empty for a process started with launchIBDM.
 	baseURL string
 	stderr  *syncBuffer
 	done    chan struct{}
+
+	cmd *exec.Cmd
+	// state is the state of the ended process, set before done is closed.
+	state *os.ProcessState
+}
+
+// exitStatus is how a process ended: with an exit code, or killed by a signal.
+type exitStatus struct {
+	// code is the exit code, or -1 when the process was killed by a signal.
+	code int
+	// signal is the signal that killed the process, or 0.
+	signal syscall.Signal
 }
 
 // logs returns the JSON log records written so far.
 func (p *process) logs() []map[string]any {
 	return parseLogs(p.stderr.String())
+}
+
+// signal sends sig to the process.
+func (p *process) signal(t *testing.T, sig os.Signal) {
+	t.Helper()
+
+	require.NoError(t, p.cmd.Process.Signal(sig), "signalling ibdm")
+}
+
+// wait waits up to timeout for the process to end and returns how it ended. Reading the wait
+// status tells a process killed by a signal from one that exited with a code.
+func (p *process) wait(t *testing.T, timeout time.Duration) exitStatus {
+	t.Helper()
+
+	select {
+	case <-p.done:
+	case <-time.After(timeout):
+		require.FailNow(t, "ibdm did not end", "within %s; stderr:\n%s", timeout, p.stderr.String())
+	}
+
+	if status, ok := p.state.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return exitStatus{code: -1, signal: status.Signal()}
+	}
+	return exitStatus{code: p.state.ExitCode()}
+}
+
+// waitLog waits up to timeout for a log record with exactly the given level and message.
+func (p *process) waitLog(t *testing.T, level, message string, timeout time.Duration) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		return countLogs(p.logs(), level, message) > 0
+	}, timeout, pollInterval, "ibdm did not log %q at %s; stderr:\n%s", message, level, p.stderr.String())
+}
+
+// launchIBDM starts the binary in the background with args and the environment env, without
+// waiting for a server, and returns the running process.
+func launchIBDM(t *testing.T, env map[string]string, args ...string) *process {
+	t.Helper()
+
+	proc, stop := launch(t, env, args...)
+	t.Cleanup(func() {
+		stop()
+		assertNoDataRace(t, proc.stderr.String())
+	})
+	return proc
+}
+
+// launch starts the binary and returns the process and a function that kills it, if still
+// running, and waits for its end.
+func launch(t *testing.T, env map[string]string, args ...string) (*process, func()) {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cmd := newCommand(ctx, t, ibdmBinary, env, args...)
+	proc := &process{
+		stderr: new(syncBuffer),
+		done:   make(chan struct{}),
+		cmd:    cmd,
+	}
+	cmd.Stdout = new(syncBuffer)
+	cmd.Stderr = proc.stderr
+	require.NoError(t, cmd.Start())
+
+	go func() {
+		// The exit status is read from the process state.
+		_ = cmd.Wait()
+		proc.state = cmd.ProcessState
+		close(proc.done)
+	}()
+	return proc, func() {
+		cancel()
+		<-proc.done
+	}
 }
 
 // startIBDM starts the binary as a server with args and the environment env, on 127.0.0.1 and a
@@ -227,26 +317,8 @@ func tryStart(t *testing.T, env map[string]string, args ...string) (*process, st
 		serverEnv[key] = value
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	cmd := newCommand(ctx, t, ibdmBinary, serverEnv, args...)
-	proc := &process{
-		baseURL: "http://127.0.0.1:" + strconv.Itoa(port),
-		stderr:  new(syncBuffer),
-		done:    make(chan struct{}),
-	}
-	cmd.Stdout = new(syncBuffer)
-	cmd.Stderr = proc.stderr
-	require.NoError(t, cmd.Start())
-
-	go func() {
-		// The exit status of a killed server carries no information.
-		_ = cmd.Wait()
-		close(proc.done)
-	}()
-	stop := func() {
-		cancel()
-		<-proc.done
-	}
+	proc, stop := launch(t, serverEnv, args...)
+	proc.baseURL = "http://127.0.0.1:" + strconv.Itoa(port)
 
 	if !waitReady(t, proc) {
 		stop()

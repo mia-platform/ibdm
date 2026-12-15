@@ -66,14 +66,10 @@ func (f *rootFlags) addFlags(cmd *cobra.Command) {
 func main() {
 	cmd := rootCmd()
 	log := logger.NewLogger(cmd.OutOrStderr())
-	ctx := logger.WithContext(context.Background(), log)
+	ctx, received := notifyShutdown(logger.WithContext(context.Background(), log))
 
-	exitCode := 0
-	if err := cmd.ExecuteContext(ctx); err != nil {
-		exitCode = 1
-	}
-
-	os.Exit(exitCode)
+	err := cmd.ExecuteContext(ctx)
+	os.Exit(exitCode(err, received()))
 }
 
 // rootCmd constructs the root Cobra command with shared configuration.

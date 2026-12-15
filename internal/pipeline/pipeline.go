@@ -5,7 +5,10 @@ package pipeline
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/mia-platform/ibdm/internal/destination"
@@ -19,8 +22,10 @@ const (
 	loggerName = "ibdm:pipeline"
 )
 
-// dataPipeline represents a function that pushes source data onto a channel.
-type dataPipeline = func(ctx context.Context, channel chan<- source.Data) error
+// dataPipeline represents a function that pushes source data onto a channel until the intake
+// context is cancelled or the source ends. canClose reports whether nothing it started can send on
+// the channel any more, so that the channel can be closed.
+type dataPipeline = func(intake context.Context, channel chan<- source.Data) (canClose bool, err error)
 
 // DataMapper couples a mapper with the metadata needed to build destination payloads.
 type DataMapper struct {
@@ -39,6 +44,9 @@ type Pipeline struct {
 	mapperTypes   map[string]source.MappingExtras
 	destination   destination.Sender
 	serverCreator func(ctx context.Context) (server.Server, error)
+
+	// gracePeriod bounds the shutdown; it is always the gracePeriod constant outside tests.
+	gracePeriod time.Duration
 }
 
 // New wires together the given source, mappers, and destination into a Pipeline.
@@ -51,6 +59,7 @@ func New(ctx context.Context, src any, mappers map[string][]DataMapper, destinat
 		mapperTypes:   mappingExtras(mappers),
 		destination:   destination,
 		serverCreator: server.NewServer,
+		gracePeriod:   gracePeriod,
 	}, nil
 }
 
@@ -74,63 +83,142 @@ func mappingExtras(mappers map[string][]DataMapper) map[string]source.MappingExt
 	return mapperTypes
 }
 
-// Start begins streaming data from a source.EventSource or source.WebhookSource.
+// Start streams data from a source.EventSource or a source.WebhookSource until ctx is cancelled or
+// the source ends. Once ctx is cancelled the pipeline takes in no new data or webhook delivery,
+// sends what it has already read and what the running webhook work produces, stops its server and
+// closes the source, all within the grace period. A stop caused by the cancellation of ctx returns
+// nil, or ErrShutdownDeadline when the grace period ended first.
 func (p *Pipeline) Start(ctx context.Context) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
-	server, err := p.serverCreator(ctx)
-	if err != nil {
-		return err
-	}
-
 	streamSource, isStream := p.source.(source.EventSource)
 	webhookSource, isWebhook := p.source.(source.WebhookSource)
-
-	var dataPipeline dataPipeline
-	switch {
-	case isStream:
-		dataPipeline = func(ctx context.Context, channel chan<- source.Data) error {
-			// server start in different goroutine
-			log.Trace("starting server")
-			errChannel := server.StartAsync()
-			go func() {
-				if err := <-errChannel; err != nil {
-					log.Error("server closed", "error", err)
-					return
-				}
-				log.Trace("server closed")
-			}()
-			return streamSource.StartEventStream(ctx, p.mapperTypes, channel)
-		}
-	case isWebhook:
-		dataPipeline = func(ctx context.Context, channel chan<- source.Data) error {
-			// server start here and keeps pipeline alive, server error = pipeline error
-			webhook, err := webhookSource.GetWebhook(ctx, p.mapperTypes, channel)
-			if err != nil {
-				return err
-			}
-			log.Trace("registering webhook")
-			if err := server.AddRoute(webhook.Method, webhook.Path, webhook.Handler); err != nil {
-				return err
-			}
-			log.Trace("registered webhook, starting server")
-			log.Trace("starting server")
-			return server.Start()
-		}
-	default:
+	if !isStream && !isWebhook {
 		return &unsupportedSourceError{
 			Message: "source does not support either streaming or webhook data",
 		}
 	}
 
-	log.Trace("starting data pipeline")
-	err = p.runDataPipeline(ctx, dataPipeline)
-	log.Trace("event stream finished")
+	return p.withDrain(ctx, func(drain *drainer) error {
+		// The server works on the drain context: the webhook work it tracks, and the upstream calls
+		// of that work, go on after ctx is cancelled.
+		srv, err := p.serverCreator(drain.ctx) //nolint:contextcheck // derived from ctx without its cancellation, see above
+		if err != nil {
+			return err
+		}
 
-	return err
+		// serverFailure keeps the error of a webhook server that failed on its own, so it is
+		// returned even when the pipeline stops waiting at the shutdown deadline
+		var serverFailure atomic.Pointer[error]
+		var dataPipeline dataPipeline
+		if isStream {
+			dataPipeline = p.eventStream(drain, srv, streamSource)
+		} else {
+			dataPipeline = p.webhook(drain, srv, webhookSource, &serverFailure)
+		}
+
+		log.Trace("starting data pipeline")
+		returned, err := p.runDataPipeline(ctx, drain, dataPipeline)
+		log.Trace("event stream finished")
+		if failure := serverFailure.Load(); !returned && failure != nil {
+			err = *failure
+		}
+
+		if ctx.Err() != nil && isCanceled(err) {
+			// stopping on cancellation is the normal end of a stream
+			return nil
+		}
+		return err
+	})
 }
 
-// Sync performs a one-off synchronization using a source.SyncableSource.
+// eventStream returns the data pipeline of an event source: the server only answers the status
+// routes, and is stopped when the stream returns.
+func (p *Pipeline) eventStream(drain *drainer, srv server.Server, streamSource source.EventSource) dataPipeline {
+	log := logger.FromContext(drain.ctx).WithName(loggerName)
+
+	return func(intake context.Context, channel chan<- source.Data) (bool, error) {
+		log.Trace("starting server")
+		logServerEnd(log, srv.StartAsync())
+
+		err := streamSource.StartEventStream(intake, p.mapperTypes, channel)
+		p.stopServer(drain, srv)
+
+		// an event source returns only after its last send
+		return true, err
+	}
+}
+
+// webhook returns the data pipeline of a webhook source: the server serves the webhook until
+// intake is cancelled or the server fails, then it is stopped, waiting for the webhook work it
+// tracks within the grace period, which a server failure starts too; the failure is also stored in
+// serverFailure. The channel can be closed only when all that work has ended.
+func (p *Pipeline) webhook(drain *drainer, srv server.Server, webhookSource source.WebhookSource, serverFailure *atomic.Pointer[error]) dataPipeline {
+	log := logger.FromContext(drain.ctx).WithName(loggerName)
+
+	return func(intake context.Context, channel chan<- source.Data) (bool, error) {
+		webhook, err := webhookSource.GetWebhook(intake, p.mapperTypes, channel)
+		if err != nil {
+			return true, err
+		}
+		log.Trace("registering webhook")
+		if err := srv.AddRoute(webhook.Method, webhook.Path, webhook.Handler); err != nil {
+			return true, err
+		}
+		log.Trace("registered webhook, starting server")
+
+		serverEnd := srv.StartAsync()
+		var serverErr error
+		select {
+		case <-intake.Done():
+		case serverErr = <-serverEnd:
+			// the server ended on its own: a failure, returned as the pipeline error; waiting for
+			// the requests and the webhook work it leaves behind is bounded as after a cancellation
+			serverEnd = nil
+			serverFailure.Store(&serverErr)
+			drain.startGracePeriod(reasonServerFailed)
+		}
+
+		stopped := p.stopServer(drain, srv)
+		if serverEnd != nil {
+			logServerEnd(log, serverEnd)
+		}
+		return stopped, serverErr
+	}
+}
+
+// logServerEnd logs the result the server sends on serverEnd, without blocking the caller.
+func logServerEnd(log logger.Logger, serverEnd <-chan error) {
+	go func() {
+		if err := <-serverEnd; err != nil {
+			log.Error("server closed", "error", err)
+			return
+		}
+		log.Trace("server closed")
+	}()
+}
+
+// stopServer stops server, waiting for its active requests and for the webhook work they started
+// until the drain context is done. It reports whether all of it ended.
+func (p *Pipeline) stopServer(drain *drainer, srv server.Server) bool {
+	log := logger.FromContext(drain.ctx).WithName(loggerName)
+
+	log.Trace("stopping server")
+	if err := srv.Stop(drain.ctx); err != nil {
+		if drain.deadlineReached() {
+			log.Debug("server stopped at the shutdown deadline", "error", err)
+		} else {
+			log.Error("error stopping server", "error", err)
+		}
+		return false
+	}
+	return true
+}
+
+// Sync performs a one-off synchronization using a source.SyncableSource. When ctx is cancelled
+// while the source is still reading, the data already read is sent within the grace period and
+// the returned error wraps ErrInterrupted, together with the error of the source, if any. A
+// cancellation that arrives after the source has finished reading only bounds the sending.
 func (p *Pipeline) Sync(ctx context.Context) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
@@ -141,50 +229,115 @@ func (p *Pipeline) Sync(ctx context.Context) error {
 		}
 	}
 
-	log.Trace("starting data synchronization")
-	err := p.runDataPipeline(ctx, func(ctx context.Context, channel chan<- source.Data) error {
-		return syncSource.StartSyncProcess(ctx, p.mapperTypes, channel)
+	return p.withDrain(ctx, func(drain *drainer) error {
+		log.Trace("starting data synchronization")
+		var walkInterrupted bool
+		returned, err := p.runDataPipeline(ctx, drain, func(intake context.Context, channel chan<- source.Data) (bool, error) {
+			err := syncSource.StartSyncProcess(intake, p.mapperTypes, channel)
+			// read now: a cancellation arriving while the pipeline only sends does not interrupt
+			// the walk
+			walkInterrupted = intake.Err() != nil
+			return true, err
+		})
+		log.Trace("synchronization finished")
+
+		// a source still reading at the shutdown deadline was interrupted too
+		interrupted := !returned || walkInterrupted
+		switch {
+		case !interrupted:
+			return err
+		case err == nil || isCanceled(err):
+			return ErrInterrupted
+		default:
+			return fmt.Errorf("%w: %w", ErrInterrupted, err)
+		}
 	})
-	log.Trace("synchronization finished")
+}
+
+// withDrain runs run with the drain context of intake, then closes the source. The returned error
+// wraps ErrShutdownDeadline when the grace period ended before the run did.
+func (p *Pipeline) withDrain(intake context.Context, run func(drain *drainer) error) error {
+	log := logger.FromContext(intake).WithName(loggerName)
+
+	drain := newDrain(intake, p.gracePeriod)
+	defer drain.finish()
+
+	err := run(drain)
+	p.closeSource(drain)
+
+	if drain.deadlineReached() {
+		err = errors.Join(err, ErrShutdownDeadline)
+	}
+	if drain.shuttingDown() {
+		log.Debug("shutdown complete")
+	}
 	return err
 }
 
-// runDataPipeline runs dataPipeline and waits for the mapper goroutine to drain the channel.
-func (p *Pipeline) runDataPipeline(ctx context.Context, dataPipeline dataPipeline) error {
-	log := logger.FromContext(ctx).WithName(loggerName)
+// runDataPipeline runs dataPipeline with the intake context and maps what it sends on the drain
+// context. The channel is closed only when dataPipeline reports that nothing can send on it any
+// more; otherwise the mapping stops when the drain context is done. When the drain context is done
+// before dataPipeline returns, runDataPipeline returns without waiting for it and returned is false.
+func (p *Pipeline) runDataPipeline(intake context.Context, drain *drainer, dataPipeline dataPipeline) (returned bool, err error) {
+	log := logger.FromContext(intake).WithName(loggerName)
 	channel := make(chan source.Data)
 
 	// mappingDone closes when the mapping goroutine finishes consuming the channel.
 	mappingDone := make(chan struct{})
 	go func() {
 		log.Trace("starting data mapping process")
-		p.mappingData(ctx, channel)
+		p.mappingData(drain.ctx, channel)
 		log.Trace("closing data mapping process")
 		close(mappingDone)
 	}()
 
-	err := dataPipeline(ctx, channel)
-	close(channel)
+	type outcome struct {
+		canClose bool
+		err      error
+	}
+	outcomes := make(chan outcome, 1)
+	go func() {
+		canClose, err := dataPipeline(intake, channel)
+		outcomes <- outcome{canClose: canClose, err: err}
+	}()
+
+	select {
+	case result := <-outcomes:
+		returned, err = true, result.err
+		if result.canClose {
+			close(channel)
+		} else {
+			// something may still send on the channel: the mapping cannot wait for it to close
+			drain.cancel(context.Canceled)
+		}
+	case <-drain.ctx.Done():
+		log.Warn("data source still running at the shutdown deadline, leaving it behind")
+	}
 
 	<-mappingDone
-	return err
+	return returned, err
 }
 
-// Stop attempts a graceful shutdown when the source implements source.ClosableSource.
-func (p *Pipeline) Stop(ctx context.Context, timeout time.Duration) error {
-	log := logger.FromContext(ctx).WithName(loggerName)
+// closeSource closes the source when it implements source.ClosableSource, bounded by the drain
+// context and given the time left before the deadline. A failure is logged: it does not change
+// what was sent.
+func (p *Pipeline) closeSource(drain *drainer) {
+	log := logger.FromContext(drain.ctx).WithName(loggerName)
 	closableSource, ok := p.source.(source.ClosableSource)
 	if !ok {
 		log.Debug("source does not implement ClosableSource, skipping close")
-		return nil
+		return
 	}
 
-	log.Debug("stop source")
-	return closableSource.Close(ctx, timeout)
+	log.Debug("closing source")
+	if err := closableSource.Close(drain.ctx, drain.timeLeft()); err != nil {
+		log.Error("error closing source", "error", err)
+	}
 }
 
 // mappingData consumes channel entries, runs every mapper registered for their type that
-// the entry targets, and forwards the results.
+// the entry targets, and forwards the results. It returns when the channel is closed or ctx,
+// the drain context, is done.
 func (p *Pipeline) mappingData(ctx context.Context, channel <-chan source.Data) {
 	log := logger.FromContext(ctx).WithName(loggerName)
 	for {
