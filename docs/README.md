@@ -22,6 +22,7 @@
 
 - [Mappings](./explanation/10_mappings.md)
 - [Extra Mappings](./explanation/20_extra_mappings.md)
+- [Stopping `ibdm`](./explanation/30_stopping-ibdm.md)
 
 ## Reference
 

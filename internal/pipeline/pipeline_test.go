@@ -338,6 +338,10 @@ func TestStreamPipeline(t *testing.T) {
 			pipeline, err := New(ctx, testSource, testMappers(t, extra), destination)
 			require.NoError(t, err)
 
+			pipeline.serverCreator = func(context.Context) (server.Server, error) {
+				return fakeserver.NewFakeServer(t, http.MethodGet, "/-/healthz"), nil
+			}
+
 			ctx, cancel := context.WithTimeout(ctx, 1*time.Second)
 			defer cancel()
 
@@ -354,7 +358,8 @@ func TestStreamPipeline(t *testing.T) {
 			}()
 
 			<-syncChan
-			pipeline.Stop(ctx, 1*time.Second)
+			// the stream ends when its context is cancelled; the pipeline then closes the source
+			cancel()
 
 			<-syncChan
 			assert.Equal(t, test.expectedData, destination.SentData)
@@ -564,9 +569,12 @@ func TestStreamPipelineWebhook(t *testing.T) {
 				return fakeServer, nil
 			}
 
+			intake, stopIntake := context.WithCancel(ctx)
+			defer stopIntake()
+
 			go func() {
 				<-fakeServer.StartedServer()
-				err = fakeServer.CallRegisterWebhook(ctx)
+				err := fakeServer.CallRegisterWebhook(ctx)
 				if test.expectedErr != nil {
 					assert.ErrorIs(t, err, test.expectedErr)
 					assert.Empty(t, destination.SentData)
@@ -576,13 +584,14 @@ func TestStreamPipelineWebhook(t *testing.T) {
 				assert.NoError(t, err)
 				select {
 				case <-syncChan:
-					assert.NoError(t, fakeServer.Stop(ctx))
+					// the pipeline stops the server once its intake context is cancelled
+					stopIntake()
 				case <-ctx.Done():
 					assert.Fail(t, "timeout waiting for pipeline to stop")
 				}
 			}()
 
-			err = pipeline.Start(ctx)
+			err = pipeline.Start(intake)
 			if test.expectedErr != nil {
 				assert.ErrorIs(t, err, test.expectedErr)
 				assert.Empty(t, destination.SentData)
@@ -624,13 +633,19 @@ func TestStreamPipelineCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 
 	destination := fakedestination.NewFakeDestination(t)
-	pipeline, err := New(ctx, fakesource.NewFakeEventSource(t, nil, make(chan<- struct{})), map[string][]DataMapper{}, destination)
+	eventSource := newRecordingEventSource(fakesource.NewFakeEventSource(t, nil, make(chan<- struct{})))
+	pipeline, err := New(ctx, eventSource, map[string][]DataMapper{}, destination)
 	require.NoError(t, err)
+	fakeServer := fakeserver.NewFakeServer(t, http.MethodGet, "/-/healthz")
+	pipeline.serverCreator = func(context.Context) (server.Server, error) {
+		return fakeServer, nil
+	}
 	cancel()
 
 	err = pipeline.Start(ctx)
 
-	assert.ErrorIs(t, err, context.Canceled)
+	assert.NoError(t, err, "a stream stopped by its context ends normally")
+	assert.Equal(t, 1, eventSource.closeCalls())
 	assert.Empty(t, destination.SentData)
 	assert.Empty(t, destination.DeletedData)
 }
@@ -643,19 +658,26 @@ func TestStreamClosableSource(t *testing.T) {
 	syncChan := make(chan struct{})
 
 	destination := fakedestination.NewFakeDestination(t)
-	pipeline, err := New(ctx, fakesource.NewFakeEventSource(t, []source.Data{}, syncChan), map[string][]DataMapper{}, destination)
+	eventSource := newRecordingEventSource(fakesource.NewFakeEventSource(t, []source.Data{}, syncChan))
+	pipeline, err := New(ctx, eventSource, map[string][]DataMapper{}, destination)
 	require.NoError(t, err)
+	pipeline.serverCreator = func(context.Context) (server.Server, error) {
+		return fakeserver.NewFakeServer(t, http.MethodGet, "/-/healthz"), nil
+	}
+
+	intake, stopIntake := context.WithCancel(ctx)
 	go func() {
-		err := pipeline.Start(ctx)
+		err := pipeline.Start(intake)
 		assert.NoError(t, err)
 		close(syncChan)
 	}()
 
 	<-syncChan
-	err = pipeline.Stop(ctx, 2*time.Second)
-	assert.NoError(t, err)
+	stopIntake()
 
 	<-syncChan
+	assert.Equal(t, 1, eventSource.closeCalls(), "the source is closed once, when the pipeline returns")
+	assert.Positive(t, eventSource.lastTimeout())
 	assert.Empty(t, destination.SentData)
 	assert.Empty(t, destination.DeletedData)
 }
@@ -669,14 +691,16 @@ func TestNotClosableSourceStop(t *testing.T) {
 	syncChan := make(chan struct{})
 	pipeline, err := New(ctx, fakesource.NewFakeUnclosableEventSource(t, nil, syncChan), map[string][]DataMapper{}, destination)
 	require.NoError(t, err)
+	pipeline.serverCreator = func(context.Context) (server.Server, error) {
+		return fakeserver.NewFakeServer(t, http.MethodGet, "/-/healthz"), nil
+	}
 	go func() {
 		err := pipeline.Start(ctx)
-		assert.ErrorIs(t, err, context.Canceled)
+		assert.NoError(t, err)
 		close(syncChan)
 	}()
 
-	err = pipeline.Stop(ctx, 2*time.Second)
-	assert.NoError(t, err)
+	<-syncChan
 	cancel()
 
 	<-syncChan
@@ -761,7 +785,8 @@ func TestSyncPipelineCancellation(t *testing.T) {
 
 	err = pipeline.Sync(ctx)
 
-	assert.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, err, ErrInterrupted)
+	assert.NotErrorIs(t, err, context.Canceled, "the cancellation is reported as an interruption only")
 	assert.Empty(t, destination.SentData)
 	assert.Empty(t, destination.DeletedData)
 }
@@ -772,13 +797,14 @@ func TestSyncClosableSource(t *testing.T) {
 	defer cancel()
 
 	destination := fakedestination.NewFakeDestination(t)
-	pipeline, err := New(ctx, fakesource.NewFakeSyncableSource(t, []source.Data{}), map[string][]DataMapper{}, destination)
+	syncSource := newRecordingSyncableSource(fakesource.NewFakeSyncableSource(t, []source.Data{type1}))
+	pipeline, err := New(ctx, syncSource, testMappers(t, nil), destination)
 	require.NoError(t, err)
-	assert.NoError(t, pipeline.Stop(ctx, 2*time.Second))
 	assert.NoError(t, pipeline.Sync(ctx))
 
-	assert.Empty(t, destination.SentData)
-	assert.Empty(t, destination.DeletedData)
+	assert.Len(t, destination.SentData, 1)
+	assert.Equal(t, 1, syncSource.closeCalls(), "the source is closed once, after its data is sent")
+	assert.Equal(t, gracePeriod, syncSource.lastTimeout(), "with no cancellation the source gets the whole grace period")
 }
 
 var _ destination.Sender = &failingDestination{}

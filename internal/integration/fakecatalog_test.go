@@ -35,6 +35,9 @@ type fakeCatalog struct {
 	items      []map[string]any
 	failures   []catalogFailure
 	unexpected []string
+	// gate, when set, holds every item request until the test opens it; the item is recorded once
+	// the request is let through.
+	gate *gate
 }
 
 // newFakeCatalog starts a fake Catalog. The test cleanup stops it and fails the test if it
@@ -78,6 +81,24 @@ func (c *fakeCatalog) failOn(match func(item map[string]any) bool, status int) {
 	c.failures = append(c.failures, catalogFailure{match: match, status: status})
 }
 
+// hold makes the fake hold every item request until the returned gate is opened.
+func (c *fakeCatalog) hold(t *testing.T) *gate {
+	t.Helper()
+
+	g := newGate(t)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gate = g
+	return g
+}
+
+// currentGate returns the gate set by hold, or nil.
+func (c *fakeCatalog) currentGate() *gate {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gate
+}
+
 // received returns a copy of the items received so far, in arrival order.
 func (c *fakeCatalog) received() []map[string]any {
 	c.mu.Lock()
@@ -115,6 +136,11 @@ func (c *fakeCatalog) handle(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
 		c.recordUnexpected("undecodable body: " + err.Error())
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	if g := c.currentGate(); g != nil && !g.hold(r) {
+		// the client gave up while the request was held: the item never arrived
 		return
 	}
 
