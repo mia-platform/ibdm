@@ -110,6 +110,7 @@ func (s *Source) startWebhookStream(ctx context.Context, typesToStream map[strin
 		return nil, fmt.Errorf("%w: %w: %w", ErrJiraSource, ErrInvalidSettings, errMissingWebhookSecret)
 	}
 
+	s.logScope(log)
 	stream := &webhookStream{source: s, results: results}
 	if s.requestedTypes(log, typesToStream) {
 		if err := stream.prepare(ctx, log, typesToStream); err != nil {
@@ -296,10 +297,11 @@ func eventLog(ctx context.Context, event string) logger.Logger {
 	return logger.FromContext(ctx).WithName(loggerName).With("event", event)
 }
 
-// inScope reports whether key names one of the configured projects. An event of any other
-// project is ignored: the scope of the webhook registered in Jira is not trusted.
+// inScope reports whether key names a project the source reads: one of the configured
+// projects, or any project when every visible project is read. An event of any other project is
+// ignored: the scope of the webhook registered in Jira is not trusted.
 func (w *webhookStream) inScope(log logger.Logger, key string) bool {
-	if _, found := slices.BinarySearch(w.source.projectKeys, key); found {
+	if w.source.inProjects(key) {
 		return true
 	}
 	log.Debug("the event concerns a project outside the configured ones, it is ignored", "project", key)
@@ -366,11 +368,11 @@ func (w *webhookStream) issueChanged(ctx context.Context, payload webhookPayload
 }
 
 // outOfScope reports whether key, the current project of the work item with id, is outside the
-// configured projects. A work item that the event shows moving to such a project is deleted
-// from every group of issue mappings, since it left the projects the items are kept for; no
+// projects the source reads, which never happens when every visible project is read. A work
+// item that the event shows moving to such a project is deleted from every group of issue mappings, since it left the projects the items are kept for; no
 // recompute is asked for the project it moved to. Any other event of such a project is ignored.
 func (w *webhookStream) outOfScope(ctx context.Context, log logger.Logger, payload webhookPayload, id, key string) bool {
-	if _, found := slices.BinarySearch(w.source.projectKeys, key); found {
+	if w.source.inProjects(key) {
 		return false
 	}
 	if payload.WebhookEvent != eventIssueUpdated || !payload.changesProject() {

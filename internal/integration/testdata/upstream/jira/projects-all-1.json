@@ -1,0 +1,51 @@
+{
+  "self": "https://example.atlassian.net/rest/api/2/project/search?maxResults=50&startAt=0&status=live&status=archived&status=deleted",
+  "nextPage": "https://example.atlassian.net/rest/api/2/project/search?maxResults=50&startAt=2&status=live&status=archived&status=deleted",
+  "maxResults": 50,
+  "startAt": 0,
+  "total": 3,
+  "isLast": false,
+  "values": [
+    {
+      "self": "https://example.atlassian.net/rest/api/2/project/10002",
+      "id": "10002",
+      "key": "OLD",
+      "name": "Old Project",
+      "description": "LEAK-old-description",
+      "lead": {
+        "accountId": "LEAK-old-lead-account-id",
+        "displayName": "LEAK-old-lead-display-name"
+      },
+      "projectTypeKey": "software",
+      "archived": true,
+      "archivedBy": {
+        "accountId": "LEAK-old-archiver-account-id",
+        "displayName": "LEAK-old-archiver-display-name"
+      },
+      "archivedDate": "2025-06-30T17:00:00.000+0200",
+      "expand": "description,lead,issueTypes,url,projectKeys,permissions,insight",
+      "deleted": false,
+      "isPrivate": false,
+      "simplified": false,
+      "style": "classic"
+    },
+    {
+      "self": "https://example.atlassian.net/rest/api/2/project/10001",
+      "id": "10001",
+      "key": "OPS",
+      "name": "Operations",
+      "description": "",
+      "lead": {
+        "accountId": "LEAK-ops-lead-account-id",
+        "displayName": "LEAK-ops-lead-display-name"
+      },
+      "projectTypeKey": "business",
+      "archived": false,
+      "expand": "description,lead,issueTypes,url,projectKeys,permissions,insight",
+      "deleted": false,
+      "isPrivate": false,
+      "simplified": false,
+      "style": "classic"
+    }
+  ]
+}

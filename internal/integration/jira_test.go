@@ -67,6 +67,7 @@ type jiraFixtureItem struct {
 var jiraFixtureItems = []jiraFixtureItem{
 	{name: "project PROJ", urnKind: "Project", parts: []string{"jira-project", "10000"}},
 	{name: "project OPS", urnKind: "Project", parts: []string{"jira-project", "10001"}},
+	{name: "project OLD", urnKind: "Project", parts: []string{"jira-project", "10002"}},
 	{name: "component api", urnKind: "Component", parts: []string{"jira-component", "10100"}, parent: "project PROJ"},
 	{name: "component web", urnKind: "Component", parts: []string{"jira-component", "10101"}, parent: "project PROJ"},
 	{name: "component infra", urnKind: "Component", parts: []string{"jira-component", "10102"}, parent: "project OPS"},
@@ -305,6 +306,27 @@ func TestJiraSync(t *testing.T) {
 					jiraRelationsLabel:          3,
 				}, countItems(items), "the relationships point at the projects")
 				assert.Zero(t, upstream.calls(http.MethodGet, "/rest/api/2/project/PROJ/component"), "no component is read")
+			},
+		},
+		"every visible project is read with JIRA_PROJECT_KEYS=*": {
+			args:   []string{"--include-internal-mappings=all"},
+			env:    map[string]string{"JIRA_PROJECT_KEYS": "*"},
+			golden: "jira/all-projects",
+			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
+				t.Helper()
+				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
+				assert.True(t, run.hasLog(levelInfo, "the scope is every visible project: every project the account may browse is read"))
+				assert.Equal(t, map[string]int{
+					jiraLabel(jiraProjectsFamily):        3,
+					jiraLabel(jiraComponentsFamily):      3,
+					jiraLabel(jiraIssuesFamily):          3,
+					jiraLabel(jiraQualitySignalsFamily):  2,
+					jiraLabel(jiraSecuritySignalsFamily): 2,
+					jiraRelationsLabel:                   10,
+				}, countItems(items), "the archived project is written alone")
+				assert.Equal(t, "archived", jiraSpec(t, items, jiraProjectsFamily, "OLD")["status"])
+				assert.Zero(t, upstream.calls(http.MethodGet, "/rest/api/2/project/OLD/component"), "nothing else is read for an archived project")
+				assert.Equal(t, 2, upstream.calls(http.MethodGet, "/rest/api/2/project/search"), "the search follows its pages")
 			},
 		},
 		"a failing part is logged, the others are written, and the sync fails at the end": {

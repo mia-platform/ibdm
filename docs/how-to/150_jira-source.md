@@ -5,8 +5,8 @@ Catalog, with their components, a selection of their work items, quality and sec
 computed on the work items, and, on request, the hours logged on them per month. It reads the
 [Jira Cloud REST API version 2] with an API token, and supports two modes:
 
-- **Sync** — pull-based: reads the configured projects and everything requested for them, and
-  exits.
+- **Sync** — pull-based: reads the configured projects, or every project the account may browse,
+  and everything requested for them, and exits.
 - **Run (Webhook)** — push-based: starts an HTTP server that receives the webhook Jira sends on
   every change, keeps projects and work items current, deletes them when they go away, and
   recomputes the signals and hours of the projects that changed.
@@ -27,7 +27,8 @@ ibdm sync jira --include-internal-mappings=all
 ```
 
 Performs a one-off synchronisation: checks the connection, validates every query, reads the
-configured projects and exits.
+projects in scope and exits: those listed in `JIRA_PROJECT_KEYS`, or, with `JIRA_PROJECT_KEYS=*`,
+every project the account may browse.
 
 ### Run (Webhook Listener)
 
@@ -48,7 +49,7 @@ its queries cannot be validated: see [Error Handling](#error-handling). The serv
 
 | Internal mapping | Sync | Webhook (`run`) | Its relationships point at |
 | --- | --- | --- | --- |
-| `projects` | one item per configured project | read again and written with its status on `project_created`, `project_updated`, `project_archived`, `project_restored_archived`, `project_soft_deleted` and `project_restored_deleted`; deleted on `project_deleted` | — |
+| `projects` | one item per project in scope: configured, or visible with `JIRA_PROJECT_KEYS=*` | read again and written with its status on `project_created`, `project_updated`, `project_archived`, `project_restored_archived`, `project_soft_deleted` and `project_restored_deleted`; deleted on `project_deleted` | — |
 | `components` | one item per component of a live project | not kept current: Jira sends no component events | `projects` |
 | `issues` | one item per work item the work item query selects | read again on every work item event, written while the query selects it and deleted otherwise; deleted on `jira:issue_deleted` | `projects` |
 | `qualitysignals` | one item per live project | recomputed after the work item events of the project; deleted on `project_deleted` | `projects` |
@@ -61,7 +62,7 @@ Select `projects` with any other mapping. Each mapping works alone, with these l
   `part-of.mia-platform.eu` relationship, written even when `projects` is not selected: the
   relationships then point at project items the run does not write.
 - **Only the requested data are read.** `projects` alone reads the configured projects, 50 keys
-  per request, and runs no query. The work items are listed only for `issues`, the components only for
+  per request, or every visible project, 50 per page, with `JIRA_PROJECT_KEYS=*`, and runs no query. The work items are listed only for `issues`, the components only for
   `components` and for signals computed per component, and the worklogs only for `worklogtotals`
   with hours enabled.
 - **`worklogtotals` needs `JIRA_HOURS_ENABLED=true`.** Otherwise it is selected but never read, and
@@ -82,7 +83,9 @@ metric, `qualitysignals` among the internal ones. See [Using Both Modes](#using-
   with a warning, and the hours need `JIRA_HOURS_TIME_ZONE`.
 - **An account that can browse every configured project**: preferably a service account, or else
   a user account set aside for the integration. Atlassian advises against handing an
-  integration the API token of a person.
+  integration the API token of a person. With `JIRA_PROJECT_KEYS=*` the scope is whatever the
+  account may browse: the projects where the account has the _Browse projects_ permission are the
+  projects written to the Catalog, so grant that permission only on the projects to record.
 - **An API token of that account**, with the scope `read:jira-work` when the token is scoped: see
   [Authentication](#authentication). An API token expires, after one year at most: when it does,
   or when Jira refuses it, the connection check fails at start with an error naming `JIRA_TOKEN`.
@@ -130,7 +133,7 @@ is never printed.
 | `JIRA_EMAIL` | With `api-token` | _(empty)_ | The email of the account the API token belongs to. Required with `api-token`, refused with `scoped-token`. Never logged. |
 | `JIRA_CLOUD_ID` | With `scoped-token` | _(empty)_ | The cloud id of the site, a UUID: see [Finding the Cloud Id](#finding-the-cloud-id). Required with `scoped-token`, refused with `api-token`. |
 | `JIRA_TOKEN` | Yes | _(empty)_ | The API token of the account, never logged. |
-| `JIRA_PROJECT_KEYS` | Yes | _(empty)_ | Keys of the projects to read, such as `PROJ,OPS`: uppercase letters, digits and underscores, starting with a letter, each listed once. |
+| `JIRA_PROJECT_KEYS` | Yes | _(empty)_ | Keys of the projects to read, such as `PROJ,OPS`: uppercase letters, digits and underscores, starting with a letter, each listed once. Or `*` alone, to read every project the account may browse: the scope is then decided by the _Browse projects_ permission of the account in Jira. `*` cannot be listed with keys, and an empty value is an error. |
 | `JIRA_DEFINITIONS` | No | _(empty)_ | JSON object of named JQL fragments, merged over the defaults: see [Definitions](#definitions). |
 | `JIRA_PRIORITIES` | No | `Highest,High,Medium,Low,Lowest` | The priorities of the site. A metric grouped by priority reports each of them, zero included. |
 | `JIRA_SLA_DAYS` | No | _(empty)_ | JSON object mapping a priority to the days a work item may stay open, at least `1`, such as `{"Highest": 2, "High": 7}`. Used by `openBugsOutOfSla`. |
@@ -209,7 +212,7 @@ the links to the work items, so switching method keeps the same items.
 
 - **`scoped-token`**, the recommended one: in Atlassian Administration, an organization
   administrator creates a service account, gives it access to Jira on the site and the permission
-  to browse the configured projects, and creates an API token with scopes for it, choosing Jira
+  to browse the configured projects, or the projects to record with `JIRA_PROJECT_KEYS=*`, and creates an API token with scopes for it, choosing Jira
   and the scope `read:jira-work`. A service account accepts only scoped tokens, which work only
   through the API gateway.
 - **`api-token`**: signed in as the account, open the security settings of the Atlassian account
@@ -224,8 +227,8 @@ The integration only reads, and sends these requests, relative to the API root o
 | --- | --- |
 | `GET /serverInfo` | the connection check: deployment type and time zone of the site |
 | `GET /field` | the connection check, and the types of the fields a mapping asks for |
-| `GET /project/search` | the configured projects, 50 keys per request, with every status |
-| `GET /project/{key}` | the projects one by one, when Jira refuses the status filter of the project search |
+| `GET /project/search` | the configured projects, 50 keys per request, with every status; with `JIRA_PROJECT_KEYS=*`, every visible project, 50 per page, with every status, or without the status filter when Jira refuses it; in `run`, the project of an event |
+| `GET /project/{key}` | the configured projects one by one, when Jira refuses the status filter of the project search |
 | `GET /project/{key}/component` | the components, page by page |
 | `POST /jql/parse` | the validation of the queries, up to 50 per request |
 | `GET /search/jql` | the work items, the metrics, the work items holding hours, and the query match of a webhook event |
@@ -268,7 +271,10 @@ _Settings → System → Advanced → WebHooks_ and creates a webhook with:
   worklog created, updated and deleted.
 - **JQL** — optionally a filter on the configured projects, such as `project in (PROJ, OPS)` for
   `JIRA_PROJECT_KEYS=PROJ,OPS`, so that Jira sends fewer deliveries. `ibdm` does not rely on it:
-  it ignores every event of a project outside `JIRA_PROJECT_KEYS`.
+  it ignores every event of a project outside `JIRA_PROJECT_KEYS`. With `JIRA_PROJECT_KEYS=*`,
+  leave it empty, or set it to the projects you want deliveries for: `ibdm` handles the events of
+  every project, and reads again each project or work item they name, which succeeds only for
+  what the account may browse.
 
 Jira Cloud signs every delivery of a webhook with a secret: the `X-Hub-Signature` header carries
 `sha256=` and the hex HMAC-SHA256 of the body keyed with the secret. `ibdm` refuses a delivery
@@ -463,6 +469,8 @@ kept. Hours are often restricted information: see [Restricted Data](#restricted-
 | `worklog_created`, `worklog_updated`, `worklog_deleted` | asks for a recompute of the hours of the month the worklog started in; a worklog of a frozen month changes nothing |
 
 Every other event is ignored, and so is every event of a project outside `JIRA_PROJECT_KEYS`.
+With `JIRA_PROJECT_KEYS=*` no project is outside: the events of every project are handled as
+those of a configured project, `project_created` included, which writes the new project.
 
 - **The query match.** Whether the query of a mapping still selects a work item is asked of the
   Jira search right after the event, naming the work item for reconciliation, so that the search
@@ -482,7 +490,13 @@ Every other event is ignored, and so is every event of a project outside `JIRA_P
 
 ## Sync
 
-Sync first reads the configured projects with the project search, asking for every status. Then,
+Sync first reads the configured projects with the project search, asking for every status. With
+`JIRA_PROJECT_KEYS=*`, it reads every project the account may browse instead: the project search
+runs without keys, asking for every status, 50 projects per page, and follows the pages until
+Jira reports the last one or serves an empty one; the start logs
+`the scope is every visible project: every project the account may browse is read` at Info level.
+A project listed in no page, because the account cannot see it, is not read and is not an error.
+Then,
 for each live project, it reads the requested data types in a fixed order: components, work items,
 signals, hours. At most `JIRA_MAX_CONCURRENCY` projects are read
 at once.
@@ -502,6 +516,8 @@ depends on the read:
 
 - a configured project the project search does not return, deleted for good or not visible to
   the account, is skipped and reported;
+- with `JIRA_PROJECT_KEYS=*`, a page of the project search that cannot be read ends the listing
+  and is reported: the projects of the earlier pages are read;
 - a failing part of a project, such as its components, its work items or one signals item, skips
   that part only, and the next part runs;
 - a page of work items that cannot be read ends that listing: the work items of the earlier pages
@@ -765,6 +781,11 @@ A worklog read asks Jira only for the worklogs started in the open months, so a 
 item that collects time for years, such as a catch-all for meetings or training, does not make
 the response grow with its history.
 
+With `JIRA_PROJECT_KEYS=*`, the cost grows with every project the account may browse, archived
+projects and those in the recycle bin included in the listing, although nothing else is read for
+them. A new project in Jira adds its requests to the next sync without any change to the
+configuration: keep the _Browse projects_ permission of the account to the projects to record.
+
 Jira Cloud limits the bursts of requests of a site, with lower limits on free plans than on paid
 ones: see the [rate limiting of Jira Cloud]. `JIRA_MAX_CONCURRENCY` keeps the integration well
 below them by default; raise it only as far as the limits of the site allow, keeping in mind the
@@ -784,8 +805,14 @@ bulk of the requests.
   missed while `ibdm` is down for longer waits for the next sync, and a missed delete is never
   applied.
 - **The project status filter is experimental.** Jira documents the status filter of the project
-  search as experimental. If Jira refuses it, the source logs a warning and reads the projects one
-  by one, one request per project.
+  search as experimental. If Jira refuses it, the source logs a warning and reads the configured
+  projects one by one, one request per project. With `JIRA_PROJECT_KEYS=*`, it runs the search again
+  without the filter, which returns the live projects only: archived projects and those in the
+  recycle bin are not seen in that run, and the warning says so.
+- **A project the account stops seeing keeps its items.** With `JIRA_PROJECT_KEYS=*`, a project
+  that leaves the scope, because the account loses the _Browse projects_ permission on it, is no
+  longer read, and since a sync never deletes, its items stay in the Catalog with their last
+  values.
 - **A project in the recycle bin is not deleted.** It is written with `status: deleted` and its
   other items keep their last values, until Jira deletes it for good and sends `project_deleted`.
 - **The combined-modes race** described in [Using Both Modes](#using-both-modes).

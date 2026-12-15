@@ -189,9 +189,14 @@ func (s *Source) projectValues(project jiraProject) map[string]any {
 	}
 }
 
-// readProjects reads the configured projects and returns those found, in the order of the keys.
-// A project that cannot be read is handed to failProject.
+// readProjects reads the projects of the sync and returns those found: every project the
+// account may browse, sorted by key, or the configured projects, in the order of the keys. A
+// configured project that cannot be read is handed to failProject.
 func (r *syncRun) readProjects(ctx context.Context) []jiraProject {
+	if r.source.allProjects {
+		return r.readAllProjects(ctx)
+	}
+
 	reads := r.source.client.readProjects(ctx, r.source.projectKeys)
 
 	projects := make([]jiraProject, 0, len(reads))
@@ -205,7 +210,7 @@ func (r *syncRun) readProjects(ctx context.Context) []jiraProject {
 	return projects
 }
 
-// syncProjects reads the configured projects, then the requested data types of each on at most
+// syncProjects reads the projects of the sync, then the requested data types of each on at most
 // maxConcurrency workers, and returns once every worker has ended.
 func (r *syncRun) syncProjects(ctx context.Context, reads syncReads) {
 	projects := r.readProjects(ctx)

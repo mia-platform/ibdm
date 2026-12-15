@@ -160,8 +160,12 @@ type settings struct {
 	maxConcurrency int
 	// retry configures the retries of the requests Jira refuses because of rate limiting.
 	retry retrySettings
-	// projectKeys lists the keys of the projects the source reads.
+	// projectKeys lists the keys of the projects the source reads. It is empty when allProjects
+	// is set.
 	projectKeys []string
+	// allProjects makes the source read every project the account may browse instead of the
+	// projects of projectKeys.
+	allProjects bool
 	// definitions maps the name of a JQL fragment to the fragment, which the queries of the
 	// mappings refer to with a ${name} placeholder.
 	definitions map[string]string
@@ -279,7 +283,7 @@ func (s settings) validate() error {
 		return fmt.Errorf("%w: the recompute delay must be positive", ErrInvalidSettings)
 	}
 
-	if err := validateProjectKeys(s.projectKeys); err != nil {
+	if err := validateProjectKeys(s.projectKeys, s.allProjects); err != nil {
 		return err
 	}
 	if err := validateDefinitions(s.definitions); err != nil {
@@ -336,8 +340,15 @@ func validatePriorities(priorities []string, slaDays map[string]int) error {
 	return nil
 }
 
-// validateProjectKeys checks that keys names at least one project and no empty key.
-func validateProjectKeys(keys []string) error {
+// validateProjectKeys checks that keys names at least one project and no empty key, or, when
+// every project is read, that it names none.
+func validateProjectKeys(keys []string, allProjects bool) error {
+	if allProjects {
+		if len(keys) > 0 {
+			return fmt.Errorf("%w: no project key may be configured when every project is read", ErrInvalidSettings)
+		}
+		return nil
+	}
 	if len(keys) == 0 {
 		return fmt.Errorf("%w: no project key is configured", ErrInvalidSettings)
 	}

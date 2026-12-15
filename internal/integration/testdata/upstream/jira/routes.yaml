@@ -4,6 +4,7 @@
 #                    epic PROJ-10, and PROJ-2; the open Bugs PROJ-3 (High) and PROJ-4 (Medium);
 #                    the open security Bug PROJ-5 (High); no open critical Bug
 #   OPS  (id 10001)  no category; component infra; the Story OPS-1; no open Bug
+#   OLD  (id 10002)  archived; listed only by the search of every visible project
 #
 # The definitions and the work item query are the defaults of the source. Every query is matched
 # on its jql parameter alone, so one route answers every page size and field list.
@@ -25,6 +26,16 @@ routes:
     path: /rest/api/2/project/search
     query: {keys: OPS, status: live}
     body: projects.json
+  # Every visible project, read in two pages by the search without keys, asking for every
+  # status, as JIRA_PROJECT_KEYS=* reads them.
+  - method: GET
+    path: /rest/api/2/project/search
+    query: {keys: "", status: live, startAt: "0"}
+    body: projects-all-1.json
+  - method: GET
+    path: /rest/api/2/project/search
+    query: {keys: "", status: live, startAt: "2"}
+    body: projects-all-2.json
   # PROJ alone, as the webhook reads it to check that it is live.
   - method: GET
     path: /rest/api/2/project/search

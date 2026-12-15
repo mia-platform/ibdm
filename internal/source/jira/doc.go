@@ -27,7 +27,9 @@
 // of the field list, so that refused credentials stop the start at once.
 //
 // NewSource reads the configuration from the JIRA_* environment variables. JIRA_URL, the site
-// URL, JIRA_TOKEN, the API token, and JIRA_PROJECT_KEYS are always required. JIRA_URL must use
+// URL, JIRA_TOKEN, the API token, and JIRA_PROJECT_KEYS are always required. JIRA_PROJECT_KEYS
+// lists the keys of the projects to read, or is * alone to read every project the account may
+// browse: the scope is then whatever the permissions of the account let it see. JIRA_URL must use
 // https; plain http is accepted only for a loopback address, such as a local test server.
 // JIRA_AUTH_METHOD chooses the authentication method, api-token by default or scoped-token: with
 // api-token, JIRA_EMAIL, the email of the account, is required and JIRA_CLOUD_ID must not be set;
@@ -40,14 +42,20 @@
 // value.
 //
 // A sync reads the configured projects with the project search, 50 keys per call, asking for
-// every status, and emits these data types, each carrying the site reference (site.key and
-// site.url):
+// every status. With JIRA_PROJECT_KEYS=*, it runs the project search without keys, asking for
+// every status, 50 projects per page, following startAt until Jira reports the last page or
+// serves an empty one; a project listed twice is read once. It emits these data types, each
+// carrying the site reference (site.key and site.url):
 //
 //   - project: the project, with its category and its status: live, archived, or deleted when it
 //     is in the recycle bin. A project that is not live is emitted and nothing else is read for
 //     it. A configured key the search does not return is not found or not visible to the
 //     account, a failure of the sync. When Jira refuses the status filter of the search, which it
-//     documents as experimental, the projects are read one by one instead.
+//     documents as experimental, the configured projects are read one by one instead; with
+//     JIRA_PROJECT_KEYS=*, the search runs again without the filter, which returns the live
+//     projects only, and a warning says that archived projects and those in the recycle bin are
+//     not seen in that run. A page of the search that cannot be read is a failure of the sync,
+//     and the projects of the earlier pages are read.
 //   - component: a Jira component of a project, not a Compass one, with the project reference.
 //   - issue: a work item of a project selected by a JQL query, with its allowed fields, its
 //     parent, its epic and the project reference. The parent is the work item Jira gives as
@@ -140,8 +148,9 @@
 // answered with a server error, so Jira retries it too. Jira may also send a delivery twice. A
 // retried or repeated delivery is handled as the first one: every event reads the current state
 // again. A change whose deliveries all fail, for instance while the webhook is down for longer
-// than the retries last, waits for the next sync. Only the events of the configured projects are
-// handled, whatever the scope of the webhook registered in Jira:
+// than the retries last, waits for the next sync. Only the events of the configured projects, or of
+// every project with JIRA_PROJECT_KEYS=*, are handled, whatever the scope of the webhook
+// registered in Jira:
 //
 //   - project_created, project_updated, project_archived, project_restored_archived,
 //     project_soft_deleted (moved to the recycle bin) and project_restored_deleted: the project

@@ -37,7 +37,7 @@ var summaryKeys = map[string]string{
 }
 
 // StartSyncProcess implements source.SyncableSource. It checks the connection, validates the
-// extra of every mapping, then reads the configured projects, several at once, emitting the
+// extra of every mapping, then reads the projects in scope, several at once, emitting the
 // requested data types of each. An invalid mapping is skipped and a failing part of a project
 // skips only what depends on it: the failures are returned together once every project has been
 // read. A Retry-After longer than the maximum wait stops the sync at once, returning the failures
@@ -68,6 +68,7 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 	}
 
 	log.Trace("starting sync")
+	s.logScope(log)
 	if err := s.CheckConnection(ctx); err != nil {
 		return err
 	}

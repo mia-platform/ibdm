@@ -38,8 +38,11 @@ type Source struct {
 	fields *fieldCatalogue
 
 	// projectKeys lists the keys of the projects the source reads, sorted and without
-	// duplicates.
+	// duplicates. It is empty when allProjects is set.
 	projectKeys []string
+	// allProjects makes the source read every project the account may browse: the scope is
+	// then decided by the permissions of the account in Jira.
+	allProjects bool
 	// definitions maps the name of a JQL fragment to the fragment.
 	definitions map[string]string
 	// issues is the default work item selection of the issue data type.
@@ -97,6 +100,7 @@ func newSource(s settings) (*Source, error) {
 		client:         newClient(s),
 		site:           site,
 		projectKeys:    slices.Compact(projectKeys),
+		allProjects:    s.allProjects,
 		definitions:    maps.Clone(s.definitions),
 		issues:         issueSettings{jql: s.issues.jql, fields: slices.Clone(s.issues.fields)},
 		priorities:     uniqueInOrder(s.priorities),
@@ -123,6 +127,16 @@ func uniqueInOrder(list []string) []string {
 		}
 	}
 	return out
+}
+
+// inProjects reports whether key names a project the source reads: any project when every
+// visible project is read, one of the configured projects otherwise.
+func (s *Source) inProjects(key string) bool {
+	if s.allProjects {
+		return true
+	}
+	_, found := slices.BinarySearch(s.projectKeys, key)
+	return found
 }
 
 // CheckConnection verifies that the site is Jira Cloud and that the credentials can read it. It must run before the source reads anything, and returns an error wrapping

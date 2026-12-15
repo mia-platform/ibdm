@@ -61,6 +61,10 @@ const (
 	// localTimeZone is the name time.LoadLocation accepts for the time zone of the machine,
 	// which is not an IANA time zone.
 	localTimeZone = "Local"
+
+	// allProjectsValue, as the only value of JIRA_PROJECT_KEYS, selects every project the
+	// account may browse.
+	allProjectsValue = "*"
 )
 
 // projectKeyPattern is the form of a Jira project key.
@@ -165,7 +169,7 @@ func (c config) resolve() (settings, error) {
 		return settings{}, fmt.Errorf("%w: %s: %s", ErrInvalidEnvVariable, urlEnvName, problem)
 	}
 
-	projectKeys, err := parseProjectKeys(c.ProjectKeys)
+	projectKeys, allProjects, err := parseProjectKeys(c.ProjectKeys)
 	if err != nil {
 		return settings{}, err
 	}
@@ -174,6 +178,7 @@ func (c config) resolve() (settings, error) {
 	}
 
 	s := newSettings(siteURL, auth, projectKeys...)
+	s.allProjects = allProjects
 	s.httpTimeout = c.HTTPTimeout
 	s.pageSize = c.PageSize
 	s.maxConcurrency = c.MaxConcurrency
@@ -311,20 +316,29 @@ func (c config) hours() (hoursSettings, error) {
 }
 
 // parseProjectKeys trims the keys of JIRA_PROJECT_KEYS and checks their form and that none is
-// listed twice. The errors give the position of a wrong key, never the key.
-func parseProjectKeys(raw []string) ([]string, error) {
+// listed twice. A lone * selects every project the account may browse: it returns no key and
+// true. A * listed with keys is an error. The errors give the position of a wrong key, never the
+// key.
+func parseProjectKeys(raw []string) ([]string, bool, error) {
+	if len(raw) == 1 && strings.TrimSpace(raw[0]) == allProjectsValue {
+		return nil, true, nil
+	}
+
 	keys := make([]string, 0, len(raw))
 	for i, value := range raw {
 		key := strings.TrimSpace(value)
+		if key == allProjectsValue {
+			return nil, false, fmt.Errorf("%w: %s: item %d is %s, which selects every project and must be the only value", ErrInvalidEnvVariable, projectKeysEnvName, i+1, allProjectsValue)
+		}
 		if !projectKeyPattern.MatchString(key) {
-			return nil, fmt.Errorf("%w: %s: item %d is not a project key: an uppercase letter followed by uppercase letters, digits or underscores", ErrInvalidEnvVariable, projectKeysEnvName, i+1)
+			return nil, false, fmt.Errorf("%w: %s: item %d is not a project key: an uppercase letter followed by uppercase letters, digits or underscores", ErrInvalidEnvVariable, projectKeysEnvName, i+1)
 		}
 		if first := slices.Index(keys, key); first >= 0 {
-			return nil, fmt.Errorf("%w: %s: items %d and %d are the same project key", ErrInvalidEnvVariable, projectKeysEnvName, first+1, i+1)
+			return nil, false, fmt.Errorf("%w: %s: items %d and %d are the same project key", ErrInvalidEnvVariable, projectKeysEnvName, first+1, i+1)
 		}
 		keys = append(keys, key)
 	}
-	return keys, nil
+	return keys, false, nil
 }
 
 // cleanList trims the items of the list held by the variable name. An unset variable gives an

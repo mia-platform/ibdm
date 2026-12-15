@@ -1,0 +1,34 @@
+{
+  "self": "https://example.atlassian.net/rest/api/2/project/search?maxResults=50&startAt=2&status=live&status=archived&status=deleted",
+  "maxResults": 50,
+  "startAt": 2,
+  "total": 3,
+  "isLast": true,
+  "values": [
+    {
+      "self": "https://example.atlassian.net/rest/api/2/project/10000",
+      "id": "10000",
+      "key": "PROJ",
+      "name": "My Project",
+      "description": "LEAK-project-description",
+      "lead": {
+        "accountId": "LEAK-lead-account-id",
+        "displayName": "LEAK-lead-display-name",
+        "emailAddress": "LEAK-lead@example.com"
+      },
+      "projectTypeKey": "software",
+      "projectCategory": {
+        "self": "https://example.atlassian.net/rest/api/2/projectCategory/10000",
+        "id": "10000",
+        "name": "Platform",
+        "description": "LEAK-category-description"
+      },
+      "archived": false,
+      "expand": "description,lead,issueTypes,url,projectKeys,permissions,insight",
+      "deleted": false,
+      "isPrivate": false,
+      "simplified": false,
+      "style": "classic"
+    }
+  ]
+}
