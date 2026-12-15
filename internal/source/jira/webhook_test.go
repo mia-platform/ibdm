@@ -240,15 +240,22 @@ func withWebhookSecret(s *settings) {
 // webhookHarness runs a webhook stream against a fake Jira, with a fake clock for its
 // recomputes.
 type webhookHarness struct {
-	t       *testing.T
-	ctx     context.Context
-	cancel  context.CancelFunc
-	fake    *fakeJira
-	clock   *fakeClock
-	src     *Source
-	stream  *webhookStream
-	results chan source.Data
-	logs    *lockedBuffer
+	t *testing.T
+	// ctx is the context the stream is started with, the context GetWebhook receives; cancel
+	// ends it, as the pipeline does when ibdm starts stopping.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// handlerCtx is the context the deliveries are handled with, the context of the webhook
+	// handler, which the cancellation of ctx does not reach; cancelHandler ends it, as the
+	// pipeline does at the end of the grace period.
+	handlerCtx    context.Context
+	cancelHandler context.CancelFunc
+	fake          *fakeJira
+	clock         *fakeClock
+	src           *Source
+	stream        *webhookStream
+	results       chan source.Data
+	logs          *lockedBuffer
 	// startRequests is the number of requests made to start the stream.
 	startRequests int
 	// background counts the work started after the deliveries, unless the harness starts it
@@ -290,18 +297,21 @@ func startWebhookHarness(t *testing.T, start startFunc, routes map[string][]fake
 		}
 	}
 
-	ctx, logs := contextWithLogger(t)
-	ctx, cancel := context.WithCancel(ctx)
+	logCtx, logs := contextWithLogger(t)
+	ctx, cancel := context.WithCancel(logCtx)
+	handlerCtx, cancelHandler := context.WithCancel(logCtx)
 	results := make(chan source.Data, 100)
 	stream, err := src.startWebhookStream(ctx, typesToStream, results)
 	require.NoError(t, err)
 
 	h := &webhookHarness{
-		t: t, ctx: ctx, cancel: cancel, fake: fake, clock: clock, src: src, stream: stream,
+		t: t, ctx: ctx, cancel: cancel, handlerCtx: handlerCtx, cancelHandler: cancelHandler,
+		fake: fake, clock: clock, src: src, stream: stream,
 		results: results, logs: logs, startRequests: len(fake.recorded()), background: background,
 	}
 	t.Cleanup(func() {
 		cancel()
+		cancelHandler()
 		h.wait()
 		clock.settle()
 		h.wait()
@@ -318,7 +328,7 @@ func (h *webhookHarness) wait() {
 func (h *webhookHarness) deliver(body string) {
 	h.t.Helper()
 
-	require.NoError(h.t, h.stream.handle(h.ctx, h.ctx, sign(body), []byte(body)))
+	require.NoError(h.t, h.stream.handle(h.handlerCtx, sign(body), []byte(body)))
 	h.wait()
 }
 
@@ -531,7 +541,7 @@ func TestWebhookRefusesUnsignedDeliveries(t *testing.T) {
 				headers.Set(signatureHeader, signature)
 			}
 
-			err := h.stream.handle(h.ctx, h.ctx, headers, []byte(body))
+			err := h.stream.handle(h.handlerCtx, headers, []byte(body))
 			require.ErrorIs(t, err, ErrJiraSource)
 			require.ErrorIs(t, err, errInvalidSignature)
 			h.wait()
@@ -551,7 +561,7 @@ func TestWebhookRefusesUndecodableBodies(t *testing.T) {
 
 	h := newWebhookHarness(t, webhookRoutes(), webhookTypes())
 	body := `{"webhookEvent": "my secret words`
-	err := h.stream.handle(h.ctx, h.ctx, sign(body), []byte(body))
+	err := h.stream.handle(h.handlerCtx, sign(body), []byte(body))
 	require.ErrorIs(t, err, ErrJiraSource)
 	assert.NotContains(t, err.Error(), "my secret words")
 	assert.NotContains(t, h.logs.String(), "my secret words")
@@ -1119,7 +1129,7 @@ func TestWebhookAnswersBeforeTheWorkEnds(t *testing.T) {
 	h.fake.mu.Unlock()
 
 	body := projectEvent(eventProjectUpdated, testProjectID, testProjectKey)
-	require.NoError(t, h.stream.handle(h.ctx, h.ctx, sign(body), []byte(body)))
+	require.NoError(t, h.stream.handle(h.handlerCtx, sign(body), []byte(body)))
 	require.Eventually(t, func() bool { return h.fake.currentInFlight() == 1 }, promptly, time.Millisecond,
 		"the project is read after the answer")
 	assert.Empty(t, h.emitted())
@@ -1129,31 +1139,10 @@ func TestWebhookAnswersBeforeTheWorkEnds(t *testing.T) {
 	assert.Equal(t, []sent{{projectType, source.DataOperationUpsert, nil}}, emissionsOf(h.emitted()))
 }
 
-func TestWebhookCancellation(t *testing.T) {
+// TestWebhookHandlerContextEnd checks that the work of a delivery and a recompute stop when the
+// context of the handler ends, as it does at the end of the grace period.
+func TestWebhookHandlerContextEnd(t *testing.T) {
 	t.Parallel()
-
-	t.Run("drops pending timers", func(t *testing.T) {
-		t.Parallel()
-
-		h := newWebhookHarness(t, webhookRoutes(), webhookTypes())
-		h.deliver(issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey))
-		h.deliver(issueEvent(eventIssueDeleted, 10010, testOtherProjectID, testOtherKey))
-		h.emitted()
-		require.Equal(t, 2, h.pending())
-		before := len(h.requests())
-
-		h.cancel()
-		require.Eventually(t, func() bool { return h.pending() == 0 }, promptly, time.Millisecond)
-		h.fire()
-		assert.Empty(t, h.requests()[before:])
-		assert.Empty(t, h.emitted())
-
-		body := issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey)
-		require.NoError(t, h.stream.handle(h.ctx, h.ctx, sign(body), []byte(body)))
-		h.wait()
-		assert.Empty(t, h.emitted(), "a delivery after the end does nothing")
-		assert.Zero(t, h.pending())
-	})
 
 	t.Run("stops a running recompute", func(t *testing.T) {
 		t.Parallel()
@@ -1168,7 +1157,7 @@ func TestWebhookCancellation(t *testing.T) {
 		h.clock.advance(h.src.webhook.recomputeDelay)
 		require.Eventually(t, func() bool { return h.fake.currentInFlight() == 1 }, promptly, time.Millisecond)
 
-		h.cancel()
+		h.cancelHandler()
 		done := make(chan struct{})
 		go func() {
 			h.clock.settle()
@@ -1178,11 +1167,11 @@ func TestWebhookCancellation(t *testing.T) {
 		select {
 		case <-done:
 		case <-time.After(promptly):
-			t.Fatal("the recompute did not stop on cancellation")
+			t.Fatal("the recompute did not stop with the handler context")
 		}
 		assert.Empty(t, h.emitted())
 		assert.Empty(t, entriesWithMessage(t, h.logs.String(), "a signals item cannot be computed, it is withheld"),
-			"a recompute stopped by the end is not reported as a failure")
+			"a recompute stopped by the end of its context is not reported as a failure")
 	})
 
 	t.Run("stops an event in progress", func(t *testing.T) {
@@ -1194,9 +1183,9 @@ func TestWebhookCancellation(t *testing.T) {
 		h.fake.mu.Unlock()
 
 		body := issueEvent(eventIssueUpdated, testIssueID, testProjectID, testProjectKey)
-		require.NoError(t, h.stream.handle(h.ctx, h.ctx, sign(body), []byte(body)))
+		require.NoError(t, h.stream.handle(h.handlerCtx, sign(body), []byte(body)))
 		require.Eventually(t, func() bool { return h.fake.currentInFlight() == 1 }, promptly, time.Millisecond)
-		h.cancel()
+		h.cancelHandler()
 
 		done := make(chan struct{})
 		go func() {
@@ -1206,7 +1195,7 @@ func TestWebhookCancellation(t *testing.T) {
 		select {
 		case <-done:
 		case <-time.After(promptly):
-			t.Fatal("the event did not stop on cancellation")
+			t.Fatal("the event did not stop with the handler context")
 		}
 		assert.Empty(t, h.emitted())
 		assert.Zero(t, h.pending())

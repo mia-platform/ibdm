@@ -52,11 +52,11 @@ func TestWebhookStopWaitsForADeliveryInProgress(t *testing.T) {
 
 	h := newInflightWebhookHarness(t, webhookRoutes(), webhookTypes())
 	group := new(inflight.Group)
-	handlerCtx := inflight.WithGroup(h.ctx, group)
+	handlerCtx := inflight.WithGroup(h.handlerCtx, group)
 	release := h.holdRequests()
 
 	body := projectEvent(eventProjectUpdated, testProjectID, testProjectKey)
-	require.NoError(t, h.stream.handle(h.ctx, handlerCtx, sign(body), []byte(body)))
+	require.NoError(t, h.stream.handle(handlerCtx, sign(body), []byte(body)))
 	require.Eventually(t, func() bool { return h.fake.currentInFlight() == 1 }, promptly, time.Millisecond)
 
 	requireWaiting(t, waitInBackground(t, group), release)
@@ -70,7 +70,7 @@ func TestWebhookStopWaitsForARunningRecompute(t *testing.T) {
 	types := map[string]source.MappingExtras{qualitySignalsType: {"quality": qualityMapping}}
 	h := newInflightWebhookHarness(t, webhookRoutes(), types)
 	group := new(inflight.Group)
-	handlerCtx := inflight.WithGroup(h.ctx, group)
+	handlerCtx := inflight.WithGroup(h.handlerCtx, group)
 
 	h.stream.recomputes.schedule(handlerCtx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true})
 	release := h.holdRequests()
@@ -88,10 +88,10 @@ func TestWebhookStopDropsAPendingRecompute(t *testing.T) {
 
 	h := newInflightWebhookHarness(t, webhookRoutes(), webhookTypes())
 	group := new(inflight.Group)
-	handlerCtx := inflight.WithGroup(h.ctx, group)
+	handlerCtx := inflight.WithGroup(h.handlerCtx, group)
 
 	body := issueEvent(eventIssueDeleted, testIssueID, testProjectID, testProjectKey)
-	require.NoError(t, h.stream.handle(h.ctx, handlerCtx, sign(body), []byte(body)))
+	require.NoError(t, h.stream.handle(handlerCtx, sign(body), []byte(body)))
 
 	waitCtx, cancel := context.WithTimeout(t.Context(), promptly)
 	defer cancel()
@@ -106,7 +106,7 @@ func TestWebhookStopDropsAPendingRecompute(t *testing.T) {
 
 	h.clock.advance(h.src.webhook.recomputeDelay)
 	h.clock.settle()
-	require.NoError(t, h.stream.handle(h.ctx, handlerCtx, sign(body), []byte(body)), "a delivery after the stop is still answered")
+	require.NoError(t, h.stream.handle(handlerCtx, sign(body), []byte(body)), "a delivery after the stop is still answered")
 
 	assert.Zero(t, h.pending())
 	assert.Empty(t, h.requests()[before:], "neither the recompute nor the delivery reads anything")
@@ -119,13 +119,13 @@ func TestWebhookDeliveryStopsWithTheHandlerContext(t *testing.T) {
 
 	h := newInflightWebhookHarness(t, webhookRoutes(), webhookTypes())
 	group := new(inflight.Group)
-	handlerCtx, cancelHandler := context.WithCancel(inflight.WithGroup(h.ctx, group))
+	handlerCtx, cancelHandler := context.WithCancel(inflight.WithGroup(h.handlerCtx, group))
 	defer cancelHandler()
 	release := h.holdRequests()
 	defer release()
 
 	body := issueEvent(eventIssueUpdated, testIssueID, testProjectID, testProjectKey)
-	require.NoError(t, h.stream.handle(h.ctx, handlerCtx, sign(body), []byte(body)))
+	require.NoError(t, h.stream.handle(handlerCtx, sign(body), []byte(body)))
 	require.Eventually(t, func() bool { return h.fake.currentInFlight() == 1 }, promptly, time.Millisecond)
 	cancelHandler()
 

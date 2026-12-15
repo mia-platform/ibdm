@@ -42,7 +42,7 @@ func workRequests(requests []string) []string {
 // deliverAsync hands body, signed, to the webhook without waiting for its background work.
 func (h *webhookHarness) deliverAsync(body string) {
 	h.t.Helper()
-	require.NoError(h.t, h.stream.handle(h.ctx, h.ctx, sign(body), []byte(body)))
+	require.NoError(h.t, h.stream.handle(h.handlerCtx, sign(body), []byte(body)))
 }
 
 // holdRequests makes every request to the fake Jira wait until the returned function is called.
@@ -161,7 +161,7 @@ func TestWebhookArchiveWithoutProjectIDDropsThePendingRecompute(t *testing.T) {
 
 	types := map[string]source.MappingExtras{qualitySignalsType: {"quality": qualityMapping}}
 	h := newWebhookHarness(t, webhookRoutes(), types)
-	h.stream.recomputes.schedule(h.ctx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
+	h.stream.recomputes.schedule(h.handlerCtx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
 	require.Equal(t, 1, h.pending())
 
 	h.deliver(`{"webhookEvent":"project_archived","project":{"key":"PROJ"}}`)
@@ -232,7 +232,7 @@ func TestWebhookProjectLeavesDuringARecompute(t *testing.T) {
 	// archived.
 	routes := webhookRoutes(projectSearchRoute(projectWithStatus(false, false), projectWithStatus(true, false)))
 	h := newWebhookHarness(t, routes, webhookTypes())
-	h.stream.recomputes.schedule(h.ctx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
+	h.stream.recomputes.schedule(h.handlerCtx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
 
 	release := h.holdRequests()
 	fired := make(chan struct{})
@@ -266,7 +266,7 @@ func TestWebhookProjectStatusUnreadable(t *testing.T) {
 		t.Parallel()
 
 		h := newWebhookHarness(t, failing, webhookTypes())
-		h.stream.recomputes.schedule(h.ctx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
+		h.stream.recomputes.schedule(h.handlerCtx, jiraProject{ID: testProjectID, Key: testProjectKey}, recomputeRequest{signals: true, allMonths: true})
 		h.fire()
 		assert.Empty(t, h.emitted(), "nothing is recomputed")
 		assert.Empty(t, workRequests(h.requests()))

@@ -25,7 +25,7 @@ type recomputeRun struct {
 	request recomputeRequest
 }
 
-func (r *recordingRecomputes) run(project jiraProject, request recomputeRequest) {
+func (r *recordingRecomputes) run(_ context.Context, project jiraProject, request recomputeRequest) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.runs = append(r.runs, recomputeRun{project: project, request: request})
@@ -54,11 +54,11 @@ func TestDebouncerCoalescesPerProject(t *testing.T) {
 	recomputes := &recordingRecomputes{}
 	d := newDebouncer(time.Minute, clock.afterFunc, startInline, recomputes.run)
 
-	assert.False(t, d.schedule(t.Context(), testProject, recomputeRequest{months: map[string]bool{"2026-01": true}}))
+	assert.Equal(t, recomputeScheduled, d.schedule(t.Context(), testProject, recomputeRequest{months: map[string]bool{"2026-01": true}}))
 	clock.advance(30 * time.Second)
-	assert.True(t, d.schedule(t.Context(), jiraProject{ID: testProjectID, Key: "RENAMED"}, recomputeRequest{signals: true}))
-	assert.True(t, d.schedule(t.Context(), testProject, recomputeRequest{months: map[string]bool{"2025-12": true}}))
-	assert.False(t, d.schedule(t.Context(), testOtherProject, recomputeRequest{allMonths: true}))
+	assert.Equal(t, recomputeJoined, d.schedule(t.Context(), jiraProject{ID: testProjectID, Key: "RENAMED"}, recomputeRequest{signals: true}))
+	assert.Equal(t, recomputeJoined, d.schedule(t.Context(), testProject, recomputeRequest{months: map[string]bool{"2025-12": true}}))
+	assert.Equal(t, recomputeScheduled, d.schedule(t.Context(), testOtherProject, recomputeRequest{allMonths: true}))
 	assert.Equal(t, 2, clock.started())
 
 	clock.advance(29 * time.Second)
@@ -94,7 +94,7 @@ func TestDebouncerCancel(t *testing.T) {
 	clock.settle()
 	assert.Empty(t, recomputes.recorded())
 
-	assert.False(t, d.schedule(t.Context(), testProject, recomputeRequest{allMonths: true}), "a request after a cancel starts a new timer")
+	assert.Equal(t, recomputeScheduled, d.schedule(t.Context(), testProject, recomputeRequest{allMonths: true}), "a request after a cancel starts a new timer")
 	clock.advance(time.Minute)
 	clock.settle()
 	assert.Equal(t, []recomputeRun{{project: testProject, request: recomputeRequest{allMonths: true}}}, recomputes.recorded())
@@ -150,9 +150,9 @@ func TestDebouncerStop(t *testing.T) {
 
 	d.schedule(t.Context(), testProject, recomputeRequest{signals: true})
 	d.schedule(t.Context(), testOtherProject, recomputeRequest{signals: true})
-	d.stop()
+	assert.Equal(t, 2, d.stop(), "the pending recomputes of both projects are dropped")
 	assert.Empty(t, d.pending)
-	assert.False(t, d.schedule(t.Context(), testProject, recomputeRequest{signals: true}))
+	assert.Equal(t, recomputeDropped, d.schedule(t.Context(), testProject, recomputeRequest{signals: true}))
 	assert.Empty(t, d.pending, "a stopped debouncer accepts no request")
 
 	clock.advance(time.Hour)
@@ -171,7 +171,11 @@ func TestDebouncerStartsWithTheContextOfTheFirstRequest(t *testing.T) {
 		started <- ctx
 		work(ctx)
 	}
-	d := newDebouncer(time.Minute, clock.afterFunc, start, recomputes.run)
+	ran := make(chan context.Context, 1)
+	d := newDebouncer(time.Minute, clock.afterFunc, start, func(ctx context.Context, project jiraProject, request recomputeRequest) {
+		ran <- ctx
+		recomputes.run(ctx, project, request)
+	})
 
 	first, cancel := context.WithCancel(context.WithValue(t.Context(), key{}, "first"))
 	d.schedule(first, testProject, recomputeRequest{signals: true})
@@ -183,7 +187,9 @@ func TestDebouncerStartsWithTheContextOfTheFirstRequest(t *testing.T) {
 	require.Len(t, started, 1)
 	ctx := <-started
 	assert.Equal(t, "first", ctx.Value(key{}), "the recompute keeps the values of the request that started its timer")
-	require.NoError(t, ctx.Err(), "the end of the request does not cancel the recompute")
+	require.ErrorIs(t, ctx.Err(), context.Canceled, "the recompute keeps the cancellation of the request that started its timer")
+	require.Len(t, ran, 1)
+	assert.Equal(t, ctx, <-ran, "the recompute runs on the context it is started with")
 	assert.Equal(t, []recomputeRun{{project: testProject, request: recomputeRequest{signals: true, allMonths: true}}}, recomputes.recorded())
 }
 
@@ -191,7 +197,7 @@ func TestDebouncerWallClock(t *testing.T) {
 	t.Parallel()
 
 	done := make(chan recomputeRun, 1)
-	d := newDebouncer(time.Millisecond, realAfterFunc, startInline, func(project jiraProject, request recomputeRequest) {
+	d := newDebouncer(time.Millisecond, realAfterFunc, startInline, func(_ context.Context, project jiraProject, request recomputeRequest) {
 		done <- recomputeRun{project: project, request: request}
 	})
 	d.schedule(t.Context(), testProject, recomputeRequest{signals: true})

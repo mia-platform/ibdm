@@ -75,12 +75,14 @@ var clockAggregations = []string{aggregationOldest, aggregationCountOlderThan, a
 // GetWebhook implements source.WebhookSource. It checks the connection and validates the extra
 // of every mapping as a sync does, then returns the webhook Jira calls on every change. A
 // delivery is refused unless it carries a valid signature; an accepted one is answered at once
-// and handled in the background, bound to ctx: when ctx ends, the recomputes waiting for their
-// delay are dropped and the work in progress stops. The handling of a delivery and the
-// recomputes are started with inflight.Go and the context of the handler, so that the server
-// waits for them when it stops; a recompute whose delay ends after that is not started. Jira
-// may send a delivery more than once, and retries one it did not see succeed: handling it again
-// reads the current state again, so a repeated delivery emits the same items.
+// and handled in the background. The handling of a delivery and the recomputes are started with
+// inflight.Go on the context of the handler, and stop only when that context ends: the server
+// waits for them when it stops, so the deliveries already received and the recomputes already
+// running reach the destination. When ctx ends, the recomputes waiting for their delay are
+// dropped, and a later request for a recompute is dropped too; a recompute whose delay ends
+// after the server has stopped is not started. Jira may send a delivery more than once, and
+// retries one it did not see succeed: handling it again reads the current state again, so a
+// repeated delivery emits the same items.
 //
 // Projects and work items are re-read and emitted, or deleted, as their events arrive; the
 // signals and hours of a project are recomputed once the recompute delay has passed since the
@@ -93,16 +95,16 @@ func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source
 	}
 
 	return source.Webhook{
-		Method: http.MethodPost,
-		Path:   s.webhook.path,
-		Handler: func(requestCtx context.Context, headers http.Header, body []byte) error {
-			return stream.handle(ctx, requestCtx, headers, body)
-		},
+		Method:  http.MethodPost,
+		Path:    s.webhook.path,
+		Handler: stream.handle,
 	}, nil
 }
 
 // startWebhookStream checks the webhook settings, prepares the reads of typesToStream and
-// starts the recomputes, bound to ctx.
+// starts the recomputes. When ctx ends, the recomputes waiting for their delay are dropped and
+// no new one is accepted; the recomputes already running go on, on the context of the delivery
+// that asked for them.
 func (s *Source) startWebhookStream(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (*webhookStream, error) {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
@@ -118,10 +120,12 @@ func (s *Source) startWebhookStream(ctx context.Context, typesToStream map[strin
 		}
 	}
 
-	stream.recomputes = newDebouncer(s.webhook.recomputeDelay, s.afterFunc, s.background, func(project jiraProject, request recomputeRequest) {
-		stream.recompute(ctx, project, request)
+	stream.recomputes = newDebouncer(s.webhook.recomputeDelay, s.afterFunc, s.background, stream.recompute)
+	context.AfterFunc(ctx, func() {
+		if dropped := stream.recomputes.stop(); dropped > 0 {
+			log.Warn("the webhook is stopping, the recomputes waiting for their delay are dropped", "projects", dropped)
+		}
 	})
-	context.AfterFunc(ctx, stream.recomputes.stop)
 	return stream, nil
 }
 
@@ -233,14 +237,14 @@ func logNotKeptCurrent(log logger.Logger, typesToStream map[string]source.Mappin
 	}
 }
 
-// handle checks the signature of a delivery and hands it to the background, started with
-// requestCtx, the context of the handler, and bound to lifetime, the context of the source. It
-// returns an error, which refuses the delivery, only for a missing or invalid signature and for
-// a body that is not a webhook payload; an event the source does not act on is accepted, so
-// that Jira does not send it again. The delivery and retry headers Jira adds are not read: a
-// retry is handled as the first delivery. The body never reaches a log line or an error.
-func (w *webhookStream) handle(lifetime, requestCtx context.Context, headers http.Header, body []byte) error {
-	log := logger.FromContext(requestCtx).WithName(loggerName)
+// handle checks the signature of a delivery and hands it to the background, started with ctx,
+// the context of the handler. It returns an error, which refuses the delivery, only for a
+// missing or invalid signature and for a body that is not a webhook payload; an event the source
+// does not act on is accepted, so that Jira does not send it again. The delivery and retry
+// headers Jira adds are not read: a retry is handled as the first delivery. The body never
+// reaches a log line or an error.
+func (w *webhookStream) handle(ctx context.Context, headers http.Header, body []byte) error {
+	log := logger.FromContext(ctx).WithName(loggerName)
 
 	if !verifySignature(body, headers.Get(signatureHeader), w.source.webhook.secret.reveal()) {
 		log.Error("a webhook delivery has a missing or invalid signature, it is refused")
@@ -258,17 +262,12 @@ func (w *webhookStream) handle(lifetime, requestCtx context.Context, headers htt
 		log.Debug("ignoring a webhook event the source does not act on", "event", payload.WebhookEvent)
 		return nil
 	}
-	if lifetime.Err() != nil {
-		return nil
-	}
 
-	// The work goes on after the answer. Its context has the values of the handler context, the
-	// logger of the request and the inflight group of the server, which also tracks the
-	// recomputes it asks for, and it stops when the handler context or the source ends.
-	w.source.background(requestCtx, func(ctx context.Context) {
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		defer context.AfterFunc(lifetime, cancel)()
+	// The work goes on after the answer, on the handler context: it carries the logger of the
+	// request and the inflight group of the server, which also tracks the recomputes the work
+	// asks for, and it is not cancelled when ibdm starts stopping, so a delivery already
+	// accepted reaches the destination within the grace period.
+	w.source.background(ctx, func(ctx context.Context) {
 		process(w, ctx, payload)
 	})
 	return nil
@@ -546,16 +545,21 @@ func (w *webhookStream) scheduleRecompute(ctx context.Context, log logger.Logger
 		return
 	}
 
-	if w.recomputes.schedule(ctx, project, request) {
+	switch w.recomputes.schedule(ctx, project, request) {
+	case recomputeJoined:
 		log.Trace("the change joins the pending recompute of the project", "project", project.Key)
-		return
+	case recomputeDropped:
+		log.Debug("the webhook is stopping, the recompute of the project is dropped", "project", project.Key)
+	default:
+		log.Debug("a recompute of the project is scheduled", "project", project.Key, "delay", w.source.webhook.recomputeDelay.String())
 	}
-	log.Debug("a recompute of the project is scheduled", "project", project.Key, "delay", w.source.webhook.recomputeDelay.String())
 }
 
 // recompute computes and emits the signals and hours items of project that request asks for,
 // with the functions the sync uses, when the project is live now: Jira's searches skip the work
 // items of a project that is not live, so its items keep their previous values, as in a sync.
+// It runs on ctx, the context of the delivery that started the recompute delay, and stops only
+// when that context ends.
 // Only the months still open now are recomputed. A withheld item is logged and keeps its
 // previous value in the Catalog, and so does every item when the project leaves the live status
 // during the recompute.
@@ -629,8 +633,8 @@ func (w *webhookStream) emit(ctx context.Context, dataType string, operation sou
 	w.emitAt(ctx, dataType, operation, values, targets, timeSource())
 }
 
-// emitAt sends data as emit does, at the time at. A send that ends because the source stops is
-// not reported.
+// emitAt sends data as emit does, at the time at. A send that ends because ctx ends is not
+// reported.
 func (w *webhookStream) emitAt(ctx context.Context, dataType string, operation source.DataOperation, values map[string]any, targets []string, at time.Time) {
 	values[siteValuesKey] = w.source.site.values()
 	_ = send(ctx, w.results, source.Data{
@@ -643,7 +647,7 @@ func (w *webhookStream) emitAt(ctx context.Context, dataType string, operation s
 }
 
 // fail logs the failure of the handling of an event or of a recompute, unless it ended because
-// the source stops. key is the project, empty when unknown; mappings, when set, are the
+// ctx ended. key is the project, empty when unknown; mappings, when set, are the
 // mappings concerned.
 func (w *webhookStream) fail(ctx context.Context, log logger.Logger, message, key, dataType string, mappings []string, err error, extra ...any) {
 	if ctx.Err() != nil {

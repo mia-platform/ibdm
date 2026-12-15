@@ -179,10 +179,16 @@
 // project. The recomputes are gathered per project: the first change starts the recompute
 // delay, the changes that arrive before it ends join it, and the recompute then runs once, with
 // the same computation as a sync, which also gives the search index of the site time to catch
-// up. When the webhook stops, the recomputes still waiting are dropped and those running stop.
-// The handling of a delivery and a recompute whose delay has ended are tracked by the server,
-// which waits for them when it stops: a recompute whose delay ends after that, and a delivery
-// arriving then, are not started, so nothing is emitted once the server has stopped.
+// up.
+//
+// The handling of a delivery and a recompute whose delay has ended run on the context of the
+// webhook handler, are tracked by the server and are not cancelled when ibdm starts stopping:
+// the server waits for them, within the grace period, so a delivery already received, or
+// received before the server stops listening, and a recompute already running reach the
+// destination. The recomputes still waiting for their delay when ibdm starts stopping are
+// dropped, and so is a recompute asked for after that; their number is logged at Warn level.
+// A recompute whose delay ends after the server has stopped, and a delivery arriving then, are
+// not started, so nothing is emitted once the server has stopped.
 //
 // The signals and hours of a project that is not live, archived or in the recycle bin, are not
 // recomputed, and its work items are not matched: Jira's searches skip the work items of such a

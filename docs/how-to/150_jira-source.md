@@ -485,8 +485,21 @@ those of a configured project, `project_created` included, which writes the new 
   `JIRA_WEBHOOK_RECOMPUTE_DELAY`, the changes of the same project that arrive before it ends join
   it, and the signals and hours of the project are then recomputed once, with the same
   computation as a sync. The delay also gives the search index of the site time to catch up. When
-  `ibdm` stops, the recomputes still waiting are dropped: the next change or the next sync brings
-  the items up to date.
+  `ibdm` stops, the recomputes still waiting are dropped: see [Stopping](#stopping).
+
+### Stopping
+
+When `ibdm run` receives `SIGTERM` or `SIGINT`, the deliveries already received, and those received
+before the server stops listening, are handled in full: their work items and projects are read and
+written within the grace period. A recompute already running finishes within the grace period too.
+
+The recomputes still waiting for `JIRA_WEBHOOK_RECOMPUTE_DELAY` are dropped, and so is a recompute
+asked for by a delivery handled after the signal: the signals and hours of those projects keep
+their values until the next change in the project or the next sync. Projects and work items are not
+affected. The number of projects whose recompute was dropped is logged at Warn level with the
+message `the webhook is stopping, the recomputes waiting for their delay are dropped`.
+
+See [Stopping `ibdm`](../explanation/30_stopping-ibdm.md) for the grace period and the exit statuses.
 
 ## Sync
 

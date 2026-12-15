@@ -570,8 +570,8 @@ func TestWebhookLeaksNoString(t *testing.T) {
 
 	refused := markLeaves(t, issueEvent(eventIssueUpdated, 10001, testProjectID, testProjectKey), issuePaths...)
 	errs := []error{
-		h.stream.handle(h.ctx, h.ctx, http.Header{signatureHeader: {"sha256=LEAK-signature"}}, []byte(refused)),
-		h.stream.handle(h.ctx, h.ctx, sign(`{"webhookEvent":"LEAK-body`), []byte(`{"webhookEvent":"LEAK-body`)),
+		h.stream.handle(h.handlerCtx, http.Header{signatureHeader: {"sha256=LEAK-signature"}}, []byte(refused)),
+		h.stream.handle(h.handlerCtx, sign(`{"webhookEvent":"LEAK-body`), []byte(`{"webhookEvent":"LEAK-body`)),
 	}
 	for _, err := range errs {
 		require.Error(t, err)
