@@ -69,3 +69,7 @@ In both cases `ibdm run` exits with status `0` once everything is sent.
   the next `ibdm` that reads the same subscription or consumer group. A message or event already
   handed over is acknowledged or checkpointed, so it is lost only when the grace period ends before
   its items are written.
+- **Recomputes waiting for their delay, for Jira.** The Jira source recomputes the signals and
+  hours of a project a while after its changes: the recomputes not started yet when the signal
+  arrives are dropped, and those values stay as they were until the next change in the project or
+  the next sync. See [Stopping](../how-to/150_jira-source.md#stopping) in the Jira guide.
