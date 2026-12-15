@@ -118,7 +118,7 @@ func TestSyncAllProjectsWithoutTheStatusFilter(t *testing.T) {
 	result := runSync(t, routes, typesOf(projectType, componentType), withAllProjects)
 
 	require.NoError(t, result.err)
-	assert.Equal(t, []string{testOtherKey, testProjectKey}, emittedProjectKeys(t, result))
+	assert.ElementsMatch(t, []string{testOtherKey, testProjectKey}, emittedProjectKeys(t, result), "the projects are read concurrently, in any order")
 	assert.Equal(t, map[string]int{projectType: 2, componentType: 3}, countByType(result.data))
 
 	searches := projectSearches(result.fake)
