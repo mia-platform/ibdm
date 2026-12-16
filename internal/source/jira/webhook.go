@@ -733,7 +733,7 @@ func unionSelection(groups []issueGroup) fieldSelection {
 }
 
 // restrictedTo returns r with only the fields of selection, so that a mapping receives the
-// fields it asked for and no other.
+// fields it asked for and no other: the summary is null unless selection asks for it.
 func (r issueRecord) restrictedTo(selection fieldSelection) issueRecord {
 	out := issueRecord{
 		Issue:        r.Issue,
@@ -741,7 +741,12 @@ func (r issueRecord) restrictedTo(selection fieldSelection) issueRecord {
 		Fields:       make(map[string]any, len(selection.fields)),
 		FieldsByName: make(map[string]any, len(selection.fields)),
 	}
+	out.Issue.Summary = nil
 	for _, field := range selection.fields {
+		if field.isSummary() {
+			out.Issue.Summary = r.Issue.Summary
+			continue
+		}
 		out.Fields[field.id] = r.Fields[field.id]
 		if field.name != "" {
 			out.FieldsByName[field.name] = r.FieldsByName[field.name]

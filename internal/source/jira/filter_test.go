@@ -103,6 +103,7 @@ func TestDecodeIssue(t *testing.T) {
 		"issue": {
 			"id": "10001",
 			"key": "PROJ-2",
+			"summary": null,
 			"issueType": {"id": "10002", "name": "Bug"},
 			"status": {"name": "In Progress", "category": "indeterminate"},
 			"priority": {"name": "High"},
@@ -162,7 +163,7 @@ func TestDecodeIssueEmptyValues(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"issue": {
-			"id": "10001", "key": "PROJ-2", "issueType": null, "status": null, "priority": null, "resolution": null,
+			"id": "10001", "key": "PROJ-2", "summary": null, "issueType": null, "status": null, "priority": null, "resolution": null,
 			"created": null, "updated": null, "resolved": null, "due": null, "labels": [], "components": [],
 			"fixVersions": [], "versions": [], "securityLevel": null, "parent": null, "epic": null
 		},

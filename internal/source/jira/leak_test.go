@@ -128,6 +128,10 @@ func TestDecodersDropEveryNotAllowedString(t *testing.T) {
 
 	var requested []string
 	for _, definition := range definitions {
+		// The summary is passed on when a mapping asks for it: TestSummaryLeaksNowhereElse covers it.
+		if definition.ID == fieldSummary {
+			continue
+		}
 		if _, err := catalogue.selectFields(ctx, []string{definition.ID}); err == nil {
 			requested = append(requested, definition.ID)
 		}

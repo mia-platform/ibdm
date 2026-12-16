@@ -331,14 +331,16 @@ The components of a project that is not live are not read.
 
 ### `issue`
 
-`issue`: `id`, `key`, `url`, `issueType` as `{id, name}`, `status` as `{name, category}`, where
+`issue`: `id`, `key`, `url`, `summary`, `issueType` as `{id, name}`, `status` as `{name, category}`, where
 `category` is the key of the status category (`new`, `indeterminate` or `done`), `priority` and
 `resolution` as `{name}`, `created`, `updated`, `resolved`, `due`, `labels`, `components`,
 `fixVersions` and `versions` as lists of `{id, name}`, `securityLevel` as `{name}`, `parent` as
 `{id, key}` and `epic` as `{key}`. `parent` is the work item Jira gives as parent: the epic of a
 work item, or the parent of a sub-task. `epic` is the parent when the parent is an epic, and
-`null` otherwise: the epic of a sub-task, the parent of its parent, is not read. Next to `issue`,
-`fields` holds the selected fields by id, and `fieldsByName` the same fields by name.
+`null` otherwise: the epic of a sub-task, the parent of its parent, is not read. `summary` is the summary of the work item, a string, for
+a mapping that lists `summary` among its fields, and `null` otherwise: see
+[The Summary of a Work Item](#the-summary-of-a-work-item). Next to `issue`, `fields` holds the
+selected fields by id, and `fieldsByName` the same fields by name.
 
 | `extra` key | Value |
 | --- | --- |
@@ -354,16 +356,59 @@ leaves out the fields whose name another field of the site also carries.
 The source passes on no personal data, so only these fields can be read:
 
 - the system fields listed above;
+- `summary`, by its id or by its name as the field list of the site gives it, normally
+  `Summary`: see [The Summary of a Work Item](#the-summary-of-a-work-item);
 - the custom fields whose type is a number, a date or a date and time, a URL, a select list
   (single, multiple or cascading), a labels field, a version or a list of versions, a list of
   components, or a project.
 
-Every other field is refused, a mapping asking for it is invalid: summary, description,
+Every other field is refused, a mapping asking for it is invalid: description,
 environment, comments, attachments, links, sub-tasks, time tracking, worklogs, watchers, votes,
 user and group pickers, free text fields, Jira Service Management fields, the retired Epic Link
-field, and every field the field list of the site does not describe. Projects, components, worklogs and webhook payloads are
+field, and every field the field list of the site does not describe. The summary is the only
+free text that can be read. Projects, components, worklogs and webhook payloads are
 read the same way: people, descriptions and comments are dropped as soon as they are read, and
 reach neither the Catalog nor the logs.
+
+#### The Summary of a Work Item
+
+The summary is read only for the mappings that ask for it, in their `fields` or through
+`JIRA_ISSUES_FIELDS`: no other read asks Jira for it. It is the `summary` key of `issue`, not an
+entry of `fields` or `fieldsByName`. It is `null` for a mapping that did not ask for it, even when
+another mapping of the same type did and the work item was read once for both, and `null` when
+the summary is empty. The internal mapping `issues` does not read it.
+
+A summary is free text written by people, and can name people or customers. Read it only where
+that is acceptable, and write the items that carry it to a tenant whose readers may see it: see
+[Restricted Data](#restricted-data). Like every other value, it never appears in the logs or in
+an error.
+
+An external mapping that puts the summary in the title of its items, falling back to the key
+when the summary is `null`, on an Item Type Definition of your own domain:
+
+```yaml
+apiVersion: example.com/v1
+itemFamily: workitems
+type: issue
+syncable: true
+extra:
+  fields:
+    - summary
+mappings:
+  identifier: |-
+    {{ toJSON (list "jira-work-item" .site.key .issue.id) | sha256sum }}
+  metadata:
+    title: |-
+      {{ if .issue.summary -}}
+        {{ printf "%s: %s" .issue.key .issue.summary | toJSON }}
+      {{- else -}}
+        {{ .issue.key | toJSON }}
+      {{- end }}
+  spec:
+    key: '{{ .issue.key | toJSON }}'
+    summary: '{{ .issue.summary | toJSON }}'
+    url: '{{ .issue.url | toJSON }}'
+```
 
 ### `qualitySignals`, `securitySignals` and `issueAggregate`
 

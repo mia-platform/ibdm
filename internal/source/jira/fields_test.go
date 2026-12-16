@@ -170,7 +170,7 @@ func TestSelectFieldsDenied(t *testing.T) {
 		requested []string
 		expected  []string
 	}{
-		"denied system field by id":   {requested: []string{"summary"}, expected: []string{`field "summary" can hold personal data`}},
+		"denied system field by id":   {requested: []string{"description"}, expected: []string{`field "description" can hold personal data`}},
 		"denied system field by name": {requested: []string{"Assignee"}, expected: []string{`field "Assignee" can hold personal data`}},
 		"denied system field missing from the field list": {
 			requested: []string{"reporter"},
@@ -211,7 +211,7 @@ func TestSelectFieldsDenied(t *testing.T) {
 		t.Parallel()
 
 		denied := []string{
-			"summary", "description", "environment", "assignee", "reporter", "creator", "comment", "worklog",
+			"description", "environment", "assignee", "reporter", "creator", "comment", "worklog",
 			"attachment", "watches", "votes", "timetracking", "issuelinks", "subtasks", "lastViewed",
 		}
 		definitions := make([]fieldDefinition, 0, len(denied))

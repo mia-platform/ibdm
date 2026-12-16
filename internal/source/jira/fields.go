@@ -60,6 +60,7 @@ const (
 	fieldParent        = "parent"
 	fieldProject       = "project"
 	fieldSecurityLevel = "security"
+	fieldSummary       = "summary"
 )
 
 // errFieldNotAllowed is wrapped in the error of a field selection naming a field the source
@@ -98,10 +99,13 @@ const (
 	kindName
 	// kindStatus decodes a status into its name and the key of its category.
 	kindStatus
+	// kindSummary decodes the summary of a work item into a string, nil when it is blank.
+	kindSummary
 )
 
-// systemFieldKinds lists the system fields of a work item the source reads, with how each is
-// decoded. Every other system field is denied: summaries, descriptions, comments, worklogs,
+// systemFieldKinds lists the system fields of a work item the source always reads, with how each
+// is decoded. The fields of optInSystemFieldKinds are read only when a mapping asks for them.
+// Every other system field is denied: descriptions, environments, comments, worklogs,
 // attachments, people, watchers, votes, time tracking, links and sub-tasks can all carry
 // personal data.
 var systemFieldKinds = map[string]valueKind{
@@ -120,6 +124,24 @@ var systemFieldKinds = map[string]valueKind{
 	fieldParent:        kindIDKey,
 	fieldProject:       kindIDKey,
 	fieldSecurityLevel: kindName,
+}
+
+// optInSystemFieldKinds lists the system fields of a work item the source reads only for the
+// mappings that ask for them, with how each is decoded. The summary is free text written by
+// people, so it is never read unless asked for, and it is passed on as a key of the work item,
+// not among the selected fields.
+var optInSystemFieldKinds = map[string]valueKind{
+	fieldSummary: kindSummary,
+}
+
+// systemFieldKind returns how the system field with id is decoded, and false when the source
+// never reads it.
+func systemFieldKind(id string) (valueKind, bool) {
+	if kind, ok := systemFieldKinds[id]; ok {
+		return kind, true
+	}
+	kind, ok := optInSystemFieldKinds[id]
+	return kind, ok
 }
 
 // fieldSchema is the schema of a field in the field list.
@@ -229,6 +251,12 @@ type selectedField struct {
 	kind valueKind
 }
 
+// isSummary reports whether the field is the summary, which is passed on as a key of the work
+// item instead of in fields and fieldsByName.
+func (f selectedField) isSummary() bool {
+	return f.kind == kindSummary
+}
+
 // fieldSelection is the resolved list of fields a mapping asked for, sorted by id.
 type fieldSelection struct {
 	fields []selectedField
@@ -271,8 +299,8 @@ func (c *fieldCatalogue) selectFields(ctx context.Context, requested []string) (
 
 // resolveField resolves one entry of a field selection, an id or a name.
 func (c *fieldCatalogue) resolveField(entry string) (selectedField, error) {
-	if kind, ok := systemFieldKinds[entry]; ok {
-		return selectedField{id: entry, name: c.byID[entry].Name, kind: kind}, nil
+	if kind, ok := systemFieldKind(entry); ok {
+		return newSystemField(entry, c.byID[entry].Name, kind), nil
 	}
 
 	definition, found := c.byID[entry]
@@ -289,11 +317,11 @@ func (c *fieldCatalogue) resolveField(entry string) (selectedField, error) {
 	}
 
 	if !definition.Custom {
-		kind, ok := systemFieldKinds[definition.ID]
+		kind, ok := systemFieldKind(definition.ID)
 		if !ok {
 			return selectedField{}, fmt.Errorf("%w: field %q can hold personal data", errFieldNotAllowed, entry)
 		}
-		return selectedField{id: definition.ID, name: definition.Name, kind: kind}, nil
+		return newSystemField(definition.ID, definition.Name, kind), nil
 	}
 
 	kind := customFieldKind(definition.Schema)
@@ -303,8 +331,18 @@ func (c *fieldCatalogue) resolveField(entry string) (selectedField, error) {
 	return selectedField{id: definition.ID, name: definition.Name, kind: kind}, nil
 }
 
+// newSystemField returns the selected system field with id, name and kind. The summary has no
+// name: it is left out of fieldsByName.
+func newSystemField(id, name string, kind valueKind) selectedField {
+	if kind == kindSummary {
+		name = ""
+	}
+	return selectedField{id: id, name: name, kind: kind}
+}
+
 // requestFields returns the ids of the fields to ask Jira for when reading work items with
-// selection: the allowed system fields and the selected fields, sorted and without duplicates.
+// selection: the system fields always read and the selected fields, the summary included when
+// selection asks for it, sorted and without duplicates.
 func (c *fieldCatalogue) requestFields(selection fieldSelection) []string {
 	ids := slices.Collect(maps.Keys(systemFieldKinds))
 	for _, field := range selection.fields {

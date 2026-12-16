@@ -123,7 +123,7 @@ func TestStartSyncProcessEmitsEveryType(t *testing.T) {
 		assert.ElementsMatch(t, []string{"10001", "10002", "10003", "10010"}, issueIDs(t, result.data))
 		assert.Equal(t, map[string]any{
 			"issue": map[string]any{
-				"id": "10001", "key": "PROJ-1", "url": siteURL + "/browse/PROJ-1",
+				"id": "10001", "key": "PROJ-1", "url": siteURL + "/browse/PROJ-1", "summary": nil,
 				"issueType":  map[string]any{"id": "10001", "name": "Story"},
 				"status":     map[string]any{"name": "To Do", "category": "new"},
 				"priority":   map[string]any{"name": "Medium"},
@@ -412,7 +412,7 @@ func TestStartSyncProcessSkipsInvalidMappings(t *testing.T) {
 			"a-valid":                 {},
 			"b-unknown-key":           {"groupBy": "epic", "metrics": []any{}},
 			"c-order-by":              {"jql": "issuetype = Bug order  by created DESC"},
-			"d-denied-field":          {"fields": []any{"summary", "Story Points"}},
+			"d-denied-field":          {"fields": []any{"description", "Story Points"}},
 			"e-undefined-placeholder": {"jql": "${nope} AND ${open} AND ${other}"},
 			"f-invalid-query":         {"jql": "my secret words"},
 			"g-query-not-a-string":    {"jql": 5},
@@ -428,7 +428,7 @@ func TestStartSyncProcessSkipsInvalidMappings(t *testing.T) {
 		"mapping projects-extra: unknown extra key: jql",
 		"mapping b-unknown-key: unknown extra key: groupBy, metrics",
 		"mapping c-order-by: the query must not hold an ORDER BY clause",
-		`mapping d-denied-field: field not allowed: field "summary" can hold personal data`,
+		`mapping d-denied-field: field not allowed: field "description" can hold personal data`,
 		"mapping e-undefined-placeholder: undefined placeholder: nope, other",
 		"mapping f-invalid-query: the query is invalid: jira refused the query (1 errors)",
 		"mapping g-query-not-a-string: invalid extra value: jql must be a non-empty string",

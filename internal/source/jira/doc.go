@@ -62,7 +62,9 @@
 //     parent, an epic or the parent of a sub-task; the epic is the parent when the parent is an
 //     epic, and null otherwise, sub-tasks included. A mapping may set its own query (extra key jql) and the fields it reads
 //     besides the fixed ones (extra key fields); every key it does not set takes the value of
-//     the configuration.
+//     the configuration. The summary is read only for the mappings that list it among their
+//     fields, and is the summary key of the work item: null for every other mapping, even one
+//     sharing the read, and null when it is blank.
 //   - qualitySignals, securitySignals and issueAggregate: metrics computed on the work items of a
 //     project, with the project reference, the computation time (computedAt) and the metrics by
 //     name. The three types behave alike. A mapping lists its metrics (extra key metrics) and
@@ -209,7 +211,9 @@
 // method. Jira ids are unique only within
 // one site, so the mappings combine them with the site key.
 //
-// The source passes on no personal data. Projects, components, worklogs and webhook payloads are
+// The source passes on no personal data but the summary of a work item, which is free text
+// written by people and is read only for the mappings that ask for it. Projects, components,
+// worklogs and webhook payloads are
 // decoded into structs that hold only the allowed fields, so people, descriptions and comments are
 // dropped while decoding: a worklog keeps only its start time and its duration, and a webhook
 // payload only the event name, the ids of what changed, the start time of a worklog and the names
@@ -218,8 +222,9 @@
 // epic, the hierarchy level of its issue type, which is not passed on. A mapping may ask for
 // more fields by id or by name, and a
 // custom field is read only when its type in the field list of the site is on a fixed allow table.
-// User and group pickers, free text, Jira Service Management fields and every unknown field are
-// refused.
+// User and group pickers, every free text but the summary (descriptions, environments, comments,
+// text custom fields), Jira Service Management fields and every unknown field are refused. No
+// value read, the summary included, reaches a log line or an error.
 //
 // Errors and log lines never carry the token, the email, the webhook secret, request headers, URL
 // queries, JQL, webhook bodies or response bodies: an error response contributes at most Jira's

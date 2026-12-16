@@ -17,8 +17,9 @@ import (
 )
 
 // The resources below are decoded into structs that hold only the allowed fields, so that
-// everything else in a Jira response, including every person and every free text, is dropped
-// by the JSON decoder and never reaches an emission, a log line or an error.
+// everything else in a Jira response, including every person and every free text but the
+// summary a mapping asks for, is dropped by the JSON decoder and never reaches an emission. No
+// value read, the summary included, reaches a log line or an error.
 
 // jiraTimeLayouts are the layouts of the dates and times Jira returns, tried in order: a date
 // and time with milliseconds and a numeric zone, RFC 3339, and a date alone.
@@ -248,10 +249,12 @@ func decodeWebhookPayload(body []byte) (webhookPayload, error) {
 
 // issueValues is a work item reduced to the allowed system fields and its epic, its parent when
 // the parent is an epic. Absent values are null and absent lists are empty, so every key is
-// always present.
+// always present. Summary is set only when the selection of the read asks for it and Jira
+// returns a value that is not blank.
 type issueValues struct {
 	ID            flexibleID   `json:"id"`
 	Key           string       `json:"key"`
+	Summary       *string      `json:"summary"`
 	IssueType     *idName      `json:"issueType"`
 	Status        *issueStatus `json:"status"`
 	Priority      *nameRef     `json:"priority"`
@@ -286,9 +289,11 @@ type rawIssue struct {
 }
 
 // decodeIssue decodes a work item of a search or of a single read, keeping only the allowed
-// system fields, its epic and the fields of selection. A field of the response that is not
-// allowed is dropped with a warning naming its id. A selected field whose value cannot be
-// decoded is null, with a warning naming its id. The errors name field and work item ids only.
+// system fields, its epic and the fields of selection. The summary, when selection asks for it,
+// goes to the summary key of the work item, never to fields or fieldsByName. A field of the
+// response that is not allowed is dropped with a warning naming its id. A selected field whose
+// value cannot be decoded is null, with a warning naming its id. The errors name field and work
+// item ids only.
 func (c *fieldCatalogue) decodeIssue(ctx context.Context, data []byte, selection fieldSelection) (issueRecord, error) {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
@@ -320,6 +325,12 @@ func (c *fieldCatalogue) decodeIssue(ctx context.Context, data []byte, selection
 		if err != nil {
 			log.Warn("a field of a work item cannot be decoded, it is left empty", "issue", string(raw.ID), "field", field.id)
 			value = nil
+		}
+		if field.isSummary() {
+			if text, ok := value.(string); ok {
+				record.Issue.Summary = &text
+			}
+			continue
 		}
 		record.Fields[field.id] = value
 		if field.name != "" {
@@ -410,6 +421,7 @@ var valueDecoders = map[valueKind]func(json.RawMessage) (any, error){
 	kindIDKey:           decoderOf[idKey],
 	kindName:            decoderOf[nameRef],
 	kindStatus:          decodeStatus,
+	kindSummary:         decodeSummary,
 }
 
 // decodeValue decodes the value of a field of the given kind. A missing or null value is nil.
@@ -436,6 +448,15 @@ func decodeStatus(raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	return issueStatus{Name: status.Name, Category: status.StatusCategory.Key}, nil
+}
+
+// decodeSummary decodes a summary into a string, nil when it is blank.
+func decodeSummary(raw json.RawMessage) (any, error) {
+	text, err := decodeAs[string](raw)
+	if err != nil || strings.TrimSpace(text) == "" {
+		return nil, err
+	}
+	return text, nil
 }
 
 // decodeAs decodes raw into a value of type T.
