@@ -1,0 +1,90 @@
+{
+  "isLast": true,
+  "issues": [
+    {
+      "expand": "operations,versionedRepresentations,editmeta,changelog,renderedFields",
+      "id": "10010",
+      "self": "https://example.atlassian.net/rest/api/2/issue/10010",
+      "key": "OPS-1",
+      "fields": {
+        "summary": "Example operations story",
+        "description": "LEAK-description-ops1",
+        "assignee": {
+          "accountId": "LEAK-assignee-ops1",
+          "displayName": "LEAK-assignee-name-ops1",
+          "emailAddress": "LEAK-assignee-ops1@example.com"
+        },
+        "reporter": {
+          "accountId": "LEAK-reporter-ops1",
+          "displayName": "LEAK-reporter-name-ops1"
+        },
+        "comment": {
+          "comments": [
+            {
+              "body": "LEAK-comment-ops1",
+              "author": {
+                "accountId": "LEAK-comment-author-ops1"
+              }
+            }
+          ],
+          "maxResults": 1,
+          "total": 1,
+          "startAt": 0
+        },
+        "issuetype": {
+          "self": "https://example.atlassian.net/rest/api/2/issuetype/10001",
+          "id": "10001",
+          "name": "Story",
+          "description": "LEAK-issuetype-description-ops1",
+          "subtask": false
+        },
+        "status": {
+          "self": "https://example.atlassian.net/rest/api/2/status/1",
+          "name": "To Do",
+          "description": "LEAK-status-description-ops1",
+          "id": "1",
+          "statusCategory": {
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        "priority": {
+          "self": "https://example.atlassian.net/rest/api/2/priority/3",
+          "name": "High",
+          "id": "3"
+        },
+        "resolution": null,
+        "created": "2026-01-05T11:00:00.000+0100",
+        "updated": "2026-01-05T11:00:00.000+0100",
+        "resolutiondate": null,
+        "duedate": null,
+        "labels": [],
+        "components": [
+          {
+            "self": "https://example.atlassian.net/rest/api/2/component/10102",
+            "id": "10102",
+            "name": "infra"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [],
+        "parent": null,
+        "project": {
+          "self": "https://example.atlassian.net/rest/api/2/project/10001",
+          "id": "10001",
+          "key": "OPS",
+          "name": "LEAK-project-name-in-issue",
+          "projectTypeKey": "business"
+        },
+        "customfield_10010": null,
+        "customfield_10013": {
+          "accountId": "LEAK-reviewer-ops1",
+          "displayName": "LEAK-reviewer-name-ops1"
+        },
+        "customfield_10014": "LEAK-notes-ops1"
+      }
+    }
+  ]
+}

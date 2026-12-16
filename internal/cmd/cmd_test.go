@@ -19,6 +19,7 @@ import (
 
 	"github.com/mia-platform/ibdm/internal/mappings"
 	"github.com/mia-platform/ibdm/internal/source/gcp"
+	"github.com/mia-platform/ibdm/internal/source/jira"
 )
 
 func TestCmds(t *testing.T) {
@@ -90,6 +91,20 @@ func TestCmds(t *testing.T) {
 			expectedUsage:        false,
 			expectedError:        gcp.ErrGCPSource,
 			expectedErrorMessage: "gcp source: missing environment variable: GOOGLE_CLOUD_SYNC_PARENT\n",
+		},
+		"run command with jira internal mappings builds the jira source": {
+			cmd:                  RunCmd(),
+			args:                 []string{"jira", "--" + includeInternalMappingsFlagName + "=all"},
+			expectedUsage:        false,
+			expectedError:        jira.ErrJiraSource,
+			expectedErrorMessage: "jira source: missing environment variable: JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_PROJECT_KEYS\n",
+		},
+		"sync command with jira internal mappings builds the jira source": {
+			cmd:                  SyncCmd(),
+			args:                 []string{"jira", "--" + includeInternalMappingsFlagName + "=all"},
+			expectedUsage:        false,
+			expectedError:        jira.ErrJiraSource,
+			expectedErrorMessage: "jira source: missing environment variable: JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_PROJECT_KEYS\n",
 		},
 	}
 
@@ -193,6 +208,35 @@ func TestIntegrationsMatchInternalMappings(t *testing.T) {
 
 	require.Equal(t, mappings.Sources(), slices.Sorted(maps.Keys(availableSyncSources)))
 	require.Equal(t, eventSources, slices.Sorted(maps.Keys(availableEventSources)))
+}
+
+func TestHelpListsTheIntegrations(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		cmd     *cobra.Command
+		sources map[string]string
+	}{
+		"run":  {cmd: RunCmd(), sources: availableEventSources},
+		"sync": {cmd: SyncCmd(), sources: availableSyncSources},
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Contains(t, test.cmd.Use, jiraSource)
+			require.Contains(t, test.cmd.Long, "- "+jiraSource+": "+jiraDescription)
+
+			completions, directive := test.cmd.ValidArgsFunction(test.cmd, nil, "ji")
+			require.Equal(t, []string{jiraSource + "\t" + jiraDescription}, completions)
+			require.Equal(t, cobra.ShellCompDirectiveNoFileComp, directive)
+
+			for source, description := range test.sources {
+				require.Contains(t, test.cmd.Long, "- "+source+": "+description)
+			}
+		})
+	}
 }
 
 func TestInternalMappingsCompletion(t *testing.T) {

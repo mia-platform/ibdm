@@ -62,7 +62,7 @@ func TestWebhookDrainsOnSIGTERM(t *testing.T) {
 
 	body := webhookPayload(t, "github", "repository-created.json")
 	header := http.Header{githubEventHeader: {"repository"}, githubSignatureKey: {githubSignature(body, webhookSecret)}}
-	require.Equal(t, http.StatusNoContent, postWebhook(t, proc, githubWebhookPath, header, body))
+	require.Equal(t, http.StatusOK, postWebhook(t, proc, githubWebhookPath, header, body))
 
 	held.waitArrived(t, webhookTimeout)
 	proc.signal(t, syscall.SIGTERM)

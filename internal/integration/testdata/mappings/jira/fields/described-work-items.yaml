@@ -1,0 +1,21 @@
+# Reads fields the built-in issues mapping does not read: the description, the assignee and a
+# user picker custom field, each as Jira returns it.
+apiVersion: integration.example.com/v1
+itemFamily: describedworkitems
+type: issue
+syncable: true
+extra:
+  fields:
+    - Description
+    - assignee
+    - customfield_10013
+mappings:
+  identifier: |-
+    {{ toJSON (list "described-work-item" .site.key .issue.id) | sha256sum }}
+  metadata:
+    title: '{{ .issue.key | toJSON }}'
+  spec:
+    key: '{{ .issue.key | toJSON }}'
+    description: '{{ index .fields "description" | toJSON }}'
+    assignee: '{{ index .fields "assignee" | toJSON }}'
+    reviewer: '{{ index .fields "customfield_10013" | toJSON }}'

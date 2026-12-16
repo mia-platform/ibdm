@@ -200,7 +200,7 @@ func TestAzureDevOpsWebhook(t *testing.T) {
 			env:           authEnv,
 			authorization: azuredevopsBasicAuth(azuredevopsWebhookUser, azuredevopsWebhookPassword),
 			payload:       "git-repo-created.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "azuredevops/webhook-repo-created",
 			check: func(t *testing.T, items []map[string]any) {
@@ -214,7 +214,7 @@ func TestAzureDevOpsWebhook(t *testing.T) {
 		"a git.repo.deleted event deletes the item": {
 			args:          []string{"--include-internal-mappings=gitrepositories"},
 			payload:       "git-repo-deleted.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "azuredevops/webhook-repo-deleted",
 			check: func(t *testing.T, items []map[string]any) {
@@ -239,7 +239,7 @@ func TestAzureDevOpsWebhook(t *testing.T) {
 		"an event no selected mapping lists is ignored": {
 			args:         []string{"--include-internal-mappings=teams"},
 			payload:      "git-repo-created.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 		},
 	}
 
@@ -289,7 +289,7 @@ func TestAzureDevOpsWebhookTargeting(t *testing.T) {
 		"run", "azure-devops", "--include-internal-mappings=all", "-f", filepath.Join(azuredevopsMappingsDir, "targeting"))
 
 	body := webhookPayload(t, "azuredevops", "git-repo-created.json")
-	require.Equal(t, http.StatusNoContent, postWebhook(t, proc, azuredevopsWebhookPath, http.Header{}, body))
+	require.Equal(t, http.StatusOK, postWebhook(t, proc, azuredevopsWebhookPath, http.Header{}, body))
 
 	items := catalog.waitFor(t, 2, webhookTimeout)
 	require.Len(t, items, 2)

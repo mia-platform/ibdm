@@ -47,7 +47,7 @@ func postWebhook(t *testing.T, addr, path string) {
 	response, err := client.Do(req)
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
-	require.Equal(t, http.StatusNoContent, response.StatusCode)
+	require.Equal(t, http.StatusOK, response.StatusCode)
 }
 
 func TestStopWaitsForHandlerWork(t *testing.T) {
