@@ -2,22 +2,21 @@ apiVersion: jira.mia-platform.eu/v1
 itemFamily: issues
 type: issue
 syncable: true
+extra:
+  fields:
+    - summary
 mappings:
   identifier: |-
     {{ toJSON (list "jira-issue" .site.key .issue.id) | sha256sum }}
   metadata:
-    title: |-
-      {{ if .issue.issueType -}}
-        {{ printf "%s (%s)" .issue.key .issue.issueType.name | toJSON }}
-      {{- else -}}
-        {{ .issue.key | toJSON }}
-      {{- end }}
+    title: '{{ .issue.key | toJSON }}'
   spec:
     site: '{{ .site | toJSON }}'
     project: '{{ .project | toJSON }}'
     id: '{{ .issue.id | toJSON }}'
     key: '{{ .issue.key | toJSON }}'
     url: '{{ .issue.url | toJSON }}'
+    summary: '{{ index .fields "summary" | toJSON }}'
     issueType: '{{ .issue.issueType | toJSON }}'
     status: '{{ .issue.status | toJSON }}'
     priority: '{{ .issue.priority | toJSON }}'

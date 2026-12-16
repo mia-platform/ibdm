@@ -13,7 +13,7 @@ import (
 )
 
 // testFullIssue is a work item with every system field filled, people and free text included,
-// plus allowed and denied custom fields.
+// plus custom fields of every kind, a Jira Service Management one among them.
 const testFullIssue = `{
 	"id": "10001",
 	"key": "PROJ-2",
@@ -60,19 +60,19 @@ const testFullIssue = `{
 		"customfield_10011": "2026-03-01",
 		"customfield_10012": {"self": "https://jira.example.com/rest/api/2/customFieldOption/10400", "id": "10400", "value": "staging", "disabled": false},
 		"customfield_10013": {"name": "my-user", "displayName": "My User"},
-		"customfield_10014": "my notes"
+		"customfield_10014": "my notes",
+		"customfield_10030": {"_links": {"web": "https://jira.example.com/servicedesk/customer/portal/1/PROJ-2"}, "requestType": {"id": "10", "name": "Get help"}, "currentStatus": {"status": "Waiting for support"}}
 	}
 }`
 
 func TestDecodeIssue(t *testing.T) {
 	t.Parallel()
 
-	ctx, logs := contextWithLogger(t)
 	catalogue := newTestCatalogue(t)
-	selection, err := catalogue.selectFields(ctx, []string{"Story Points", "customfield_10011", "Environment Kind", "labels"})
+	selection, err := catalogue.selectFields(t.Context(), []string{"Story Points", "customfield_10011", "Environment Kind", "labels"})
 	require.NoError(t, err)
 
-	record, err := catalogue.decodeIssue(ctx, []byte(testFullIssue), selection)
+	record, err := catalogue.decodeIssue([]byte(testFullIssue), selection)
 	require.NoError(t, err)
 
 	assertTime(t, time.Date(2026, time.January, 10, 8, 30, 0, 0, time.UTC), record.Issue.Created)
@@ -103,7 +103,6 @@ func TestDecodeIssue(t *testing.T) {
 		"issue": {
 			"id": "10001",
 			"key": "PROJ-2",
-			"summary": null,
 			"issueType": {"id": "10002", "name": "Bug"},
 			"status": {"name": "In Progress", "category": "indeterminate"},
 			"priority": {"name": "High"},
@@ -123,28 +122,67 @@ func TestDecodeIssue(t *testing.T) {
 		"project": {"id": "10000", "key": "PROJ"},
 		"fields": {
 			"customfield_10010": 5,
-			"customfield_10011": "2026-03-01T00:00:00Z",
-			"customfield_10012": {"id": "10400", "value": "staging"},
+			"customfield_10011": "2026-03-01",
+			"customfield_10012": {"self": "https://jira.example.com/rest/api/2/customFieldOption/10400", "id": "10400", "value": "staging", "disabled": false},
 			"labels": ["backend", "my-label"]
 		},
 		"fieldsByName": {
 			"Story Points": 5,
-			"Target Date": "2026-03-01T00:00:00Z",
-			"Environment Kind": {"id": "10400", "value": "staging"},
+			"Target Date": "2026-03-01",
+			"Environment Kind": {"self": "https://jira.example.com/rest/api/2/customFieldOption/10400", "id": "10400", "value": "staging", "disabled": false},
 			"Labels": ["backend", "my-label"]
 		}
-	}`, string(encoded))
+	}`, string(encoded), "the selected fields are passed as Jira returns them, the fixed ones normalized")
 
-	output := logs.String()
-	assert.Contains(t, output, "fields of a work item are not allowed and were dropped")
-	assert.Contains(t, output, "assignee, attachment, comment, creator, customfield_10008, customfield_10013, customfield_10014, description, environment, "+
-		"issuelinks, lastViewed, reporter, subtasks, summary, timetracking, votes, watches, worklog")
 	for _, text := range []string{
 		"my summary", "my-user", "My User", "my notes", "my parent summary", "my parent status", "my parent priority",
-		"my parent category", "Epic", "hierarchyLevel", "my comment", "description\":",
+		"my parent category", "hierarchyLevel", "my comment", "Get help",
 	} {
-		assert.NotContains(t, string(encoded), text)
-		assert.NotContains(t, output, text)
+		assert.NotContains(t, string(encoded), text, "a field no mapping asked for is not passed on")
+	}
+}
+
+func TestDecodeIssuePassesAnyKnownFieldAsReturned(t *testing.T) {
+	t.Parallel()
+
+	var full struct {
+		Fields map[string]any `json:"fields"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(testFullIssue), &full))
+
+	testCases := map[string]struct {
+		requested string
+		id        string
+		name      string
+	}{
+		"the summary":                  {requested: "summary", id: "summary", name: "Summary"},
+		"the description":              {requested: "Description", id: "description", name: "Description"},
+		"the assignee":                 {requested: "assignee", id: "assignee", name: "Assignee"},
+		"a user picker":                {requested: "Reviewer", id: "customfield_10013", name: "Reviewer"},
+		"a free-text custom field":     {requested: "customfield_10014", id: "customfield_10014", name: "Notes"},
+		"a service management field":   {requested: "Request Type", id: testRequestTypeID, name: "Request Type"},
+		"the epic link field":          {requested: testEpicLinkID, id: testEpicLinkID, name: "Epic Link"},
+		"a fixed field, as returned":   {requested: "issuetype", id: "issuetype", name: "Issue Type"},
+		"the parent, with its summary": {requested: "Parent", id: "parent", name: "Parent"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			catalogue := newTestCatalogue(t)
+			selection, err := catalogue.selectFields(t.Context(), []string{tc.requested})
+			require.NoError(t, err)
+			assert.Contains(t, catalogue.requestFields(selection), tc.id, "the field is asked of Jira")
+
+			record, err := catalogue.decodeIssue([]byte(testFullIssue), selection)
+			require.NoError(t, err)
+
+			require.Contains(t, full.Fields, tc.id)
+			expected := full.Fields[tc.id]
+			assert.Equal(t, map[string]any{tc.id: expected}, toGeneric(t, record.Fields))
+			assert.Equal(t, map[string]any{tc.name: expected}, toGeneric(t, record.FieldsByName))
+		})
 	}
 }
 
@@ -152,25 +190,25 @@ func TestDecodeIssueEmptyValues(t *testing.T) {
 	t.Parallel()
 
 	catalogue := newTestCatalogue(t)
-	selection, err := catalogue.selectFields(t.Context(), []string{"Story Points"})
+	selection, err := catalogue.selectFields(t.Context(), []string{"Story Points", "Summary", "Target Date"})
 	require.NoError(t, err)
 
-	issue := `{"id":"10001","key":"PROJ-2","fields":{"priority":null,"labels":[],"customfield_10008":null,"status":null}}`
-	record, err := catalogue.decodeIssue(t.Context(), []byte(issue), selection)
+	issue := `{"id":"10001","key":"PROJ-2","fields":{"priority":null,"labels":[],"customfield_10008":null,"status":null,"summary":"","customfield_10011":null}}`
+	record, err := catalogue.decodeIssue([]byte(issue), selection)
 	require.NoError(t, err)
 
 	encoded, err := json.Marshal(record)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"issue": {
-			"id": "10001", "key": "PROJ-2", "summary": null, "issueType": null, "status": null, "priority": null, "resolution": null,
+			"id": "10001", "key": "PROJ-2", "issueType": null, "status": null, "priority": null, "resolution": null,
 			"created": null, "updated": null, "resolved": null, "due": null, "labels": [], "components": [],
 			"fixVersions": [], "versions": [], "securityLevel": null, "parent": null, "epic": null
 		},
 		"project": null,
-		"fields": {"customfield_10010": null},
-		"fieldsByName": {"Story Points": null}
-	}`, string(encoded))
+		"fields": {"customfield_10010": null, "customfield_10011": null, "summary": ""},
+		"fieldsByName": {"Story Points": null, "Target Date": null, "Summary": ""}
+	}`, string(encoded), "a missing or null field is null, an empty one is kept as returned")
 }
 
 func TestDecodeIssueParentAndEpic(t *testing.T) {
@@ -220,7 +258,7 @@ func TestDecodeIssueParentAndEpic(t *testing.T) {
 			t.Parallel()
 
 			issue := `{"id":"10001","key":"PROJ-1","fields":{"parent":` + tc.parent + `}}`
-			record, err := newTestCatalogue(t).decodeIssue(t.Context(), []byte(issue), fieldSelection{})
+			record, err := newTestCatalogue(t).decodeIssue([]byte(issue), fieldSelection{})
 			require.NoError(t, err)
 			assert.Equal(t, tc.expectedParent, record.Issue.Parent)
 			assert.Equal(t, tc.expectedEpic, record.Issue.Epic)
@@ -236,32 +274,10 @@ func TestDecodeIssueParentAndEpic(t *testing.T) {
 func TestDecodeIssueIgnoresTheEpicLinkField(t *testing.T) {
 	t.Parallel()
 
-	ctx, logs := contextWithLogger(t)
-	record, err := newTestCatalogue(t).decodeIssue(ctx, []byte(`{"id":"10001","key":"PROJ-2","fields":{"customfield_10008":"PROJ-1"}}`), fieldSelection{})
+	record, err := newTestCatalogue(t).decodeIssue([]byte(`{"id":"10001","key":"PROJ-2","fields":{"customfield_10008":"PROJ-1"}}`), fieldSelection{})
 	require.NoError(t, err)
 	assert.Nil(t, record.Issue.Epic)
-	assert.Contains(t, logs.String(), "fields of a work item are not allowed and were dropped")
-	assert.Contains(t, logs.String(), testEpicLinkID)
-}
-
-func TestDecodeIssueUndecodableSelectedField(t *testing.T) {
-	t.Parallel()
-
-	ctx, logs := contextWithLogger(t)
-	catalogue := newTestCatalogue(t)
-	selection, err := catalogue.selectFields(ctx, []string{"Story Points", "Environment Kind"})
-	require.NoError(t, err)
-
-	issue := `{"id":"10001","key":"PROJ-2","fields":{"customfield_10010":"not a number","customfield_10012":{"id":"10400","value":"staging"}}}`
-	record, err := catalogue.decodeIssue(ctx, []byte(issue), selection)
-	require.NoError(t, err)
-
-	assert.Nil(t, record.Fields["customfield_10010"])
-	assert.Equal(t, option{ID: "10400", Value: "staging"}, record.Fields["customfield_10012"])
-	output := logs.String()
-	assert.Contains(t, output, "a field of a work item cannot be decoded, it is left empty")
-	assert.Contains(t, output, "customfield_10010")
-	assert.NotContains(t, output, "not a number")
+	assert.Empty(t, record.Fields, "a field no mapping asked for is not passed on")
 }
 
 func TestDecodeIssueErrors(t *testing.T) {
@@ -285,103 +301,10 @@ func TestDecodeIssueErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := newTestCatalogue(t).decodeIssue(t.Context(), []byte(tc.issue), fieldSelection{})
+			_, err := newTestCatalogue(t).decodeIssue([]byte(tc.issue), fieldSelection{})
 			require.EqualError(t, err, tc.expected)
 			assert.NotContains(t, err.Error(), "my secret words")
 			assert.NotContains(t, err.Error(), "my summary")
-		})
-	}
-}
-
-func TestDecodeValue(t *testing.T) {
-	t.Parallel()
-
-	testCases := map[string]struct {
-		kind     valueKind
-		raw      string
-		expected string
-	}{
-		"number":            {kind: kindNumber, raw: `3.5`, expected: `3.5`},
-		"date":              {kind: kindTime, raw: `"2026-03-01"`, expected: `"2026-03-01T00:00:00Z"`},
-		"datetime":          {kind: kindTime, raw: `"2026-03-01T12:00:00.000+0200"`, expected: `"2026-03-01T10:00:00Z"`},
-		"datetime rfc 3339": {kind: kindTime, raw: `"2026-03-01T12:00:00+02:00"`, expected: `"2026-03-01T10:00:00Z"`},
-		"url":               {kind: kindString, raw: `"https://docs.example.com/proj"`, expected: `"https://docs.example.com/proj"`},
-		"option": {
-			kind:     kindOption,
-			raw:      `{"self":"https://jira.example.com/option/10400","id":"10400","value":"staging","disabled":false}`,
-			expected: `{"id":"10400","value":"staging"}`,
-		},
-		"option with child": {
-			kind:     kindOptionWithChild,
-			raw:      `{"id":"10500","value":"europe","self":"x","child":{"id":"10501","value":"italy","self":"y"}}`,
-			expected: `{"id":"10500","value":"europe","child":{"id":"10501","value":"italy"}}`,
-		},
-		"option without child": {
-			kind:     kindOptionWithChild,
-			raw:      `{"id":"10500","value":"europe"}`,
-			expected: `{"id":"10500","value":"europe","child":null}`,
-		},
-		"array of options": {
-			kind:     kindOptionList,
-			raw:      `[{"id":"10400","value":"staging","self":"x"},{"id":"10401","value":"production"}]`,
-			expected: `[{"id":"10400","value":"staging"},{"id":"10401","value":"production"}]`,
-		},
-		"labels": {kind: kindStringList, raw: `["one","two"]`, expected: `["one","two"]`},
-		"version": {
-			kind:     kindIDName,
-			raw:      `{"id":"10200","name":"1.0.0","description":"my description","releaseDate":"2026-01-01"}`,
-			expected: `{"id":"10200","name":"1.0.0"}`,
-		},
-		"array of versions":   {kind: kindIDNameList, raw: `[{"id":"10200","name":"1.0.0","archived":false}]`, expected: `[{"id":"10200","name":"1.0.0"}]`},
-		"array of components": {kind: kindIDNameList, raw: `[{"id":"10100","name":"api","lead":{"name":"my-user"}}]`, expected: `[{"id":"10100","name":"api"}]`},
-		"project": {
-			kind:     kindIDKey,
-			raw:      `{"id":"10000","key":"PROJ","name":"My Project","lead":{"name":"my-user"}}`,
-			expected: `{"id":"10000","key":"PROJ"}`,
-		},
-		"numeric id":    {kind: kindIDKey, raw: `{"id":10000,"key":"PROJ"}`, expected: `{"id":"10000","key":"PROJ"}`},
-		"name":          {kind: kindName, raw: `{"id":"2","name":"High","iconUrl":"x"}`, expected: `{"name":"High"}`},
-		"status":        {kind: kindStatus, raw: `{"name":"Done","description":"d","statusCategory":{"id":3,"key":"done","name":"Done"}}`, expected: `{"name":"Done","category":"done"}`},
-		"null":          {kind: kindOption, raw: `null`, expected: `null`},
-		"missing value": {kind: kindNumber, raw: ``, expected: `null`},
-	}
-
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			value, err := decodeValue(tc.kind, json.RawMessage(tc.raw))
-			require.NoError(t, err)
-			encoded, err := json.Marshal(value)
-			require.NoError(t, err)
-			assert.JSONEq(t, tc.expected, string(encoded))
-		})
-	}
-}
-
-func TestDecodeValueErrors(t *testing.T) {
-	t.Parallel()
-
-	testCases := map[string]struct {
-		kind valueKind
-		raw  string
-	}{
-		"denied kind":       {kind: kindDenied, raw: `"my secret words"`},
-		"number as string":  {kind: kindNumber, raw: `"my secret words"`},
-		"invalid time":      {kind: kindTime, raw: `"my secret words"`},
-		"time not a string": {kind: kindTime, raw: `12`},
-		"status as string":  {kind: kindStatus, raw: `"my secret words"`},
-		"id as object":      {kind: kindIDName, raw: `{"id":{"value":"my secret words"},"name":"x"}`},
-		"invalid json id":   {kind: kindIDName, raw: `{"id":tru,"name":"x"}`},
-	}
-
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			_, err := decodeValue(tc.kind, json.RawMessage(tc.raw))
-			require.Error(t, err)
-			assert.NotContains(t, err.Error(), "my secret words")
 		})
 	}
 }
@@ -447,7 +370,8 @@ func TestDecodeProject(t *testing.T) {
 		ProjectTypeKey:  "software",
 		ProjectCategory: &idName{ID: "10000", Name: "Platform"},
 		Deleted:         true,
-	}, decoded)
+		Raw:             toGeneric(t, json.RawMessage(body)),
+	}, decoded, "the raw project is the project as Jira returns it")
 
 	encoded, err := json.Marshal(decoded)
 	require.NoError(t, err)
@@ -479,7 +403,8 @@ func TestDecodeComponent(t *testing.T) {
 
 	var decoded jiraComponent
 	require.NoError(t, json.Unmarshal([]byte(body), &decoded))
-	assert.Equal(t, jiraComponent{ID: "10100", Name: "api", ProjectID: "10000"}, decoded)
+	assert.Equal(t, jiraComponent{ID: "10100", Name: "api", ProjectID: "10000", Raw: toGeneric(t, json.RawMessage(body))}, decoded,
+		"the raw component is the component as Jira returns it")
 
 	encoded, err := json.Marshal(decoded)
 	require.NoError(t, err)
@@ -620,7 +545,19 @@ func assertTime(t *testing.T, expected time.Time, actual *jiraTime) {
 func issueRecordFrom(t *testing.T, issue string, catalogue *fieldCatalogue, selection fieldSelection) issueRecord {
 	t.Helper()
 
-	record, err := catalogue.decodeIssue(t.Context(), []byte(issue), selection)
+	record, err := catalogue.decodeIssue([]byte(issue), selection)
 	require.NoError(t, err)
 	return record
+}
+
+// toGeneric returns value in the generic form the mapping templates read: maps keyed by the
+// JSON names, numbers as float64 and null as nil.
+func toGeneric(t *testing.T, value any) map[string]any {
+	t.Helper()
+
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	var generic map[string]any
+	require.NoError(t, json.Unmarshal(encoded, &generic))
+	return generic
 }

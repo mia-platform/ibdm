@@ -265,7 +265,7 @@ func (c *metricsComputation) execute(ctx context.Context, read *metricRead, stat
 		fields := slices.Sorted(maps.Keys(read.fields))
 		return client.searchIssues(ctx, read.query, fields, func(page []json.RawMessage) error {
 			for _, raw := range page {
-				item, err := c.decode(ctx, raw)
+				item, err := c.decode(raw)
 				if err != nil {
 					return err
 				}
@@ -305,7 +305,7 @@ func (c *metricsComputation) executeFirst(ctx context.Context, read *metricRead,
 
 	var item *issueValues
 	if raw != nil {
-		decoded, err := c.decode(ctx, raw)
+		decoded, err := c.decode(raw)
 		if err != nil {
 			return err
 		}
@@ -329,8 +329,8 @@ func (c *metricsComputation) feed(read *metricRead, states []*metricState, kind 
 
 // decode decodes a work item of a read. A work item that cannot be decoded fails the read: a
 // metric is never computed on part of its work items.
-func (c *metricsComputation) decode(ctx context.Context, raw json.RawMessage) (issueValues, error) {
-	record, err := c.source.fields.decodeIssue(ctx, raw, fieldSelection{})
+func (c *metricsComputation) decode(raw json.RawMessage) (issueValues, error) {
+	record, err := c.source.fields.decodeIssue(raw, fieldSelection{})
 	if err != nil {
 		return issueValues{}, err
 	}

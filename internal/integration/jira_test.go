@@ -42,8 +42,9 @@ const (
 	jiraWorklogTotalsFamily   = "worklogtotals"
 	jiraRelationsLabel        = relationshipsAPIVersion + " relationships"
 
-	// jiraLeakMarker starts every value of the fixtures that the source must drop: people,
-	// descriptions, summaries, comments, free text and the messages of a refused query.
+	// jiraLeakMarker starts every value of the fixtures that the built-in mappings do not read and
+	// that never reaches the logs: people, descriptions, comments, free text and the messages of a
+	// refused query.
 	jiraLeakMarker = "LEAK-"
 	// jiraComputedAtPlaceholder replaces the computation time of signals and hours items.
 	jiraComputedAtPlaceholder = "<computedAt>"
@@ -51,6 +52,10 @@ const (
 	// seconds.
 	jiraRecomputeTimeout = 30 * time.Second
 )
+
+// jiraSummaries are the summaries of the Stories of the fixtures, which the built-in issues
+// mapping reads and which never reach the logs.
+var jiraSummaries = []string{"Example story one", "Example story two", "Example operations story"}
 
 // jiraFixtureItem is an item of the upstream fixtures. Its mapping hashes the JSON list of parts,
 // with the site key inserted after the first part. A non-empty parent names the project its
@@ -218,15 +223,18 @@ func jiraMetric(t *testing.T, spec map[string]any, name string) any {
 	return value
 }
 
-// assertNoJiraLeak checks that no value the source must drop reached the Catalog or the logs,
-// and that the token and the webhook secret never appear in the logs.
+// assertNoJiraLeak checks that no value the built-in mappings do not read reached the Catalog or
+// the logs, and that the token and the webhook secret never appear in the logs.
 func assertNoJiraLeak(t *testing.T, items []map[string]any, stderr string) {
 	t.Helper()
 
 	payloads, err := json.Marshal(items)
 	require.NoError(t, err)
-	assert.NotContains(t, string(payloads), jiraLeakMarker, "a value the source must drop reached the Catalog")
-	assert.NotContains(t, stderr, jiraLeakMarker, "a value the source must drop reached the logs")
+	assert.NotContains(t, string(payloads), jiraLeakMarker, "a value the built-in mappings do not read reached the Catalog")
+	assert.NotContains(t, stderr, jiraLeakMarker, "a value read from jira reached the logs")
+	for _, summary := range jiraSummaries {
+		assert.NotContains(t, stderr, summary, "a summary reached the logs")
+	}
 	assert.NotContains(t, stderr, jiraToken, "the token reached the logs")
 	assert.NotContains(t, stderr, jiraSecret, "the webhook secret reached the logs")
 }
@@ -352,7 +360,7 @@ func TestJiraSync(t *testing.T) {
 				assert.Contains(t, run.stderr, "project OPS: component:")
 			},
 		},
-		"a refused query is never echoed, and nothing the source drops reaches the Catalog or the logs": {
+		"a refused query is never echoed, and nothing the built-in mappings leave out reaches the Catalog or the logs": {
 			args: []string{"--include-internal-mappings=all"},
 			env:  map[string]string{"JIRA_ISSUES_JQL": `labels = "LEAK-jql"`},
 			overrides: func(t *testing.T) []route {

@@ -12,14 +12,17 @@ import (
 )
 
 const (
-	// testEpicLinkID is the id of the Epic Link field of testFieldList, which the source does not
-	// read: the epic of a work item is its parent.
+	// testEpicLinkID is the id of the Epic Link field of testFieldList: the source does not use it
+	// to tell the epic of a work item, which is its parent.
 	testEpicLinkID = "customfield_10008"
-	testTypePrefix = "com.atlassian.jira.plugin.system.customfieldtypes:"
+	// testRequestTypeID is the id of the Request Type field of testFieldList, a Jira Service
+	// Management field.
+	testRequestTypeID = "customfield_10030"
 )
 
-// testFieldList is a field list of a fictional site: system fields, allowed and denied custom
-// fields, among them the Epic Link field, and two custom fields sharing the name Team.
+// testFieldList is a field list of a fictional site: system fields, custom fields of every kind,
+// among them the Epic Link field, a user picker, a text field and a Jira Service Management
+// field, and two custom fields sharing the name Team.
 const testFieldList = `[
 	{"id":"summary","name":"Summary","custom":false,"schema":{"type":"string","system":"summary"}},
 	{"id":"description","name":"Description","custom":false,"schema":{"type":"string","system":"description"}},
@@ -35,7 +38,8 @@ const testFieldList = `[
 	{"id":"customfield_10013","name":"Reviewer","custom":true,"schema":{"type":"user","custom":"com.atlassian.jira.plugin.system.customfieldtypes:userpicker","customId":10013}},
 	{"id":"customfield_10014","name":"Notes","custom":true,"schema":{"type":"string","custom":"com.atlassian.jira.plugin.system.customfieldtypes:textfield","customId":10014}},
 	{"id":"customfield_10020","name":"Team","custom":true,"schema":{"type":"option","custom":"com.atlassian.jira.plugin.system.customfieldtypes:select","customId":10020}},
-	{"id":"customfield_10021","name":"Team","custom":true,"schema":{"type":"number","custom":"com.atlassian.jira.plugin.system.customfieldtypes:float","customId":10021}}
+	{"id":"customfield_10021","name":"Team","custom":true,"schema":{"type":"number","custom":"com.atlassian.jira.plugin.system.customfieldtypes:float","customId":10021}},
+	{"id":"customfield_10030","name":"Request Type","custom":true,"schema":{"type":"sd-customerrequesttype","custom":"com.atlassian.servicedesk:vp-origin","customId":10030}}
 ]`
 
 // newTestCatalogue returns the catalogue of testFieldList.
@@ -47,55 +51,6 @@ func newTestCatalogue(t *testing.T) *fieldCatalogue {
 	return newFieldCatalogue(definitions)
 }
 
-func TestCustomFieldKind(t *testing.T) {
-	t.Parallel()
-
-	testCases := map[string]struct {
-		schema   fieldSchema
-		expected valueKind
-	}{
-		"number":                         {schema: fieldSchema{Type: "number", Custom: testTypePrefix + "float"}, expected: kindNumber},
-		"number of any custom type":      {schema: fieldSchema{Type: "number", Custom: "com.example.app:score"}, expected: kindNumber},
-		"date":                           {schema: fieldSchema{Type: "date", Custom: testTypePrefix + "datepicker"}, expected: kindTime},
-		"datetime":                       {schema: fieldSchema{Type: "datetime", Custom: testTypePrefix + "datetime"}, expected: kindTime},
-		"url string":                     {schema: fieldSchema{Type: "string", Custom: testTypePrefix + "url"}, expected: kindString},
-		"option":                         {schema: fieldSchema{Type: "option", Custom: testTypePrefix + "select"}, expected: kindOption},
-		"option with child":              {schema: fieldSchema{Type: "option-with-child", Custom: testTypePrefix + "cascadingselect"}, expected: kindOptionWithChild},
-		"array of options":               {schema: fieldSchema{Type: "array", Items: "option", Custom: testTypePrefix + "multiselect"}, expected: kindOptionList},
-		"array of labels":                {schema: fieldSchema{Type: "array", Items: "string", Custom: testTypePrefix + "labels"}, expected: kindStringList},
-		"version":                        {schema: fieldSchema{Type: "version", Custom: testTypePrefix + "version"}, expected: kindIDName},
-		"array of versions":              {schema: fieldSchema{Type: "array", Items: "version", Custom: testTypePrefix + "multiversion"}, expected: kindIDNameList},
-		"array of components":            {schema: fieldSchema{Type: "array", Items: "component", Custom: "com.example.app:components"}, expected: kindIDNameList},
-		"project":                        {schema: fieldSchema{Type: "project", Custom: testTypePrefix + "project"}, expected: kindIDKey},
-		"denied epic link":               {schema: fieldSchema{Type: "any", Custom: "com.pyxis.greenhopper.jira:gh-epic-link"}, expected: kindDenied},
-		"denied single-line text":        {schema: fieldSchema{Type: "string", Custom: testTypePrefix + "textfield"}, expected: kindDenied},
-		"denied multi-line text":         {schema: fieldSchema{Type: "string", Custom: testTypePrefix + "textarea"}, expected: kindDenied},
-		"denied url of another app":      {schema: fieldSchema{Type: "string", Custom: "com.example.app:url"}, expected: kindDenied},
-		"denied user":                    {schema: fieldSchema{Type: "user", Custom: testTypePrefix + "userpicker"}, expected: kindDenied},
-		"denied array of users":          {schema: fieldSchema{Type: "array", Items: "user", Custom: testTypePrefix + "multiuserpicker"}, expected: kindDenied},
-		"denied group":                   {schema: fieldSchema{Type: "group", Custom: testTypePrefix + "grouppicker"}, expected: kindDenied},
-		"denied array of groups":         {schema: fieldSchema{Type: "array", Items: "group", Custom: testTypePrefix + "multigrouppicker"}, expected: kindDenied},
-		"denied array of strings":        {schema: fieldSchema{Type: "array", Items: "string", Custom: "com.example.app:tags"}, expected: kindDenied},
-		"denied service management type": {schema: fieldSchema{Type: "sd-approvals", Custom: "com.atlassian.servicedesk.approvals-plugin:sd-approvals"}, expected: kindDenied},
-		"denied service management option": {
-			schema:   fieldSchema{Type: "option", Custom: "com.atlassian.servicedesk:sd-request-feedback"},
-			expected: kindDenied,
-		},
-		"denied service management marker": {schema: fieldSchema{Type: "number", Custom: "com.example.app:sd-sla-field"}, expected: kindDenied},
-		"denied any of another app":        {schema: fieldSchema{Type: "any", Custom: "com.example.app:anything"}, expected: kindDenied},
-		"denied unknown type":              {schema: fieldSchema{Type: "sprint-like", Custom: "com.example.app:sprint"}, expected: kindDenied},
-		"denied array of unknown items":    {schema: fieldSchema{Type: "array", Items: "attachment", Custom: "com.example.app:files"}, expected: kindDenied},
-	}
-
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tc.expected, customFieldKind(tc.schema))
-		})
-	}
-}
-
 func TestNewFieldCatalogue(t *testing.T) {
 	t.Parallel()
 
@@ -104,8 +59,8 @@ func TestNewFieldCatalogue(t *testing.T) {
 
 		catalogue := newFieldCatalogue([]fieldDefinition{
 			{Name: "No Id"},
-			{ID: "customfield_10010", Name: "Story Points", Custom: true, Schema: fieldSchema{Type: "number"}},
-			{ID: "customfield_10010", Name: "Story Points", Custom: true, Schema: fieldSchema{Type: "number"}},
+			{ID: "customfield_10010", Name: "Story Points"},
+			{ID: "customfield_10010", Name: "Story Points"},
 		})
 		assert.Len(t, catalogue.byID, 1)
 		assert.Equal(t, []string{"customfield_10010"}, catalogue.idsByName["Story Points"])
@@ -116,39 +71,50 @@ func TestSelectFields(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		requested []string
-		expected  []selectedField
+		definitions string
+		requested   []string
+		expected    []selectedField
 	}{
 		"nothing requested": {
 			requested: nil,
 			expected:  []selectedField{},
 		},
-		"allowed system fields by id": {
-			requested: []string{"labels", "duedate", "issuetype"},
+		"system fields by id": {
+			requested: []string{"labels", "summary", "issuetype"},
 			expected: []selectedField{
-				{id: "duedate", kind: kindTime},
-				{id: "issuetype", name: "Issue Type", kind: kindIDName},
-				{id: "labels", name: "Labels", kind: kindStringList},
+				{id: "issuetype", name: "Issue Type"},
+				{id: "labels", name: "Labels"},
+				{id: "summary", name: "Summary"},
 			},
 		},
-		"allowed system fields by name": {
-			requested: []string{"Fix Version/s", "Parent"},
+		"system fields by name": {
+			requested: []string{"Fix Version/s", "Parent", "Description", "Assignee"},
 			expected: []selectedField{
-				{id: "fixVersions", name: "Fix Version/s", kind: kindIDNameList},
-				{id: "parent", name: "Parent", kind: kindIDKey},
+				{id: "assignee", name: "Assignee"},
+				{id: "description", name: "Description"},
+				{id: "fixVersions", name: "Fix Version/s"},
+				{id: "parent", name: "Parent"},
 			},
 		},
-		"custom fields by id and by name": {
-			requested: []string{"customfield_10011", "Story Points", "Environment Kind"},
+		"custom fields of every type, by id and by name": {
+			requested: []string{"customfield_10011", "Story Points", "Reviewer", "Notes", "Epic Link", "Request Type"},
 			expected: []selectedField{
-				{id: "customfield_10010", name: "Story Points", kind: kindNumber},
-				{id: "customfield_10011", name: "Target Date", kind: kindTime},
-				{id: "customfield_10012", name: "Environment Kind", kind: kindOption},
+				{id: "customfield_10008", name: "Epic Link"},
+				{id: "customfield_10010", name: "Story Points"},
+				{id: "customfield_10011", name: "Target Date"},
+				{id: "customfield_10013", name: "Reviewer"},
+				{id: "customfield_10014", name: "Notes"},
+				{id: testRequestTypeID, name: "Request Type"},
 			},
 		},
 		"the same field by id and by name is selected once": {
 			requested: []string{"customfield_10010", "Story Points"},
-			expected:  []selectedField{{id: "customfield_10010", name: "Story Points", kind: kindNumber}},
+			expected:  []selectedField{{id: "customfield_10010", name: "Story Points"}},
+		},
+		"a system field always read, on a site whose field list does not describe it": {
+			definitions: `[]`,
+			requested:   []string{"status"},
+			expected:    []selectedField{{id: "status"}},
 		},
 	}
 
@@ -156,30 +122,31 @@ func TestSelectFields(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			selection, err := newTestCatalogue(t).selectFields(t.Context(), tc.requested)
+			definitions := tc.definitions
+			if definitions == "" {
+				definitions = testFieldList
+			}
+			var list []fieldDefinition
+			require.NoError(t, json.Unmarshal([]byte(definitions), &list))
+
+			selection, err := newFieldCatalogue(list).selectFields(t.Context(), tc.requested)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, selection.fields)
 		})
 	}
 }
 
-func TestSelectFieldsDenied(t *testing.T) {
+func TestSelectFieldsInvalid(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
 		requested []string
 		expected  []string
 	}{
-		"denied system field by id":   {requested: []string{"description"}, expected: []string{`field "description" can hold personal data`}},
-		"denied system field by name": {requested: []string{"Assignee"}, expected: []string{`field "Assignee" can hold personal data`}},
-		"denied system field missing from the field list": {
+		"system field missing from the field list": {
 			requested: []string{"reporter"},
 			expected:  []string{`field "reporter" is unknown to the site`},
 		},
-		"custom user picker":      {requested: []string{"customfield_10013"}, expected: []string{`field "customfield_10013" has a type the source does not read`}},
-		"custom single-line text": {requested: []string{"Notes"}, expected: []string{`field "Notes" has a type the source does not read`}},
-		"epic link by name":       {requested: []string{"Epic Link"}, expected: []string{`field "Epic Link" has a type the source does not read`}},
-		"epic link by id":         {requested: []string{testEpicLinkID}, expected: []string{`field "customfield_10008" has a type the source does not read`}},
 		"field id missing from the field list": {
 			requested: []string{"customfield_99999"},
 			expected:  []string{`field "customfield_99999" is unknown to the site`},
@@ -189,8 +156,8 @@ func TestSelectFieldsDenied(t *testing.T) {
 			expected:  []string{`field name "Team" is shared by fields customfield_10020, customfield_10021`},
 		},
 		"every invalid entry is reported": {
-			requested: []string{"labels", "description", "customfield_99999"},
-			expected:  []string{`field "description" can hold personal data`, `field "customfield_99999" is unknown to the site`},
+			requested: []string{"labels", "reporter", "customfield_99999"},
+			expected:  []string{`field "reporter" is unknown to the site`, `field "customfield_99999" is unknown to the site`},
 		},
 	}
 
@@ -199,33 +166,13 @@ func TestSelectFieldsDenied(t *testing.T) {
 			t.Parallel()
 
 			selection, err := newTestCatalogue(t).selectFields(t.Context(), tc.requested)
-			require.ErrorIs(t, err, errFieldNotAllowed)
+			require.ErrorIs(t, err, errInvalidField)
 			for _, expected := range tc.expected {
 				assert.ErrorContains(t, err, expected)
 			}
 			assert.Empty(t, selection.fields)
 		})
 	}
-
-	t.Run("every denied system field", func(t *testing.T) {
-		t.Parallel()
-
-		denied := []string{
-			"description", "environment", "assignee", "reporter", "creator", "comment", "worklog",
-			"attachment", "watches", "votes", "timetracking", "issuelinks", "subtasks", "lastViewed",
-		}
-		definitions := make([]fieldDefinition, 0, len(denied))
-		for _, id := range denied {
-			definitions = append(definitions, fieldDefinition{ID: id, Name: id, Schema: fieldSchema{Type: "string", System: id}})
-		}
-		catalogue := newFieldCatalogue(definitions)
-
-		for _, id := range denied {
-			_, err := catalogue.selectFields(t.Context(), []string{id})
-			require.ErrorIs(t, err, errFieldNotAllowed, id)
-			assert.ErrorContains(t, err, "can hold personal data", id)
-		}
-	})
 }
 
 func TestSelectFieldsNameCollision(t *testing.T) {
@@ -236,9 +183,9 @@ func TestSelectFieldsNameCollision(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []selectedField{
-		{id: "customfield_10010", name: "Story Points", kind: kindNumber},
-		{id: "customfield_10020", kind: kindOption},
-		{id: "customfield_10021", kind: kindNumber},
+		{id: "customfield_10010", name: "Story Points"},
+		{id: "customfield_10020"},
+		{id: "customfield_10021"},
 	}, selection.fields)
 
 	output := logs.String()
@@ -251,17 +198,20 @@ func TestRequestFields(t *testing.T) {
 	t.Parallel()
 
 	catalogue := newTestCatalogue(t)
-	selection, err := catalogue.selectFields(t.Context(), []string{"Story Points", "labels"})
+	selection, err := catalogue.selectFields(t.Context(), []string{"Story Points", "labels", "Summary", "Reviewer"})
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{
-		"components", "created", "customfield_10010", "duedate", "fixVersions", "issuetype",
+		"components", "created", "customfield_10010", "customfield_10013", "duedate", "fixVersions", "issuetype",
 		"labels", "parent", "priority", "project", "resolution", "resolutiondate", "security", "status",
-		"updated", "versions",
-	}, catalogue.requestFields(selection), "the Epic Link field of the site is not asked for")
+		"summary", "updated", "versions",
+	}, catalogue.requestFields(selection), "the fixed fields and the selected ones, each once")
 
-	empty := newFieldCatalogue(nil)
-	assert.Len(t, empty.requestFields(fieldSelection{}), len(systemFieldKinds))
+	fixed := catalogue.requestFields(fieldSelection{})
+	assert.Equal(t, testIssueFields, fixed, "with no selection only the fixed fields are asked for")
+	assert.NotContains(t, fixed, "summary")
+	assert.NotContains(t, fixed, testEpicLinkID)
+	assert.NotContains(t, fixed, "*all")
 }
 
 func TestCheckConnectionReadsTheFieldCatalogue(t *testing.T) {

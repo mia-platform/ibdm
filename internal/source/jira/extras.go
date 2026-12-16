@@ -20,7 +20,7 @@ const (
 	// extraJQL is the extra key of a mapping that selects its work items.
 	extraJQL = "jql"
 	// extraFields is the extra key of a mapping that lists the fields it reads besides the fixed
-	// ones, by id or by name.
+	// ones and those of the configuration, by id or by name.
 	extraFields = "fields"
 
 	jqlParsePath     = "/jql/parse"
@@ -100,7 +100,8 @@ func (q issueQuery) key() string {
 }
 
 // resolveIssueQuery resolves the read of work items of a mapping of the issue data type from its
-// extra, taking the configuration's value for every key it does not declare. A mapping with an
+// extra, taking the configuration's query when it declares none. The fields it reads are those
+// of the configuration together with those it declares, each once. A mapping with an
 // unknown key, a query with an undefined placeholder or an ORDER BY clause, or a field the source
 // does not read is invalid. The errors never contain the query.
 func (s *Source) resolveIssueQuery(ctx context.Context, extra source.Extra) (issueQuery, error) {
@@ -117,13 +118,13 @@ func (s *Source) resolveIssueQuery(ctx context.Context, extra source.Extra) (iss
 		jql = text
 	}
 
-	fields := s.issues.fields
+	fields := slices.Clone(s.issues.fields)
 	if value, declared := extra[extraFields]; declared {
 		list, ok := stringList(value)
 		if !ok {
 			return issueQuery{}, fmt.Errorf("%w: %s must be a list of field ids or names", errInvalidExtraValue, extraFields)
 		}
-		fields = list
+		fields = append(fields, list...)
 	}
 
 	resolved, err := resolveQuery(jql, s.definitions)

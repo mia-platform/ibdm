@@ -5,6 +5,7 @@ package jira
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -86,13 +87,15 @@ func TestStartSyncProcessEmitsEveryType(t *testing.T) {
 				"category": map[string]any{"id": "10000", "name": "Platform"},
 				"url":      siteURL + "/browse/PROJ", "status": "live",
 			},
+			"raw":  toGeneric(t, json.RawMessage(testProjectBody)),
 			"site": site,
-		}, findData(t, result.data, projectType, "project.key", "PROJ").Values)
+		}, findData(t, result.data, projectType, "project.key", "PROJ").Values, "the raw project is the project as jira returns it")
 		assert.Equal(t, map[string]any{
 			"project": map[string]any{
 				"id": "10001", "key": "OPS", "name": "Operations", "projectTypeKey": "business",
 				"category": nil, "url": siteURL + "/browse/OPS", "status": "live",
 			},
+			"raw":  toGeneric(t, json.RawMessage(testOtherProjectBody)),
 			"site": site,
 		}, findData(t, result.data, projectType, "project.key", "OPS").Values)
 	})
@@ -103,16 +106,19 @@ func TestStartSyncProcessEmitsEveryType(t *testing.T) {
 		assert.Equal(t, map[string]any{
 			"project":   map[string]any{"id": "10000", "key": "PROJ"},
 			"component": map[string]any{"id": "10100", "name": "api"},
+			"raw":       pageValue(t, testProjectComponentsBody, 0),
 			"site":      site,
 		}, findData(t, result.data, componentType, "component.id", "10100").Values)
 		assert.Equal(t, map[string]any{
 			"project":   map[string]any{"id": "10000", "key": "PROJ"},
 			"component": map[string]any{"id": "10101", "name": "web"},
+			"raw":       pageValue(t, testProjectComponentsBody, 1),
 			"site":      site,
 		}, findData(t, result.data, componentType, "component.id", "10101").Values)
 		assert.Equal(t, map[string]any{
 			"project":   map[string]any{"id": "10001", "key": "OPS"},
 			"component": map[string]any{"id": "10102", "name": "infra"},
+			"raw":       pageValue(t, testOtherComponentsBody, 0),
 			"site":      site,
 		}, findData(t, result.data, componentType, "component.id", "10102").Values)
 	})
@@ -123,7 +129,7 @@ func TestStartSyncProcessEmitsEveryType(t *testing.T) {
 		assert.ElementsMatch(t, []string{"10001", "10002", "10003", "10010"}, issueIDs(t, result.data))
 		assert.Equal(t, map[string]any{
 			"issue": map[string]any{
-				"id": "10001", "key": "PROJ-1", "url": siteURL + "/browse/PROJ-1", "summary": nil,
+				"id": "10001", "key": "PROJ-1", "url": siteURL + "/browse/PROJ-1",
 				"issueType":  map[string]any{"id": "10001", "name": "Story"},
 				"status":     map[string]any{"name": "To Do", "category": "new"},
 				"priority":   map[string]any{"name": "Medium"},
@@ -412,7 +418,7 @@ func TestStartSyncProcessSkipsInvalidMappings(t *testing.T) {
 			"a-valid":                 {},
 			"b-unknown-key":           {"groupBy": "epic", "metrics": []any{}},
 			"c-order-by":              {"jql": "issuetype = Bug order  by created DESC"},
-			"d-denied-field":          {"fields": []any{"description", "Story Points"}},
+			"d-unknown-field":         {"fields": []any{"customfield_99999", "Story Points"}},
 			"e-undefined-placeholder": {"jql": "${nope} AND ${open} AND ${other}"},
 			"f-invalid-query":         {"jql": "my secret words"},
 			"g-query-not-a-string":    {"jql": 5},
@@ -428,7 +434,7 @@ func TestStartSyncProcessSkipsInvalidMappings(t *testing.T) {
 		"mapping projects-extra: unknown extra key: jql",
 		"mapping b-unknown-key: unknown extra key: groupBy, metrics",
 		"mapping c-order-by: the query must not hold an ORDER BY clause",
-		`mapping d-denied-field: field not allowed: field "description" can hold personal data`,
+		`mapping d-unknown-field: invalid field: field "customfield_99999" is unknown to the site`,
 		"mapping e-undefined-placeholder: undefined placeholder: nope, other",
 		"mapping f-invalid-query: the query is invalid: jira refused the query (1 errors)",
 		"mapping g-query-not-a-string: invalid extra value: jql must be a non-empty string",
@@ -810,4 +816,16 @@ func TestSendGivesUpWhenTheContextIsDone(t *testing.T) {
 	err := send(ctx, make(chan source.Data), source.Data{Type: projectType})
 	require.ErrorIs(t, err, context.Canceled)
 	assert.ErrorContains(t, err, "sending project")
+}
+
+// pageValue returns the value at index of page, a page of values, as jira returns it.
+func pageValue(t *testing.T, page string, index int) map[string]any {
+	t.Helper()
+
+	var decoded struct {
+		Values []map[string]any `json:"values"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(page), &decoded))
+	require.Greater(t, len(decoded.Values), index)
+	return decoded.Values[index]
 }

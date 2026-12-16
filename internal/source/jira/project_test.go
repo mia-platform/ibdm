@@ -66,7 +66,7 @@ func TestSyncSearchesProjectsInBatches(t *testing.T) {
 		assert.Equal(t, []string{"live", "archived", "deleted"}, search["status"], "search %d asks for every status, repeated", i)
 		assert.Equal(t, "50", search.Get("maxResults"))
 		assert.Equal(t, "0", search.Get("startAt"))
-		assert.NotContains(t, search, "expand", "the lead is never asked for")
+		assert.Equal(t, "description,lead,url", search.Get("expand"), "search %d asks for the whole project", i)
 	}
 	assert.NotContains(t, result.fake.paths(), testAPIRoot+projectPath+"K000", "no project is read alone")
 
@@ -260,7 +260,7 @@ func TestSyncProjectSearchFollowsPages(t *testing.T) {
 
 	first := projectSearchPage(0, false, json.RawMessage(testOtherProjectBody))
 	second := projectSearchPage(1, true, json.RawMessage(testProjectBody))
-	keys := url.Values{"keys": {testOtherKey, testProjectKey}, "status": projectStatuses, "maxResults": {"50"}}
+	keys := url.Values{"keys": {testOtherKey, testProjectKey}, "status": projectStatuses, "expand": {projectExpand}, "maxResults": {"50"}}
 	page := func(startAt string) string {
 		query := url.Values{}
 		for key, values := range keys {

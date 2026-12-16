@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,8 +60,8 @@ func markLeaves(t *testing.T, document string, allowed ...string) string {
 	return string(marked)
 }
 
-// allowedIssuePaths returns the paths of the strings of testFullIssue the source may pass on,
-// each starting with prefix.
+// allowedIssuePaths returns the paths of the strings of testFullIssue that the normalized issue
+// values carry, each starting with prefix.
 func allowedIssuePaths(prefix string) []string {
 	paths := []string{
 		"id", "key",
@@ -74,8 +75,6 @@ func allowedIssuePaths(prefix string) []string {
 		"fields.versions[].id", "fields.versions[].name",
 		"fields.parent.id", "fields.parent.key",
 		"fields.project.id", "fields.project.key",
-		"fields.customfield_10011",
-		"fields.customfield_10012.id", "fields.customfield_10012.value",
 	}
 	for i, path := range paths {
 		paths[i] = prefix + path
@@ -83,31 +82,18 @@ func allowedIssuePaths(prefix string) []string {
 	return paths
 }
 
-// markedFieldList returns testFieldList with every string marked but the ids and schemas, and
-// the names of the allowed fields, which are the keys of fieldsByName.
+// passedOnKeys are the keys of the values of a data type that carry what Jira returns as is:
+// the fields a mapping asks for and the raw objects.
+var passedOnKeys = []string{"fields", "fieldsByName", rawValuesKey}
+
+// markedFieldList returns testFieldList with every string marked but the ids, the names, which
+// are the keys of fieldsByName, and the schemas.
 func markedFieldList(t *testing.T) string {
 	t.Helper()
 
-	fieldList := markLeaves(t, testFieldList,
+	return markLeaves(t, testFieldList,
 		"[].id", "[].name", "[].schema.type", "[].schema.items", "[].schema.custom", "[].schema.system",
 	)
-	var definitions []map[string]any
-	require.NoError(t, json.Unmarshal([]byte(fieldList), &definitions))
-	for _, definition := range definitions {
-		id, _ := definition["id"].(string)
-		custom, _ := definition["custom"].(bool)
-		schema, _ := definition["schema"].(map[string]any)
-		customType, _ := schema["custom"].(string)
-		schemaType, _ := schema["type"].(string)
-		items, _ := schema["items"].(string)
-		_, system := systemFieldKinds[id]
-		if !system && (!custom || customFieldKind(fieldSchema{Type: schemaType, Items: items, Custom: customType}) == kindDenied) {
-			definition["name"] = leakMarker + "name-" + id
-		}
-	}
-	marked, err := json.Marshal(definitions)
-	require.NoError(t, err)
-	return string(marked)
 }
 
 // assertNoMarker asserts that text holds no leak marker.
@@ -117,44 +103,109 @@ func assertNoMarker(t *testing.T, text string) {
 	assert.NotContains(t, text, leakMarker)
 }
 
-func TestDecodersDropEveryNotAllowedString(t *testing.T) {
-	t.Parallel()
+// assertNoMarkerOutside asserts that the values of d hold no leak marker but under keys.
+func assertNoMarkerOutside(t *testing.T, d source.Data, keys ...string) {
+	t.Helper()
 
-	ctx, logs := contextWithLogger(t)
+	values := maps.Clone(d.Values)
+	for _, key := range keys {
+		delete(values, key)
+	}
+	encoded, err := json.Marshal(values)
+	require.NoError(t, err)
+	assertNoMarker(t, string(encoded))
+}
+
+// everyKnownField lists every field of testFieldList but the two sharing the name Team, and the
+// fixed fields, by id.
+func everyKnownField(t *testing.T) []any {
+	t.Helper()
+
+	var definitions []fieldDefinition
+	require.NoError(t, json.Unmarshal([]byte(testFieldList), &definitions))
+	fields := make([]any, 0, len(definitions)+len(systemFields))
+	for _, definition := range definitions {
+		fields = append(fields, definition.ID)
+	}
+	for _, id := range systemFields {
+		fields = append(fields, id)
+	}
+	return fields
+}
+
+// assertPassedOn asserts that data holds a work item of the every-field mapping whose fields
+// carry the marked values as jira returns them, and a project whose raw object carries them too.
+func assertPassedOn(t *testing.T, data []source.Data) {
+	t.Helper()
+
+	passedOn := 0
+	for _, d := range data {
+		switch {
+		case d.Operation != source.DataOperationUpsert:
+			continue
+		case d.Type == issueType && slices.Equal(d.Mappings, []string{"every-field"}):
+			encoded, err := json.Marshal(d.Values["fields"])
+			require.NoError(t, err)
+			assert.Contains(t, string(encoded), leakMarker, "the selected fields are passed on as jira returns them")
+			passedOn++
+		case d.Type == projectType && d.Values[rawValuesKey] != nil:
+			encoded, err := json.Marshal(d.Values[rawValuesKey])
+			require.NoError(t, err)
+			assert.Contains(t, string(encoded), leakMarker, "the raw project is passed on as jira returns it")
+			passedOn++
+		}
+	}
+	assert.Positive(t, passedOn)
+}
+
+func TestDecodersKeepOnlyWhatTheDataTypesNeed(t *testing.T) {
+	t.Parallel()
 
 	var definitions []fieldDefinition
 	require.NoError(t, json.Unmarshal([]byte(markedFieldList(t)), &definitions))
 	catalogue := newFieldCatalogue(definitions)
 
-	var requested []string
-	for _, definition := range definitions {
-		// The summary is passed on when a mapping asks for it: TestSummaryLeaksNowhereElse covers it.
-		if definition.ID == fieldSummary {
-			continue
-		}
-		if _, err := catalogue.selectFields(ctx, []string{definition.ID}); err == nil {
-			requested = append(requested, definition.ID)
-		}
-	}
-	require.Contains(t, requested, "customfield_10012")
-	selection, err := catalogue.selectFields(ctx, requested)
-	require.NoError(t, err)
-
 	issue := markLeaves(t, testFullIssue, allowedIssuePaths("")...)
 	require.Contains(t, issue, leakMarker)
-	record, err := catalogue.decodeIssue(ctx, []byte(issue), selection)
-	require.NoError(t, err)
-	encoded, err := json.Marshal(record)
-	require.NoError(t, err)
-	assertNoMarker(t, string(encoded))
-	assert.Contains(t, string(encoded), `"parent":{"id":"10000","key":"PROJ-1"}`)
-	assert.Contains(t, string(encoded), `"epic":{"key":"PROJ-1"}`, "the parent is an epic: its hierarchy level is read, never passed on")
-	assert.NotContains(t, string(encoded), "hierarchyLevel")
+
+	t.Run("a work item without selected fields", func(t *testing.T) {
+		t.Parallel()
+
+		record, err := catalogue.decodeIssue([]byte(issue), fieldSelection{})
+		require.NoError(t, err)
+		encoded, err := json.Marshal(record)
+		require.NoError(t, err)
+		assertNoMarker(t, string(encoded))
+		assert.Contains(t, string(encoded), `"parent":{"id":"10000","key":"PROJ-1"}`)
+		assert.Contains(t, string(encoded), `"epic":{"key":"PROJ-1"}`, "the parent is an epic: its hierarchy level is read, never passed on")
+		assert.NotContains(t, string(encoded), "hierarchyLevel")
+	})
+
+	t.Run("a work item with every field selected", func(t *testing.T) {
+		t.Parallel()
+
+		requested := make([]string, 0, len(definitions))
+		for _, field := range everyKnownField(t) {
+			requested = append(requested, field.(string))
+		}
+		selection, err := catalogue.selectFields(t.Context(), requested)
+		require.NoError(t, err)
+
+		record, err := catalogue.decodeIssue([]byte(issue), selection)
+		require.NoError(t, err)
+		normalized, err := json.Marshal(record.Issue)
+		require.NoError(t, err)
+		assertNoMarker(t, string(normalized))
+		fields, err := json.Marshal(record.Fields)
+		require.NoError(t, err)
+		assert.Contains(t, string(fields), leakMarker, "the selected fields are passed on as jira returns them")
+	})
 
 	resources := map[string]struct {
 		document string
 		allowed  []string
 		target   any
+		raw      func() map[string]any
 	}{
 		"project": {
 			document: `{"self":"https://jira.example.com/rest/api/2/project/10000","id":"10000","key":"PROJ","name":"My Project",
@@ -191,6 +242,19 @@ func TestDecodersDropEveryNotAllowedString(t *testing.T) {
 		assertNoMarker(t, string(encoded))
 	}
 
+	src, _ := newTestSource(t, http.NotFoundHandler())
+	project, ok := resources["project"].target.(*jiraProject)
+	require.True(t, ok)
+	projectData := source.Data{Values: src.projectValues(*project)}
+	assertNoMarkerOutside(t, projectData, rawValuesKey)
+	assert.Contains(t, valueAt(t, projectData, "raw.description"), leakMarker, "the raw project is passed on as jira returns it")
+
+	component, ok := resources["component"].target.(*jiraComponent)
+	require.True(t, ok)
+	componentData := source.Data{Values: componentValues(*project, *component)}
+	assertNoMarkerOutside(t, componentData, rawValuesKey)
+	assert.Contains(t, valueAt(t, componentData, "raw.description"), leakMarker, "the raw component is passed on as jira returns it")
+
 	payloads := map[string]struct {
 		document string
 		allowed  []string
@@ -218,8 +282,6 @@ func TestDecodersDropEveryNotAllowedString(t *testing.T) {
 		require.NoError(t, err, name)
 		assertNoMarker(t, string(encoded))
 	}
-
-	assertNoMarker(t, logs.String())
 }
 
 func TestConnectionCheckLeaksNoString(t *testing.T) {
@@ -283,16 +345,11 @@ func TestSyncLeaksNoString(t *testing.T) {
 		s.definitions["secret"] = secretDefinition
 	})
 
-	everyAllowedField := []any{
-		"issuetype", "status", "priority", "resolution", "created", "updated", "resolutiondate", "duedate", "labels",
-		"components", "fixVersions", "versions", "parent", "project", "security",
-		"customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
-	}
 	typesToSync := map[string]source.MappingExtras{
 		projectType:   {"projects": {}},
 		componentType: {"components": {}},
 		issueType: {
-			"every-field":    {"fields": everyAllowedField},
+			"every-field":    {"fields": everyKnownField(t)},
 			"secret-listing": {"jql": "${secret}"},
 			"secret-invalid": {"jql": "${secret} AND ${bug}"},
 		},
@@ -320,12 +377,9 @@ func TestSyncLeaksNoString(t *testing.T) {
 	data := collectData(t, results)
 	assert.Equal(t, map[string]int{projectType: 2, componentType: 2, issueType: 4}, countByType(data))
 	for _, d := range data {
-		encoded, marshalErr := json.Marshal(d)
-		require.NoError(t, marshalErr)
-		assertNoMarker(t, string(encoded))
+		assertNoMarkerOutside(t, d, passedOnKeys...)
 	}
-	issue := findData(t, data, issueType, "issue.id", "10001")
-	assert.NotEmpty(t, issue.Values["fields"], "the work items carry the allowed fields")
+	assertPassedOn(t, data)
 
 	assert.Contains(t, logs.String(), "jira is rate limiting the requests, retrying")
 	assertNoMarker(t, logs.String())
@@ -511,11 +565,6 @@ func TestWebhookLeaksNoString(t *testing.T) {
 	}
 
 	secretInvalid := "(" + secretDefinition + ") AND (" + defaultDefinitions["bug"] + ")"
-	everyAllowedField := []any{
-		"issuetype", "status", "priority", "resolution", "created", "updated", "resolutiondate", "duedate", "labels",
-		"components", "fixVersions", "versions", "parent", "project", "security",
-		"customfield_10010", "customfield_10011", "customfield_10012", "customfield_10020", "customfield_10021",
-	}
 
 	routes := map[string][]fakeResponse{
 		getRoute("/serverInfo", nil):   {{status: http.StatusUnauthorized, body: `{"errorMessages":["You are not authenticated."],"details":"LEAK-401"}`}},
@@ -540,7 +589,7 @@ func TestWebhookLeaksNoString(t *testing.T) {
 	typesToStream := map[string]source.MappingExtras{
 		projectType: {"projects": {}},
 		issueType: {
-			"every-field":    {"fields": everyAllowedField},
+			"every-field":    {"fields": everyKnownField(t)},
 			"secret-listing": {"jql": "${secret}"},
 			"secret-invalid": {"jql": "${secret} AND ${bug}"},
 		},
@@ -590,12 +639,9 @@ func TestWebhookLeaksNoString(t *testing.T) {
 	assert.Positive(t, counts[qualitySignalsType])
 	assert.Positive(t, counts[worklogTotalType])
 	for _, d := range data {
-		encoded, err := json.Marshal(d)
-		require.NoError(t, err)
-		assertNoMarker(t, string(encoded))
+		assertNoMarkerOutside(t, d, passedOnKeys...)
 	}
-	issue := findData(t, data, issueType, "issue.id", "10001")
-	assert.NotNil(t, issue.Values["fields"])
+	assertPassedOn(t, data)
 
 	logs := h.logs.String()
 	assert.Contains(t, logs, "a mapping is invalid, it is skipped")

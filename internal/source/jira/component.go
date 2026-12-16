@@ -34,7 +34,8 @@ func (c *client) listComponents(ctx context.Context, key string) ([]jiraComponen
 	return components, nil
 }
 
-// componentValues returns the values of the component data type for component of project.
+// componentValues returns the values of the component data type for component of project: its
+// normalized values, and the component as Jira returns it under rawValuesKey.
 func componentValues(project jiraProject, component jiraComponent) map[string]any {
 	return map[string]any{
 		projectValuesKey: projectRef(project),
@@ -42,6 +43,7 @@ func componentValues(project jiraProject, component jiraComponent) map[string]an
 			keyID:   string(component.ID),
 			keyName: component.Name,
 		},
+		rawValuesKey: component.Raw,
 	}
 }
 

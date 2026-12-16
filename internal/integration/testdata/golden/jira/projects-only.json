@@ -58,7 +58,7 @@
     {
       "method": "GET",
       "path": "/rest/api/2/project/search",
-      "query": "keys=OPS&keys=PROJ&maxResults=50&startAt=0&status=live&status=archived&status=deleted"
+      "query": "expand=description%2Clead%2Curl&keys=OPS&keys=PROJ&maxResults=50&startAt=0&status=live&status=archived&status=deleted"
     },
     {
       "method": "GET",

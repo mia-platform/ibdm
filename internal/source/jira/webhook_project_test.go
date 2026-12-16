@@ -20,7 +20,7 @@ import (
 )
 
 // projectWithStatus returns the project PROJ as Jira Cloud returns it, archived or in the
-// recycle bin as told, with its lead, which the source drops.
+// recycle bin as told, with its lead, which only raw carries.
 func projectWithStatus(archived, deleted bool) string {
 	return fmt.Sprintf(`{"self":"https://example.atlassian.net/rest/api/2/project/10000","id":"10000","key":"PROJ",
 		"name":"My Project","projectTypeKey":"software","lead":{"accountId":"my-account-id","displayName":"My User"},

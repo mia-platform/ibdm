@@ -48,13 +48,16 @@ func (c *client) readAllProjects(ctx context.Context) ([]jiraProject, error) {
 	return projects, err
 }
 
-// searchAllProjects lists every project the project search returns without keys, asking for
-// every status when withStatus is set, and returns them sorted by key. A project listed twice,
+// searchAllProjects lists every project the project search returns without keys, expanded with
+// projectExpand, asking for every status when withStatus is set, and returns them sorted by key. A project listed twice,
 // as when a project is created while the pages are read, is kept once; a project without a key
 // cannot be read further and is skipped. When a page cannot be read, the projects of the earlier
 // pages are returned with the error.
 func (c *client) searchAllProjects(ctx context.Context, withStatus bool) ([]jiraProject, error) {
-	query := url.Values{queryMaxResults: {strconv.Itoa(projectSearchBatchSize)}}
+	query := url.Values{
+		queryExpand:     {projectExpand},
+		queryMaxResults: {strconv.Itoa(projectSearchBatchSize)},
+	}
 	if withStatus {
 		query[queryStatus] = slices.Clone(projectStatuses)
 	}

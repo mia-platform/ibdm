@@ -138,7 +138,7 @@ is never printed.
 | `JIRA_PRIORITIES` | No | `Highest,High,Medium,Low,Lowest` | The priorities of the site. A metric grouped by priority reports each of them, zero included. |
 | `JIRA_SLA_DAYS` | No | _(empty)_ | JSON object mapping a priority to the days a work item may stay open, at least `1`, such as `{"Highest": 2, "High": 7}`. Used by `openBugsOutOfSla`. |
 | `JIRA_ISSUES_JQL` | No | `issuetype = Story` | The work item query of the `issue` data type. |
-| `JIRA_ISSUES_FIELDS` | No | _(empty)_ | Fields read for every work item besides the fixed ones, by id or by name: see [Fields of a Work Item](#fields-of-a-work-item). |
+| `JIRA_ISSUES_FIELDS` | No | _(empty)_ | Fields read for every work item besides the fixed ones, by id or by name, for every `issue` mapping, internal or external, together with the fields it declares: see [Fields of a Work Item](#fields-of-a-work-item). |
 | `JIRA_HOURS_ENABLED` | No | `false` | Read the `worklogTotal` data type. |
 | `JIRA_HOURS_TIME_ZONE` | No | the time zone of the site | IANA time zone the months of the hours are cut in, such as `Europe/Rome`. Required with hours when the server information cannot be read, which may happen with `scoped-token`. |
 | `JIRA_HOURS_CLOSE_DAY` | No | `5` | Day of the next month, from `1` to `28`, after which the hours of a month are frozen. |
@@ -226,8 +226,8 @@ The integration only reads, and sends these requests, relative to the API root o
 | Request | Used for |
 | --- | --- |
 | `GET /serverInfo` | the connection check: deployment type and time zone of the site |
-| `GET /field` | the connection check, and the types of the fields a mapping asks for |
-| `GET /project/search` | the configured projects, 50 keys per request, with every status; with `JIRA_PROJECT_KEYS=*`, every visible project, 50 per page, with every status, or without the status filter when Jira refuses it; in `run`, the project of an event |
+| `GET /field` | the connection check, and the ids and names of the fields a mapping asks for |
+| `GET /project/search` | the configured projects, 50 keys per request, with every status, expanded with their description, lead and URL; with `JIRA_PROJECT_KEYS=*`, every visible project, 50 per page, with every status, or without the status filter when Jira refuses it; in `run`, the project of an event |
 | `GET /project/{key}` | the configured projects one by one, when Jira refuses the status filter of the project search |
 | `GET /project/{key}/component` | the components, page by page |
 | `POST /jql/parse` | the validation of the queries, up to 50 per request |
@@ -313,7 +313,8 @@ are RFC 3339 strings in UTC.
 The keys a mapping reads are always present: an absent value is `null`, an absent list is empty.
 
 A mapping of a data type may declare, in its root `extra`, the keys listed below. A key it does not
-declare takes the value of the configuration. Mappings of a data type that declare the same
+declare takes the value of the configuration; the `fields` of an `issue` mapping add to it.
+Mappings of a data type that declare the same
 `extra` share one read, and every item read is sent to each of them: see
 [Fan-out](../explanation/10_mappings.md#fan-out).
 
@@ -324,90 +325,93 @@ project in Jira) and `status`: `live`, `archived`, or `deleted` when the project
 bin of the site. A project that is not live is written with its status, and nothing else is read
 for it: its other items keep their last values.
 
+Next to `project`, `raw` holds the project as Jira returns it, with every key of the response of
+the project search: its description, its lead and its URL among them, since the search asks for
+them (`expand=description,lead,url`). When Jira refuses the status filter of the search and the
+projects are read one by one, `raw` is the response of `GET /project/{key}`, which holds more keys,
+such as the components and the versions of the project. The internal mapping `projects` does not
+read `raw`.
+
 ### `component`
 
 `component`: `id`, `name`. Only the Jira components of a project are read, not those of Compass.
 The components of a project that is not live are not read.
 
+Next to `component`, `raw` holds the component as Jira returns it, such as its description, its
+lead and its assignee. The internal mapping `components` does not read `raw`.
+
 ### `issue`
 
-`issue`: `id`, `key`, `url`, `summary`, `issueType` as `{id, name}`, `status` as `{name, category}`, where
+`issue`: `id`, `key`, `url`, `issueType` as `{id, name}`, `status` as `{name, category}`, where
 `category` is the key of the status category (`new`, `indeterminate` or `done`), `priority` and
 `resolution` as `{name}`, `created`, `updated`, `resolved`, `due`, `labels`, `components`,
 `fixVersions` and `versions` as lists of `{id, name}`, `securityLevel` as `{name}`, `parent` as
 `{id, key}` and `epic` as `{key}`. `parent` is the work item Jira gives as parent: the epic of a
 work item, or the parent of a sub-task. `epic` is the parent when the parent is an epic, and
-`null` otherwise: the epic of a sub-task, the parent of its parent, is not read. `summary` is the summary of the work item, a string, for
-a mapping that lists `summary` among its fields, and `null` otherwise: see
-[The Summary of a Work Item](#the-summary-of-a-work-item). Next to `issue`, `fields` holds the
-selected fields by id, and `fieldsByName` the same fields by name.
+`null` otherwise: the epic of a sub-task, the parent of its parent, is not read. These values are
+read from a fixed list of system fields, for every work item. Next to `issue`, `fields` holds the
+fields the mapping asks for by id, and `fieldsByName` the same fields by name.
 
 | `extra` key | Value |
 | --- | --- |
 | `jql` | the work item query, instead of `JIRA_ISSUES_JQL` |
-| `fields` | the fields to read, instead of `JIRA_ISSUES_FIELDS` |
+| `fields` | the fields to read, in addition to `JIRA_ISSUES_FIELDS` |
 
 #### Fields of a Work Item
 
-A field is named by its id, such as `customfield_10010`, or by its name, such as `Story Points`.
-A name that two fields of the site share is refused: name the field by its id. `fieldsByName`
-leaves out the fields whose name another field of the site also carries.
+The fields of an `issue` mapping are those of `JIRA_ISSUES_FIELDS` together with those it
+declares in `fields`, each read once: the variable adds fields to every `issue` mapping, the
+internal `issues` included, without writing a mapping. A mapping may ask for any field the field
+list of the site describes, system or custom: the summary, the description, the assignee, a user
+picker, a text field, a Jira Service Management field. A field is named by its id, such as
+`customfield_10010`, or by its name, such as `Story Points`. A field the site does not describe
+makes the mapping invalid, and so does a name that two fields of the site share: name the field
+by its id. An invalid entry of `JIRA_ISSUES_FIELDS` makes every `issue` mapping invalid. `fieldsByName` leaves out the fields
+whose name another field of the site also carries.
 
-The source passes on no personal data, so only these fields can be read:
+The value of a field is passed on as Jira returns it, without any change: a person is the whole
+user object, a date is the string Jira returns, a select list is the whole option, and an empty
+text is `""`. A field Jira returns no value for is `null`. Jira is asked only for the fixed system
+fields and for the fields the mappings of a read ask for, never for every field of a work item.
+A mapping receives only the fields it asked for, even when another mapping of the same type asks
+for more and the work item is read once for both.
 
-- the system fields listed above;
-- `summary`, by its id or by its name as the field list of the site gives it, normally
-  `Summary`: see [The Summary of a Work Item](#the-summary-of-a-work-item);
-- the custom fields whose type is a number, a date or a date and time, a URL, a select list
-  (single, multiple or cascading), a labels field, a version or a list of versions, a list of
-  components, or a project.
+The summary is an ordinary field: `fields.summary` by id, and `fieldsByName.Summary` by name, or
+whichever name the field list of the site gives it. The internal mapping `issues` reads it into the
+`summary` of its items.
 
-Every other field is refused, a mapping asking for it is invalid: description,
-environment, comments, attachments, links, sub-tasks, time tracking, worklogs, watchers, votes,
-user and group pickers, free text fields, Jira Service Management fields, the retired Epic Link
-field, and every field the field list of the site does not describe. The summary is the only
-free text that can be read. Projects, components, worklogs and webhook payloads are
-read the same way: people, descriptions and comments are dropped as soon as they are read, and
-reach neither the Catalog nor the logs.
+#### What a Mapping Sends to the Catalog
 
-#### The Summary of a Work Item
+The source does not decide which data reach the Catalog: the mappings do. The internal mappings
+read a minimal set of values, enough for their item types: they send no person, and no free text
+but the summary of a work item. A mapping of your own can read anything the account can see, the
+`fields` of a work item and the `raw` projects and components, and its author is responsible for
+what it sends to the Catalog: people, descriptions, comments and other free text can name people
+or customers. Write the items that carry such values to a tenant whose readers may see them: see
+[Restricted Data](#restricted-data). Whatever the mappings read, no value read from Jira appears in
+the logs or in an error.
 
-The summary is read only for the mappings that ask for it, in their `fields` or through
-`JIRA_ISSUES_FIELDS`: no other read asks Jira for it. It is the `summary` key of `issue`, not an
-entry of `fields` or `fieldsByName`. It is `null` for a mapping that did not ask for it, even when
-another mapping of the same type did and the work item was read once for both, and `null` when
-the summary is empty. The internal mapping `issues` does not read it.
-
-A summary is free text written by people, and can name people or customers. Read it only where
-that is acceptable, and write the items that carry it to a tenant whose readers may see it: see
-[Restricted Data](#restricted-data). Like every other value, it never appears in the logs or in
-an error.
-
-An external mapping that puts the summary in the title of its items, falling back to the key
-when the summary is `null`, on an Item Type Definition of your own domain:
+An external mapping that reads the description and the assignee of the work items, on an Item Type
+Definition of your own domain:
 
 ```yaml
 apiVersion: example.com/v1
-itemFamily: workitems
+itemFamily: describedworkitems
 type: issue
 syncable: true
 extra:
   fields:
-    - summary
+    - Description
+    - assignee
 mappings:
   identifier: |-
-    {{ toJSON (list "jira-work-item" .site.key .issue.id) | sha256sum }}
+    {{ toJSON (list "jira-described-work-item" .site.key .issue.id) | sha256sum }}
   metadata:
-    title: |-
-      {{ if .issue.summary -}}
-        {{ printf "%s: %s" .issue.key .issue.summary | toJSON }}
-      {{- else -}}
-        {{ .issue.key | toJSON }}
-      {{- end }}
+    title: '{{ .issue.key | toJSON }}'
   spec:
     key: '{{ .issue.key | toJSON }}'
-    summary: '{{ .issue.summary | toJSON }}'
-    url: '{{ .issue.url | toJSON }}'
+    description: '{{ index .fields "description" | toJSON }}'
+    assignee: '{{ index .fields "assignee" | toJSON }}'
 ```
 
 ### `qualitySignals`, `securitySignals` and `issueAggregate`
@@ -500,8 +504,9 @@ the item holds the time logged on the work items of the project by worklogs star
 
 An hours item is written only when every read it needs succeeded.
 
-The worklogs are read with their authors and comments, but only their start time and duration are
-kept. Hours are often restricted information: see [Restricted Data](#restricted-data).
+The hours are totals: they need only the start time and the duration of each worklog, and no data
+type carries single worklogs, so nothing else of them is read. Hours are often restricted
+information: see [Restricted Data](#restricted-data).
 
 ## Webhook Events
 
@@ -661,8 +666,10 @@ Type Definition of the same name in the `jira.mia-platform.eu` group:
   project name.
 - `components` — maps each component to an item of `components.jira.mia-platform.eu`, titled with
   the component name.
-- `issues` — maps each work item to an item of `issues.jira.mia-platform.eu`, titled
-  `<key> (<issue type>)`.
+- `issues` — maps each work item to an item of `issues.jira.mia-platform.eu`, titled with the key
+  of the work item. It reads the summary of the work item into `summary`, `null` when Jira returns
+  none: the summary is free text written by people, and is the only one the internal mappings
+  read.
 - `qualitysignals` — maps the quality signals of each project to an item of
   `qualitysignals.jira.mia-platform.eu`, titled `<project key> quality signals`.
 - `securitysignals` — maps the security signals of each project to an item of
@@ -674,7 +681,8 @@ Every item but a project _is part of_ its project, through a `part-of.mia-platfo
 relationship. The internal mappings relate Jira items only to Jira items.
 
 The `spec` of every item holds `site` and the values of its data type as described in
-[Supported Data Types](#supported-data-types); the items other than projects also hold `project`.
+[Supported Data Types](#supported-data-types), but `raw`; the items other than projects also hold
+`project`, and the work items also hold `summary`.
 
 For local development and debugging, add the `--local-output` flag to send results to stdout:
 

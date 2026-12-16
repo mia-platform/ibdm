@@ -181,7 +181,8 @@ func membershipRoute(query string, total int) map[string][]fakeResponse {
 // projectSearchValues returns the query of the project search reading the project with key.
 func projectSearchValues(key string) url.Values {
 	return url.Values{
-		queryKeys: {key}, queryStatus: projectStatuses, queryMaxResults: {strconv.Itoa(projectSearchBatchSize)}, queryStartAt: {"0"},
+		queryKeys: {key}, queryStatus: projectStatuses, queryExpand: {projectExpand},
+		queryMaxResults: {strconv.Itoa(projectSearchBatchSize)}, queryStartAt: {"0"},
 	}
 }
 

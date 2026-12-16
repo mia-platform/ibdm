@@ -90,6 +90,11 @@ func builtInRoutes(t *testing.T) map[string][]fakeResponse {
 		signalsListing(projectScoped(testOtherProjectID, testOpenSecurity), []string{"priority"}),
 		monthSelections(testOtherProjectID, december, "", nil, nil),
 		monthSelections(testOtherProjectID, january, "", nil, nil),
+		{
+			listingRoute(testProjectID, defaultIssuesJQL, 0, builtInIssueFields):      {{body: issuePage(pageToken(1), testProjectID, testProjectKey, 10001, 10002)}},
+			listingRoute(testProjectID, defaultIssuesJQL, 1, builtInIssueFields):      {{body: issuePage("", testProjectID, testProjectKey, 10003)}},
+			listingRoute(testOtherProjectID, defaultIssuesJQL, 0, builtInIssueFields): {{body: issuePage("", testOtherProjectID, testOtherKey, 10010)}},
+		},
 	} {
 		maps.Copy(routes, extra)
 	}
@@ -317,10 +322,11 @@ func TestBuiltInMappingsRenderEverySyncEmission(t *testing.T) {
 	t.Run("work items", func(t *testing.T) {
 		t.Parallel()
 
-		assertRendered(t, findItem(t, items, issueType, hashOf(t, "jira-issue", testSiteKey, "10001")), "PROJ-1 (Story)", `{
+		assertRendered(t, findItem(t, items, issueType, hashOf(t, "jira-issue", testSiteKey, "10001")), "PROJ-1", `{
 			"site": {"key": "jira.example.com", "url": "https://jira.example.com"},
 			"project": {"id": "10000", "key": "PROJ"},
 			"id": "10001", "key": "PROJ-1", "url": "https://jira.example.com/browse/PROJ-1",
+			"summary": "my summary",
 			"issueType": {"id": "10001", "name": "Story"},
 			"status": {"name": "To Do", "category": "new"},
 			"priority": {"name": "Medium"}, "resolution": null,
@@ -328,7 +334,7 @@ func TestBuiltInMappingsRenderEverySyncEmission(t *testing.T) {
 			"labels": ["backend"], "components": [{"id": "10100", "name": "api"}],
 			"fixVersions": [], "versions": [], "securityLevel": null, "parent": {"id": "10009", "key": "PROJ-9"},
 			"epic": {"key": "PROJ-9"},
-			"fields": {}, "fieldsByName": {}
+			"fields": {"summary": "my summary"}, "fieldsByName": {"Summary": "my summary"}
 		}`)
 	})
 
@@ -517,7 +523,7 @@ func TestBuiltInMappingsIdentifyTheWebhookDeletes(t *testing.T) {
 		t.Parallel()
 
 		notFound := map[string][]fakeResponse{
-			getRoute(issuePath+"10001", url.Values{"fields": {strings.Join(testIssueFields, ",")}}): {{status: http.StatusNotFound}},
+			getRoute(issuePath+"10001", url.Values{"fields": {strings.Join(builtInIssueFields, ",")}}): {{status: http.StatusNotFound}},
 		}
 		h, mappers := builtInWebhook(t, notFound)
 		h.deliver(`{"webhookEvent":"jira:issue_updated","issue":{"id":"10001"}}`)
@@ -535,7 +541,7 @@ func TestBuiltInMappingsKeepTheRelationshipOfAMovedWorkItem(t *testing.T) {
 	t.Parallel()
 
 	h, mappers := builtInWebhook(t,
-		issueReadRoute(testIssueID, testIssueFields, issueJSON(testIssueID, testOtherProjectID, testOtherKey)),
+		issueReadRoute(testIssueID, builtInIssueFields, issueJSON(testIssueID, testOtherProjectID, testOtherKey)),
 		membershipRoute(fmt.Sprintf("id = %d AND %s", testIssueID, projectQuery(testOtherProjectID, defaultIssuesJQL)), 1),
 	)
 	h.deliver(movedEvent(testOtherProjectID, testOtherKey, true))

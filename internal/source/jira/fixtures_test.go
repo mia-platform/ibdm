@@ -23,7 +23,7 @@ const (
 	testProjectID      = "10000"
 	testOtherProjectID = "10001"
 
-	// testProjectBody is the project PROJ, with its lead and description, which the source drops.
+	// testProjectBody is the project PROJ, with its lead and description, which only raw carries.
 	testProjectBody = `{"self":"https://jira.example.com/rest/api/2/project/10000","id":"10000","key":"PROJ","name":"My Project",
 		"description":"my description","lead":{"name":"my-user","displayName":"My User"},"projectTypeKey":"software",
 		"projectCategory":{"self":"https://jira.example.com/rest/api/2/projectCategory/10000","id":"10000","name":"Platform","description":"my description"},
@@ -32,7 +32,7 @@ const (
 	testOtherProjectBody = `{"id":"10001","key":"OPS","name":"Operations","projectTypeKey":"business","archived":false}`
 
 	// testProjectComponentsBody is the only page of the components of PROJ, with a lead, an
-	// assignee and a description, which the source drops.
+	// assignee and a description, which only raw carries.
 	testProjectComponentsBody = `{"startAt":0,"maxResults":50,"total":2,"isLast":true,"values":[
 		{"id":"10100","name":"api","description":"my description","lead":{"accountId":"my-account-id","displayName":"My User"},
 			"assigneeType":"COMPONENT_LEAD","realAssignee":{"accountId":"my-account-id"},"projectId":10000,"issueCount":3},
@@ -49,19 +49,19 @@ const (
 
 // testIssueFields are the fields every listing of work items asks for with no field selected.
 var testIssueFields = func() []string {
-	fields := slices.Collect(maps.Keys(systemFieldKinds))
+	fields := slices.Clone(systemFields)
 	slices.Sort(fields)
 	return fields
 }()
 
 // testEpicParent is the parent of the work items of issueJSON: the epic PROJ-9, with its summary,
-// status and priority, which the source drops.
+// status and priority, which the normalized parent leaves out.
 const testEpicParent = `{"id":"10009","key":"PROJ-9","fields":{"summary":"my epic summary",
 	"status":{"name":"In Progress","statusCategory":{"key":"indeterminate"}},"priority":{"name":"High"},
 	"issuetype":{"id":"10000","name":"Epic","hierarchyLevel":1}}}`
 
 // issueJSON returns a work item of the project with projectID and projectKey, child of the epic
-// testEpicParent, with a summary and an assignee, which the source drops.
+// testEpicParent, with a summary and an assignee, read only for the mappings that ask for them.
 func issueJSON(id int, projectID, projectKey string) string {
 	return fmt.Sprintf(`{"id":"%d","key":"%s-%d","fields":{
 		"summary":"my summary","assignee":{"name":"my-user"},

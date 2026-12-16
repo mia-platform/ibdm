@@ -7,7 +7,7 @@
       "self": "https://example.atlassian.net/rest/api/2/issue/10010",
       "key": "OPS-1",
       "fields": {
-        "summary": "LEAK-summary-ops1",
+        "summary": "Example operations story",
         "description": "LEAK-description-ops1",
         "assignee": {
           "accountId": "LEAK-assignee-ops1",

@@ -88,12 +88,22 @@ func TestResolveIssueQuery(t *testing.T) {
 		"fields of the mapping, by id and by name": {
 			extra:          source.Extra{"fields": []any{"Target Date", "customfield_10012", "labels"}},
 			expectedJQL:    "(issuetype = Bug)",
-			expectedFields: []string{"customfield_10011", "customfield_10012", "labels"},
+			expectedFields: []string{"customfield_10010", "customfield_10011", "customfield_10012", "labels"},
 		},
-		"no field": {
+		"people and free text, by id and by name": {
+			extra:          source.Extra{"fields": []any{"assignee", "Reviewer", "description", "Notes", "Summary"}},
+			expectedJQL:    "(issuetype = Bug)",
+			expectedFields: []string{"assignee", "customfield_10010", "customfield_10013", "customfield_10014", "description", "summary"},
+		},
+		"no field of the mapping": {
 			extra:          source.Extra{"fields": []any{}},
 			expectedJQL:    "(issuetype = Bug)",
-			expectedFields: []string{},
+			expectedFields: []string{"customfield_10010"},
+		},
+		"a field of the mapping that the configuration also reads": {
+			extra:          source.Extra{"fields": []any{"customfield_10010", "Story Points", "summary"}},
+			expectedJQL:    "(issuetype = Bug)",
+			expectedFields: []string{"customfield_10010", "summary"},
 		},
 		"unknown key":          {extra: source.Extra{"metrics": []any{}}, err: errUnknownExtraKey},
 		"empty query":          {extra: source.Extra{"jql": " "}, err: errInvalidExtraValue},
@@ -101,10 +111,8 @@ func TestResolveIssueQuery(t *testing.T) {
 		"fields not a list":    {extra: source.Extra{"fields": "labels"}, err: errInvalidExtraValue},
 		"order by":             {extra: source.Extra{"jql": "issuetype = Bug ORDER BY created"}, err: errOrderBy},
 		"undefined":            {extra: source.Extra{"jql": "${nope}"}, err: errUndefinedPlaceholder},
-		"denied field":         {extra: source.Extra{"fields": []any{"assignee"}}, err: errFieldNotAllowed},
-		"denied custom field":  {extra: source.Extra{"fields": []any{"Reviewer"}}, err: errFieldNotAllowed},
-		"field unknown":        {extra: source.Extra{"fields": []any{"customfield_99999"}}, err: errFieldNotAllowed},
-		"field name ambiguous": {extra: source.Extra{"fields": []any{"Team"}}, err: errFieldNotAllowed},
+		"field unknown":        {extra: source.Extra{"fields": []any{"customfield_99999"}}, err: errInvalidField},
+		"field name ambiguous": {extra: source.Extra{"fields": []any{"Team"}}, err: errInvalidField},
 	}
 
 	for name, tc := range testCases {

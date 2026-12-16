@@ -19,7 +19,7 @@ const (
 	testUnlistedProjectID  = "10009"
 	testUnlistedProjectKey = "OTHER"
 	// testUnlistedProjectBody is the unlisted project as Jira returns it, with its lead, which
-	// the source drops.
+	// only raw carries.
 	testUnlistedProjectBody = `{"id":"10009","key":"OTHER","name":"My Other Project","projectTypeKey":"software",
 		"lead":{"accountId":"my-account-id","displayName":"My User"},"archived":false,"deleted":false}`
 )

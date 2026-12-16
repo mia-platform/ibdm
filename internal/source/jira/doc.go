@@ -48,7 +48,8 @@
 // carrying the site reference (site.key and site.url):
 //
 //   - project: the project, with its category and its status: live, archived, or deleted when it
-//     is in the recycle bin. A project that is not live is emitted and nothing else is read for
+//     is in the recycle bin, and the project as Jira returns it (raw), expanded with its
+//     description, its lead and its URL. A project that is not live is emitted and nothing else is read for
 //     it. A configured key the search does not return is not found or not visible to the
 //     account, a failure of the sync. When Jira refuses the status filter of the search, which it
 //     documents as experimental, the configured projects are read one by one instead; with
@@ -56,15 +57,18 @@
 //     projects only, and a warning says that archived projects and those in the recycle bin are
 //     not seen in that run. A page of the search that cannot be read is a failure of the sync,
 //     and the projects of the earlier pages are read.
-//   - component: a Jira component of a project, not a Compass one, with the project reference.
-//   - issue: a work item of a project selected by a JQL query, with its allowed fields, its
-//     parent, its epic and the project reference. The parent is the work item Jira gives as
-//     parent, an epic or the parent of a sub-task; the epic is the parent when the parent is an
-//     epic, and null otherwise, sub-tasks included. A mapping may set its own query (extra key jql) and the fields it reads
-//     besides the fixed ones (extra key fields); every key it does not set takes the value of
-//     the configuration. The summary is read only for the mappings that list it among their
-//     fields, and is the summary key of the work item: null for every other mapping, even one
-//     sharing the read, and null when it is blank.
+//   - component: a Jira component of a project, not a Compass one, with the project reference
+//     and the component as Jira returns it (raw).
+//   - issue: a work item of a project selected by a JQL query, with the normalized values of a
+//     fixed list of system fields, its parent, its epic, the project reference, and the fields
+//     its mapping asks for. The parent is the work item Jira gives as parent, an epic or the
+//     parent of a sub-task; the epic is the parent when the parent is an epic, and null
+//     otherwise, sub-tasks included. A mapping may set its own query (extra key jql), instead of
+//     the configured one, and the fields it reads besides the fixed ones (extra key fields), in
+//     addition to the configured ones. A mapping may ask for any field the field list of the site
+//     knows, system or custom, by id or by name, and receives its value as Jira returns it, in
+//     fields by id and in fieldsByName by name; a mapping receives only the fields it asked for,
+//     even when it shares the read with others.
 //   - qualitySignals, securitySignals and issueAggregate: metrics computed on the work items of a
 //     project, with the project reference, the computation time (computedAt) and the metrics by
 //     name. The three types behave alike. A mapping lists its metrics (extra key metrics) and
@@ -164,8 +168,8 @@
 //     project, for its qualitySignals, securitySignals and issueAggregate items of project scope
 //     and for its hours items of the open months; its components, work items, items of component
 //     scope and hours of frozen months stay.
-//   - jira:issue_created and jira:issue_updated: the work item is read again with the allowed
-//     fields and, when its project is live, for every group of mappings sharing a query, emitted
+//   - jira:issue_created and jira:issue_updated: the work item is read again with the fixed
+//     fields and those its mappings ask for and, when its project is live, for every group of mappings sharing a query, emitted
 //     when the query still selects it and deleted otherwise. The match is asked of Jira's search right after the
 //     event, naming the work item for reconciliation (reconcileIssues), so the search sees the
 //     work item as it is now even before its index catches up. A work item Jira no longer finds,
@@ -211,20 +215,15 @@
 // method. Jira ids are unique only within
 // one site, so the mappings combine them with the site key.
 //
-// The source passes on no personal data but the summary of a work item, which is free text
-// written by people and is read only for the mappings that ask for it. Projects, components,
-// worklogs and webhook payloads are
-// decoded into structs that hold only the allowed fields, so people, descriptions and comments are
-// dropped while decoding: a worklog keeps only its start time and its duration, and a webhook
-// payload only the event name, the ids of what changed, the start time of a worklog and the names
-// of the fields in a change log, never their values. Work items
-// keep a fixed list of system fields; their parent keeps only its id, its key and, to tell an
-// epic, the hierarchy level of its issue type, which is not passed on. A mapping may ask for
-// more fields by id or by name, and a
-// custom field is read only when its type in the field list of the site is on a fixed allow table.
-// User and group pickers, every free text but the summary (descriptions, environments, comments,
-// text custom fields), Jira Service Management fields and every unknown field are refused. No
-// value read, the summary included, reaches a log line or an error.
+// The source applies no policy on the data it passes on: what reaches the Catalog is decided by
+// the mappings. The source reads from Jira the fields that build the normalized values of the
+// data types and the fields the mappings ask for, never every field of a work item, and passes
+// the projects and components on whole. A mapping that reads people, descriptions or other free
+// text sends them on, and its author is responsible for it. Worklogs are read only for the hours
+// totals, which need their start time and duration alone, and a webhook delivery only tells the
+// source what to read again: the event name, the ids of what changed, the start time of a
+// worklog and the names of the fields in a change log. No value read reaches a log line or an
+// error.
 //
 // Errors and log lines never carry the token, the email, the webhook secret, request headers, URL
 // queries, JQL, webhook bodies or response bodies: an error response contributes at most Jira's

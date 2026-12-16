@@ -65,7 +65,7 @@ type testWorklog struct {
 const testWorklogPageSize = 5000
 
 // worklogsBody returns the worklogs of a work item as Jira returns them on one page, with an
-// author, a comment and an id, which the source drops.
+// author, a comment and an id, which the hours totals do not use.
 func worklogsBody(worklogs ...testWorklog) string {
 	entries := make([]string, 0, len(worklogs))
 	for i, worklog := range worklogs {

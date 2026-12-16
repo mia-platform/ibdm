@@ -14,8 +14,12 @@
         "epic": {
           "key": "PROJ-10"
         },
-        "fields": {},
-        "fieldsByName": {},
+        "fields": {
+          "summary": "Example story one"
+        },
+        "fieldsByName": {
+          "Summary": "Example story one"
+        },
         "fixVersions": [],
         "id": "10001",
         "issueType": {
@@ -50,13 +54,14 @@
           "category": "indeterminate",
           "name": "In Progress"
         },
+        "summary": "Example story one",
         "updated": "2026-01-15T10:00:00Z",
         "url": "http://<upstream>/browse/PROJ-1",
         "versions": []
       },
       "itemFamily": "issues",
       "metadata": {
-        "title": "PROJ-1 (Story)"
+        "title": "PROJ-1"
       },
       "name": "<jira-id issue PROJ-1>",
       "operation": "upsert",
@@ -139,17 +144,17 @@
     {
       "method": "GET",
       "path": "/rest/api/2/issue/10001",
-      "query": "fields=components%2Ccreated%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecurity%2Cstatus%2Cupdated%2Cversions"
+      "query": "fields=components%2Ccreated%2Cduedate%2CfixVersions%2Cissuetype%2Clabels%2Cparent%2Cpriority%2Cproject%2Cresolution%2Cresolutiondate%2Csecurity%2Cstatus%2Csummary%2Cupdated%2Cversions"
     },
     {
       "method": "GET",
       "path": "/rest/api/2/project/search",
-      "query": "keys=PROJ&maxResults=50&startAt=0&status=live&status=archived&status=deleted"
+      "query": "expand=description%2Clead%2Curl&keys=PROJ&maxResults=50&startAt=0&status=live&status=archived&status=deleted"
     },
     {
       "method": "GET",
       "path": "/rest/api/2/project/search",
-      "query": "keys=PROJ&maxResults=50&startAt=0&status=live&status=archived&status=deleted"
+      "query": "expand=description%2Clead%2Curl&keys=PROJ&maxResults=50&startAt=0&status=live&status=archived&status=deleted"
     },
     {
       "method": "GET",

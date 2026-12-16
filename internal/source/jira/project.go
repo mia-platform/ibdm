@@ -22,6 +22,17 @@ const (
 
 	queryKeys   = "keys"
 	queryStatus = "status"
+	queryExpand = "expand"
+
+	// projectExpand asks the project search for the parts of a project it leaves out by default,
+	// so that the raw project a mapping reads is complete: the same response grows a little, and
+	// no further call is made. The issue types and the insight are left out: they are lists and
+	// counts Jira computes for every project.
+	projectExpand = "description,lead,url"
+
+	// rawValuesKey is the key of the Jira object as Jira returns it in the values of the project
+	// and component data types.
+	rawValuesKey = "raw"
 
 	// projectSearchBatchSize is the number of keys of one project search: the most Jira takes.
 	// It is also the page size the search asks for, below the largest page Jira serves.
@@ -45,7 +56,8 @@ var projectStatuses = []string{projectStatusLive, projectStatusArchived, project
 // deleted, or the token cannot see it.
 var errProjectNotVisible = errors.New("not found or not visible")
 
-// getProject reads the project with key.
+// getProject reads the project with key. The project read returns the description and the lead
+// without asking.
 func (c *client) getProject(ctx context.Context, key string) (jiraProject, error) {
 	var project jiraProject
 	if err := c.getJSON(ctx, projectPath+url.PathEscape(key), nil, &project); err != nil {
@@ -55,11 +67,12 @@ func (c *client) getProject(ctx context.Context, key string) (jiraProject, error
 }
 
 // searchProjects returns the projects with keys, at most projectSearchBatchSize of them, by key,
-// whatever their status. Only the default fields are asked for: the lead is not.
+// whatever their status, expanded with projectExpand.
 func (c *client) searchProjects(ctx context.Context, keys []string) (map[string]jiraProject, error) {
 	query := url.Values{
 		queryKeys:       slices.Clone(keys),
 		queryStatus:     slices.Clone(projectStatuses),
+		queryExpand:     {projectExpand},
 		queryMaxResults: {strconv.Itoa(projectSearchBatchSize)},
 	}
 
@@ -169,7 +182,8 @@ func (p jiraProject) status() string {
 	}
 }
 
-// projectValues returns the values of the project data type for project.
+// projectValues returns the values of the project data type for project: its normalized values,
+// and the project as Jira returns it under rawValuesKey.
 func (s *Source) projectValues(project jiraProject) map[string]any {
 	var category any
 	if project.ProjectCategory != nil {
@@ -186,6 +200,7 @@ func (s *Source) projectValues(project jiraProject) map[string]any {
 			keyURL:           s.site.browseURL(project.Key),
 			"status":         project.status(),
 		},
+		rawValuesKey: project.Raw,
 	}
 }
 

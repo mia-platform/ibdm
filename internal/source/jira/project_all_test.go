@@ -32,7 +32,11 @@ func withAllProjects(s *settings) {
 // allProjectsRoute returns the key of the route of the page at startAt of the project search
 // without keys, asking for every status when withStatus is set.
 func allProjectsRoute(startAt int, withStatus bool) string {
-	query := url.Values{queryMaxResults: {strconv.Itoa(projectSearchBatchSize)}, queryStartAt: {strconv.Itoa(startAt)}}
+	query := url.Values{
+		queryExpand:     {projectExpand},
+		queryMaxResults: {strconv.Itoa(projectSearchBatchSize)},
+		queryStartAt:    {strconv.Itoa(startAt)},
+	}
 	if withStatus {
 		query[queryStatus] = projectStatuses
 	}

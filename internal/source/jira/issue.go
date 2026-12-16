@@ -49,7 +49,7 @@ func (r *syncRun) syncIssues(ctx context.Context, project jiraProject, group iss
 
 	return r.source.client.searchIssues(ctx, jql, fields, func(page []json.RawMessage) error {
 		for _, raw := range page {
-			record, err := catalogue.decodeIssue(ctx, raw, group.query.selection)
+			record, err := catalogue.decodeIssue(raw, group.query.selection)
 			if err != nil {
 				r.log.Warn("a work item cannot be decoded, it is skipped", "project", project.Key, "type", issueType, "error", err.Error())
 				continue
