@@ -56,12 +56,8 @@
         "created": "2026-01-05T10:00:00Z",
         "due": null,
         "epic": null,
-        "fields": {
-          "summary": "Example operations story"
-        },
-        "fieldsByName": {
-          "Summary": "Example operations story"
-        },
+        "fields": {},
+        "fieldsByName": {},
         "fixVersions": [],
         "id": "10010",
         "issueType": {
@@ -116,12 +112,8 @@
         "epic": {
           "key": "PROJ-10"
         },
-        "fields": {
-          "summary": "Example story one"
-        },
-        "fieldsByName": {
-          "Summary": "Example story one"
-        },
+        "fields": {},
+        "fieldsByName": {},
         "fixVersions": [],
         "id": "10001",
         "issueType": {
@@ -176,12 +168,8 @@
         "created": "2025-12-01T07:00:00Z",
         "due": null,
         "epic": null,
-        "fields": {
-          "summary": "Example story two"
-        },
-        "fieldsByName": {
-          "Summary": "Example story two"
-        },
+        "fields": {},
+        "fieldsByName": {},
         "fixVersions": [],
         "id": "10002",
         "issueType": {

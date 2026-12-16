@@ -83,6 +83,7 @@ func TestDecodeIssue(t *testing.T) {
 	assert.Equal(t, issueValues{
 		ID:            "10001",
 		Key:           "PROJ-2",
+		Summary:       new("my summary"),
 		IssueType:     &idName{ID: "10002", Name: "Bug"},
 		Status:        &issueStatus{Name: "In Progress", Category: "indeterminate"},
 		Priority:      &nameRef{Name: "High"},
@@ -103,6 +104,7 @@ func TestDecodeIssue(t *testing.T) {
 		"issue": {
 			"id": "10001",
 			"key": "PROJ-2",
+			"summary": "my summary",
 			"issueType": {"id": "10002", "name": "Bug"},
 			"status": {"name": "In Progress", "category": "indeterminate"},
 			"priority": {"name": "High"},
@@ -135,7 +137,7 @@ func TestDecodeIssue(t *testing.T) {
 	}`, string(encoded), "the selected fields are passed as Jira returns them, the fixed ones normalized")
 
 	for _, text := range []string{
-		"my summary", "my-user", "My User", "my notes", "my parent summary", "my parent status", "my parent priority",
+		"my-user", "My User", "my notes", "my parent summary", "my parent status", "my parent priority",
 		"my parent category", "hierarchyLevel", "my comment", "Get help",
 	} {
 		assert.NotContains(t, string(encoded), text, "a field no mapping asked for is not passed on")
@@ -201,14 +203,47 @@ func TestDecodeIssueEmptyValues(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"issue": {
-			"id": "10001", "key": "PROJ-2", "issueType": null, "status": null, "priority": null, "resolution": null,
+			"id": "10001", "key": "PROJ-2", "summary": null, "issueType": null, "status": null, "priority": null, "resolution": null,
 			"created": null, "updated": null, "resolved": null, "due": null, "labels": [], "components": [],
 			"fixVersions": [], "versions": [], "securityLevel": null, "parent": null, "epic": null
 		},
 		"project": null,
 		"fields": {"customfield_10010": null, "customfield_10011": null, "summary": ""},
 		"fieldsByName": {"Story Points": null, "Target Date": null, "Summary": ""}
-	}`, string(encoded), "a missing or null field is null, an empty one is kept as returned")
+	}`, string(encoded), "a missing or null field is null, an empty one is kept as returned, a blank summary is null")
+}
+
+func TestDecodeIssueSummary(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		fields   string
+		expected *string
+	}{
+		"a summary":            {fields: `{"summary":"my summary"}`, expected: new("my summary")},
+		"kept as returned":     {fields: `{"summary":"  my summary "}`, expected: new("  my summary ")},
+		"missing":              {fields: `{}`},
+		"null":                 {fields: `{"summary":null}`},
+		"empty":                {fields: `{"summary":""}`},
+		"blank":                {fields: `{"summary":" \t\n"}`},
+		"a number":             {fields: `{"summary":3}`},
+		"an object":            {fields: `{"summary":{"text":"my summary"}}`},
+		"a list":               {fields: `{"summary":["my summary"]}`},
+		"no fields":            {fields: `null`},
+		"other fields, no one": {fields: `{"labels":["backend"]}`},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			catalogue := newTestCatalogue(t)
+			record, err := catalogue.decodeIssue([]byte(`{"id":"10001","key":"PROJ-2","fields":`+tc.fields+`}`), fieldSelection{})
+			require.NoError(t, err, "a summary of any shape never fails the work item")
+			assert.Equal(t, tc.expected, record.Issue.Summary)
+			assert.Empty(t, record.Fields, "the summary is not a selected field")
+		})
+	}
 }
 
 func TestDecodeIssueParentAndEpic(t *testing.T) {

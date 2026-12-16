@@ -334,7 +334,7 @@ func TestBuiltInMappingsRenderEverySyncEmission(t *testing.T) {
 			"labels": ["backend"], "components": [{"id": "10100", "name": "api"}],
 			"fixVersions": [], "versions": [], "securityLevel": null, "parent": {"id": "10009", "key": "PROJ-9"},
 			"epic": {"key": "PROJ-9"},
-			"fields": {"summary": "my summary"}, "fieldsByName": {"Summary": "my summary"}
+			"fields": {}, "fieldsByName": {}
 		}`)
 	})
 

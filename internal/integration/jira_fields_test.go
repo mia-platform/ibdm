@@ -71,9 +71,9 @@ func TestJiraSyncSelectedFields(t *testing.T) {
 		require.NoError(t, err)
 		fields := strings.Split(query.Get("fields"), ",")
 		assert.NotContains(t, fields, "*all", "jira is never asked for every field")
+		assert.Contains(t, fields, "summary", "the summary is one of the fixed fields every listing asks for")
 		if slices.Contains(fields, "description") {
 			assert.Subset(t, fields, []string{"assignee", "customfield_10013"})
-			assert.NotContains(t, fields, "summary", "each listing asks for the fields of its own mappings")
 			asked++
 		}
 	}

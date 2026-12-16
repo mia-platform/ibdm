@@ -129,7 +129,7 @@ func TestStartSyncProcessEmitsEveryType(t *testing.T) {
 		assert.ElementsMatch(t, []string{"10001", "10002", "10003", "10010"}, issueIDs(t, result.data))
 		assert.Equal(t, map[string]any{
 			"issue": map[string]any{
-				"id": "10001", "key": "PROJ-1", "url": siteURL + "/browse/PROJ-1",
+				"id": "10001", "key": "PROJ-1", "url": siteURL + "/browse/PROJ-1", "summary": "my summary",
 				"issueType":  map[string]any{"id": "10001", "name": "Story"},
 				"status":     map[string]any{"name": "To Do", "category": "new"},
 				"priority":   map[string]any{"name": "Medium"},

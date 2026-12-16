@@ -103,13 +103,19 @@ func assertNoMarker(t *testing.T, text string) {
 	assert.NotContains(t, text, leakMarker)
 }
 
-// assertNoMarkerOutside asserts that the values of d hold no leak marker but under keys.
+// assertNoMarkerOutside asserts that the values of d hold no leak marker but under keys and in
+// the summary of a work item, which is passed on as Jira returns it.
 func assertNoMarkerOutside(t *testing.T, d source.Data, keys ...string) {
 	t.Helper()
 
 	values := maps.Clone(d.Values)
 	for _, key := range keys {
 		delete(values, key)
+	}
+	if issue, ok := values[issueType].(map[string]any); ok {
+		issue = maps.Clone(issue)
+		delete(issue, "summary")
+		values[issueType] = issue
 	}
 	encoded, err := json.Marshal(values)
 	require.NoError(t, err)
@@ -147,6 +153,7 @@ func assertPassedOn(t *testing.T, data []source.Data) {
 			encoded, err := json.Marshal(d.Values["fields"])
 			require.NoError(t, err)
 			assert.Contains(t, string(encoded), leakMarker, "the selected fields are passed on as jira returns them")
+			assert.Contains(t, valueAt(t, d, "issue.summary"), leakMarker, "the summary is passed on as jira returns it")
 			passedOn++
 		case d.Type == projectType && d.Values[rawValuesKey] != nil:
 			encoded, err := json.Marshal(d.Values[rawValuesKey])
@@ -173,6 +180,9 @@ func TestDecodersKeepOnlyWhatTheDataTypesNeed(t *testing.T) {
 
 		record, err := catalogue.decodeIssue([]byte(issue), fieldSelection{})
 		require.NoError(t, err)
+		require.NotNil(t, record.Issue.Summary)
+		assert.Contains(t, *record.Issue.Summary, leakMarker, "the summary is passed on as jira returns it")
+		record.Issue.Summary = nil
 		encoded, err := json.Marshal(record)
 		require.NoError(t, err)
 		assertNoMarker(t, string(encoded))
@@ -193,6 +203,7 @@ func TestDecodersKeepOnlyWhatTheDataTypesNeed(t *testing.T) {
 
 		record, err := catalogue.decodeIssue([]byte(issue), selection)
 		require.NoError(t, err)
+		record.Issue.Summary = nil
 		normalized, err := json.Marshal(record.Issue)
 		require.NoError(t, err)
 		assertNoMarker(t, string(normalized))

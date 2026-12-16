@@ -42,6 +42,7 @@ var errInvalidField = errors.New("invalid field")
 // issue values of every work item and the computations of the signals and of the hours. Every
 // other field is read only for the mappings that ask for it.
 var systemFields = []string{
+	fieldSummary,
 	fieldIssueType,
 	fieldStatus,
 	fieldPriority,

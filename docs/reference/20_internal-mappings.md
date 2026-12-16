@@ -111,7 +111,7 @@ starting point for your own external mappings.
 | Name | Type | Item type (`apiVersion` `itemFamily`) | Root `extra` |
 | --- | --- | --- | --- |
 | `components` | `component` | `jira.mia-platform.eu/v1` `components` | — |
-| `issues` | `issue` | `jira.mia-platform.eu/v1` `issues` | `fields`: `summary` |
+| `issues` | `issue` | `jira.mia-platform.eu/v1` `issues` | — |
 | `projects` | `project` | `jira.mia-platform.eu/v1` `projects` | — |
 | `qualitysignals` | `qualitySignals` | `jira.mia-platform.eu/v1` `qualitysignals` | `metrics`: `openBugs`, `openBugsOutOfSla`, `oldestOpenCriticalBug` |
 | `securitysignals` | `securitySignals` | `jira.mia-platform.eu/v1` `securitysignals` | `metrics`: `openSecurityIssues` |

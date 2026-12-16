@@ -209,7 +209,7 @@ func TestRequestFields(t *testing.T) {
 
 	fixed := catalogue.requestFields(fieldSelection{})
 	assert.Equal(t, testIssueFields, fixed, "with no selection only the fixed fields are asked for")
-	assert.NotContains(t, fixed, "summary")
+	assert.Contains(t, fixed, "summary", "the summary is a fixed field")
 	assert.NotContains(t, fixed, testEpicLinkID)
 	assert.NotContains(t, fixed, "*all")
 }

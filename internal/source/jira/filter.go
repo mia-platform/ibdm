@@ -276,10 +276,12 @@ func decodeWebhookPayload(body []byte) (webhookPayload, error) {
 
 // issueValues is the normalized form of the system fields of a work item the source always
 // reads, and its epic, its parent when the parent is an epic. Absent values are null and absent
-// lists are empty, so every key is always present.
+// lists are empty, so every key is always present. A blank summary, or one that is not a string,
+// is null.
 type issueValues struct {
 	ID            flexibleID   `json:"id"`
 	Key           string       `json:"key"`
+	Summary       *string      `json:"summary"`
 	IssueType     *idName      `json:"issueType"`
 	Status        *issueStatus `json:"status"`
 	Priority      *nameRef     `json:"priority"`
@@ -382,6 +384,8 @@ func decodeSystemFields(raw rawIssue) (issueValues, *idKey, error) {
 		}
 	}
 
+	values.Summary = decodeSummary(raw.Fields[fieldSummary])
+
 	if status != nil {
 		values.Status = &issueStatus{Name: status.Name, Category: status.StatusCategory.Key}
 	}
@@ -399,6 +403,16 @@ func decodeSystemFields(raw rawIssue) (issueValues, *idKey, error) {
 	values.Versions = nonNil(values.Versions)
 
 	return values, project, nil
+}
+
+// decodeSummary returns the summary in raw, or nil when raw is missing, null, blank or not a
+// string: a summary of an unexpected shape never fails the work item.
+func decodeSummary(raw json.RawMessage) *string {
+	var summary string
+	if isNull(raw) || json.Unmarshal(raw, &summary) != nil || strings.TrimSpace(summary) == "" {
+		return nil
+	}
+	return &summary
 }
 
 // decodeField decodes raw into target, leaving target untouched when raw is missing or null.

@@ -14,12 +14,8 @@
         "epic": {
           "key": "PROJ-10"
         },
-        "fields": {
-          "summary": "Example story one"
-        },
-        "fieldsByName": {
-          "Summary": "Example story one"
-        },
+        "fields": {},
+        "fieldsByName": {},
         "fixVersions": [],
         "id": "10001",
         "issueType": {

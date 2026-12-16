@@ -15,8 +15,9 @@ import (
 )
 
 // testSelectedFields are the fields a listing or a read of work items asks for when the summary,
-// the assignee and Story Points are selected.
-var testSelectedFields = slices.Sorted(slices.Values(append(slices.Clone(testIssueFields), "assignee", "customfield_10010", "summary")))
+// the assignee and Story Points are selected: the summary is one of the fixed fields, asked for
+// once.
+var testSelectedFields = slices.Sorted(slices.Values(append(slices.Clone(testIssueFields), "assignee", "customfield_10010")))
 
 // testSelectedValues are the values of the summary, the assignee and Story Points of issueJSON,
 // by id, as Jira returns them.
@@ -72,7 +73,7 @@ func TestSyncSelectedFields(t *testing.T) {
 			require.Len(t, d.Mappings, 1)
 			issue, ok := d.Values[issueType].(map[string]any)
 			require.True(t, ok)
-			assert.NotContains(t, issue, "summary", "the summary is a field like any other")
+			assert.Equal(t, "my summary", issue["summary"], "the summary is a fixed field, read for every mapping")
 			switch d.Mappings[0] {
 			case "described":
 				assert.Equal(t, testSelectedValues, d.Values["fields"])
@@ -135,6 +136,7 @@ func TestWebhookSelectedFieldsPerGroup(t *testing.T) {
 	data := h.emitted()
 	require.Len(t, data, 2)
 	for _, d := range data {
+		assert.Equal(t, "my summary", valueAt(t, d, "issue.summary"), "the summary is a fixed field, kept for every mapping")
 		switch {
 		case slices.Equal(d.Mappings, []string{"described"}):
 			assert.Equal(t, map[string]any{"summary": "my summary", "assignee": map[string]any{"name": "my-user"}}, valueAt(t, d, "fields"))
@@ -160,13 +162,14 @@ func TestWebhookIssueWithoutSelectedFields(t *testing.T) {
 	data := h.emitted()
 	require.Len(t, data, 1, "the read asks for the fixed fields only")
 	assert.Equal(t, map[string]any{}, valueAt(t, data[0], "fields"))
+	assert.Equal(t, "my summary", valueAt(t, data[0], "issue.summary"), "the summary is one of the fixed fields")
 }
 
 func TestSyncSelectedFieldsAddToTheConfiguration(t *testing.T) {
 	t.Parallel()
 
 	_, builtIn := builtInMappings(t)
-	builtInFields := slices.Sorted(slices.Values(append(slices.Clone(testIssueFields), "customfield_10010", "summary")))
+	builtInFields := slices.Sorted(slices.Values(append(slices.Clone(testIssueFields), "customfield_10010")))
 	externalFields := slices.Sorted(slices.Values(append(slices.Clone(testIssueFields), "assignee", "customfield_10010")))
 	routes := syncRoutes()
 	for _, fields := range [][]string{builtInFields, externalFields} {
@@ -192,8 +195,9 @@ func TestSyncSelectedFieldsAddToTheConfiguration(t *testing.T) {
 				"an external mapping reads its fields and those of the configuration, each once")
 			continue
 		}
-		assert.Equal(t, map[string]any{"summary": "my summary", "customfield_10010": float64(3)}, d.Values["fields"],
-			"the built-in mapping reads the summary and the fields of the configuration")
+		assert.Equal(t, map[string]any{"customfield_10010": float64(3)}, d.Values["fields"],
+			"the built-in mapping reads the fields of the configuration only")
+		assert.Equal(t, "my summary", valueAt(t, d, "issue.summary"), "the summary is a fixed field")
 	}
 	assert.ElementsMatch(t, []string{
 		strings.Join(builtInFields, ","), strings.Join(builtInFields, ","),

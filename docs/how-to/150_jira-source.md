@@ -342,13 +342,14 @@ lead and its assignee. The internal mapping `components` does not read `raw`.
 
 ### `issue`
 
-`issue`: `id`, `key`, `url`, `issueType` as `{id, name}`, `status` as `{name, category}`, where
+`issue`: `id`, `key`, `url`, `summary`, `issueType` as `{id, name}`, `status` as `{name, category}`, where
 `category` is the key of the status category (`new`, `indeterminate` or `done`), `priority` and
 `resolution` as `{name}`, `created`, `updated`, `resolved`, `due`, `labels`, `components`,
 `fixVersions` and `versions` as lists of `{id, name}`, `securityLevel` as `{name}`, `parent` as
 `{id, key}` and `epic` as `{key}`. `parent` is the work item Jira gives as parent: the epic of a
 work item, or the parent of a sub-task. `epic` is the parent when the parent is an epic, and
-`null` otherwise: the epic of a sub-task, the parent of its parent, is not read. These values are
+`null` otherwise: the epic of a sub-task, the parent of its parent, is not read. `summary` is the
+summary as Jira returns it, and `null` when Jira returns none or a blank one. These values are
 read from a fixed list of system fields, for every work item. Next to `issue`, `fields` holds the
 fields the mapping asks for by id, and `fieldsByName` the same fields by name.
 
@@ -362,7 +363,7 @@ fields the mapping asks for by id, and `fieldsByName` the same fields by name.
 The fields of an `issue` mapping are those of `JIRA_ISSUES_FIELDS` together with those it
 declares in `fields`, each read once: the variable adds fields to every `issue` mapping, the
 internal `issues` included, without writing a mapping. A mapping may ask for any field the field
-list of the site describes, system or custom: the summary, the description, the assignee, a user
+list of the site describes, system or custom: the description, the assignee, a user
 picker, a text field, a Jira Service Management field. A field is named by its id, such as
 `customfield_10010`, or by its name, such as `Story Points`. A field the site does not describe
 makes the mapping invalid, and so does a name that two fields of the site share: name the field
@@ -376,9 +377,10 @@ fields and for the fields the mappings of a read ask for, never for every field 
 A mapping receives only the fields it asked for, even when another mapping of the same type asks
 for more and the work item is read once for both.
 
-The summary is an ordinary field: `fields.summary` by id, and `fieldsByName.Summary` by name, or
-whichever name the field list of the site gives it. The internal mapping `issues` reads it into the
-`summary` of its items.
+The summary is one of the fixed fields: a mapping reads it as `issue.summary`, with
+`{{ .issue.summary | toJSON }}`, without declaring it. A mapping that also lists `summary` in
+`fields` receives it in `fields` and `fieldsByName` as well, as Jira returns it, like any other
+field.
 
 #### What a Mapping Sends to the Catalog
 
@@ -667,9 +669,10 @@ Type Definition of the same name in the `jira.mia-platform.eu` group:
 - `components` — maps each component to an item of `components.jira.mia-platform.eu`, titled with
   the component name.
 - `issues` — maps each work item to an item of `issues.jira.mia-platform.eu`, titled with the key
-  of the work item. It reads the summary of the work item into `summary`, `null` when Jira returns
-  none: the summary is free text written by people, and is the only one the internal mappings
-  read.
+  of the work item. It reads `issue.summary` into `summary`, `null` when Jira returns none: the
+  summary is free text written by people, and is the only one the internal mappings read. It
+  declares no `fields`: its items hold in `fields` and `fieldsByName` only those of
+  `JIRA_ISSUES_FIELDS`.
 - `qualitysignals` — maps the quality signals of each project to an item of
   `qualitysignals.jira.mia-platform.eu`, titled `<project key> quality signals`.
 - `securitysignals` — maps the security signals of each project to an item of
@@ -682,7 +685,7 @@ relationship. The internal mappings relate Jira items only to Jira items.
 
 The `spec` of every item holds `site` and the values of its data type as described in
 [Supported Data Types](#supported-data-types), but `raw`; the items other than projects also hold
-`project`, and the work items also hold `summary`.
+`project`.
 
 For local development and debugging, add the `--local-output` flag to send results to stdout:
 

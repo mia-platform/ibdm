@@ -60,10 +60,10 @@
 //   - component: a Jira component of a project, not a Compass one, with the project reference
 //     and the component as Jira returns it (raw).
 //   - issue: a work item of a project selected by a JQL query, with the normalized values of a
-//     fixed list of system fields, its parent, its epic, the project reference, and the fields
-//     its mapping asks for. The parent is the work item Jira gives as parent, an epic or the
-//     parent of a sub-task; the epic is the parent when the parent is an epic, and null
-//     otherwise, sub-tasks included. A mapping may set its own query (extra key jql), instead of
+//     fixed list of system fields, the summary among them, its parent, its epic, the project
+//     reference, and the fields its mapping asks for. The parent is the work item Jira gives as
+//     parent, an epic or the parent of a sub-task; the epic is the parent when the parent is an
+//     epic, and null otherwise, sub-tasks included. A mapping may set its own query (extra key jql), instead of
 //     the configured one, and the fields it reads besides the fixed ones (extra key fields), in
 //     addition to the configured ones. A mapping may ask for any field the field list of the site
 //     knows, system or custom, by id or by name, and receives its value as Jira returns it, in
