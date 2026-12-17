@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	fakedestination "github.com/mia-platform/ibdm/internal/destination/fake"
+	"github.com/mia-platform/ibdm/internal/server"
 )
 
 func TestExecuteEventStream(t *testing.T) {
@@ -112,4 +113,24 @@ func TestExecuteSync(t *testing.T) {
 			assert.ErrorIs(t, err, tc.expectedError)
 		})
 	}
+}
+
+// TestServerConfigurationReadOnlyByEventStreams checks that the server variables are read when an
+// event stream starts, and are ignored by a sync.
+func TestServerConfigurationReadOnlyByEventStreams(t *testing.T) {
+	// Not parallel: sets the server variables of the process environment.
+	t.Setenv("HTTP_PORT", "655350")
+
+	newOptions := func() *options {
+		return &options{
+			integrationName:  "fake",
+			selection:        internalSelection{include: []string{"all"}, includeSet: true},
+			internalMappings: testInternalMappings(t),
+			sourceGetter:     testSourceGetter(t),
+			destination:      fakedestination.NewFakeDestination(t),
+		}
+	}
+
+	assert.ErrorIs(t, newOptions().executeEventStream(t.Context()), server.ErrEnvVariablesNotValid)
+	assert.NoError(t, newOptions().executeSync(t.Context()))
 }

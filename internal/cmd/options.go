@@ -12,6 +12,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/destination"
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/pipeline"
+	"github.com/mia-platform/ibdm/internal/server"
 )
 
 const loggerName = "ibdm:cmd"
@@ -74,8 +75,9 @@ func (o *options) executeSync(ctx context.Context) error {
 	return pipeline.Sync(ctx)
 }
 
-// pipeline assembles a pipeline from the configured source, mappers, and destination. It returns
-// a nil pipeline, and builds no source, when no mapping is selected.
+// pipeline assembles a pipeline from the configured source, mappers, and destination, plus, for
+// an event stream, the configuration of its HTTP server. It returns a nil pipeline, and builds no
+// source, when no mapping is selected.
 func (o *options) pipeline(ctx context.Context, syncOnly bool) (*pipeline.Pipeline, error) {
 	mappers, err := resolveMappers(logger.FromContext(ctx).WithName(loggerName), mapperRequest{
 		source:               o.integrationName,
@@ -94,5 +96,13 @@ func (o *options) pipeline(ctx context.Context, syncOnly bool) (*pipeline.Pipeli
 		return nil, err
 	}
 
-	return pipeline.New(ctx, source, mappers, o.destination)
+	var opts []pipeline.Option
+	if !syncOnly {
+		serverConfig, err := server.ConfigFromEnv()
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, pipeline.WithServerConfig(serverConfig))
+	}
+	return pipeline.New(ctx, source, mappers, o.destination, opts...)
 }

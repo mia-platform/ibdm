@@ -12,10 +12,12 @@ import (
 )
 
 var (
+	// ErrEnvVariablesNotValid reports environment variables ConfigFromEnv cannot use.
 	ErrEnvVariablesNotValid = errors.New("environment variables not valid")
 )
 
-type config struct {
+// envConfig holds the server settings read from the environment.
+type envConfig struct {
 	DisableStartupMessage bool   `env:"DISABLE_STARTUP_MESSAGE" envDefault:"true"`
 	HTTPHost              string `env:"HTTP_HOST" envDefault:"0.0.0.0"`
 	HTTPPort              int    `env:"HTTP_PORT" envDefault:"3000"`
@@ -23,22 +25,30 @@ type config struct {
 	MaxBodySize int64 `env:"HTTP_MAX_BODY_SIZE" envDefault:"4194304"`
 }
 
-func LoadServerConfig() (*config, error) {
-	var envVars config
+// ConfigFromEnv reads the configuration of the server from the HTTP_HOST, HTTP_PORT,
+// HTTP_MAX_BODY_SIZE and DISABLE_STARTUP_MESSAGE environment variables, with the defaults of
+// DefaultConfig. Every error matches ErrEnvVariablesNotValid.
+func ConfigFromEnv() (Config, error) {
+	var envVars envConfig
 	if err := env.Parse(&envVars); err != nil {
-		return nil, fmt.Errorf("%w: %s", ErrEnvVariablesNotValid, err.Error())
+		return Config{}, fmt.Errorf("%w: %s", ErrEnvVariablesNotValid, err.Error())
 	}
 
 	if err := validateEnvironmentVariables(&envVars); err != nil {
-		return nil, err
+		return Config{}, err
 	}
-	return &envVars, nil
+	return Config{
+		Host:                  envVars.HTTPHost,
+		Port:                  envVars.HTTPPort,
+		MaxBodySize:           envVars.MaxBodySize,
+		DisableStartupMessage: envVars.DisableStartupMessage,
+	}, nil
 }
 
-func validateEnvironmentVariables(envVars *config) error {
+func validateEnvironmentVariables(envVars *envConfig) error {
 	envError := make([]string, 0)
 
-	if envVars.HTTPPort < 0 || envVars.HTTPPort > 65535 {
+	if envVars.HTTPPort < 0 || envVars.HTTPPort > maxPort {
 		envError = append(envError, "HTTP_PORT is out of valid range (1-65535)")
 	}
 

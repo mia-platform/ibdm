@@ -6,62 +6,66 @@ package server
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestLoadEnvironmentVariables(t *testing.T) {
-	t.Run("Load environment variables", func(t *testing.T) {
-		t.Setenv("HTTP_PORT", "3000")
-		envVars, err := LoadServerConfig()
+func TestConfigFromEnv(t *testing.T) {
+	t.Run("defaults", func(t *testing.T) {
+		cfg, err := ConfigFromEnv()
 		require.NoError(t, err)
-		require.Equal(t, 3000, envVars.HTTPPort)
+		assert.Equal(t, DefaultConfig(), cfg)
 	})
 
-	t.Run("Load environment variables", func(t *testing.T) {
-		t.Setenv("HTTP_PORT", "655350")
-		_, err := LoadServerConfig()
-		require.Error(t, err)
-	})
-
-	t.Run("default body limit is 4 MiB", func(t *testing.T) {
-		envVars, err := LoadServerConfig()
-		require.NoError(t, err)
-		require.Equal(t, int64(4*1024*1024), envVars.MaxBodySize)
-	})
-
-	t.Run("custom body limit", func(t *testing.T) {
+	t.Run("every variable", func(t *testing.T) {
+		t.Setenv("HTTP_HOST", "127.0.0.1")
+		t.Setenv("HTTP_PORT", "8080")
 		t.Setenv("HTTP_MAX_BODY_SIZE", "26214400")
-		envVars, err := LoadServerConfig()
+		t.Setenv("DISABLE_STARTUP_MESSAGE", "false")
+
+		cfg, err := ConfigFromEnv()
 		require.NoError(t, err)
-		require.Equal(t, int64(26214400), envVars.MaxBodySize)
+		assert.Equal(t, Config{Host: "127.0.0.1", Port: 8080, MaxBodySize: 26214400}, cfg)
+	})
+
+	t.Run("port out of range", func(t *testing.T) {
+		t.Setenv("HTTP_PORT", "655350")
+		_, err := ConfigFromEnv()
+		require.ErrorIs(t, err, ErrEnvVariablesNotValid)
+		require.ErrorContains(t, err, "HTTP_PORT is out of valid range (1-65535)")
 	})
 
 	for _, value := range []string{"0", "-1", "large"} {
 		t.Run("invalid body limit "+value, func(t *testing.T) {
 			t.Setenv("HTTP_MAX_BODY_SIZE", value)
-			_, err := LoadServerConfig()
+			_, err := ConfigFromEnv()
 			require.ErrorIs(t, err, ErrEnvVariablesNotValid)
 		})
 	}
 }
-func TestLoadValidateEnvironmentVariables(t *testing.T) {
+
+func TestValidateEnvironmentVariables(t *testing.T) {
 	t.Parallel()
-	t.Run("Environment variables validation", func(t *testing.T) {
-		t.Parallel()
-		envVars := &config{HTTPPort: -1, MaxBodySize: 1}
-		err := validateEnvironmentVariables(envVars)
-		require.Error(t, err)
-	})
-	t.Run("Environment variables validation", func(t *testing.T) {
-		t.Parallel()
-		envVars := &config{HTTPPort: 655350, MaxBodySize: 1}
-		err := validateEnvironmentVariables(envVars)
-		require.Error(t, err)
-	})
-	t.Run("Environment variables validation", func(t *testing.T) {
-		t.Parallel()
-		envVars := &config{HTTPPort: 3000, MaxBodySize: 1}
-		err := validateEnvironmentVariables(envVars)
-		require.NoError(t, err)
-	})
+
+	testCases := map[string]struct {
+		envVars   envConfig
+		expectErr bool
+	}{
+		"negative port":     {envVars: envConfig{HTTPPort: -1, MaxBodySize: 1}, expectErr: true},
+		"port out of range": {envVars: envConfig{HTTPPort: 655350, MaxBodySize: 1}, expectErr: true},
+		"valid":             {envVars: envConfig{HTTPPort: 3000, MaxBodySize: 1}},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := validateEnvironmentVariables(&tc.envVars)
+			if tc.expectErr {
+				require.ErrorIs(t, err, ErrEnvVariablesNotValid)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }

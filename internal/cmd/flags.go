@@ -115,9 +115,11 @@ func (f *flags) toOptions(cmd *cobra.Command, args []string) (*options, error) {
 	if f.localOutput {
 		destination = writer.NewDestination(cmd.OutOrStdout())
 	} else {
-		var err error
-		destination, err = catalog.NewDestination()
+		cfg, err := catalog.ConfigFromEnv()
 		if err != nil {
+			return nil, err
+		}
+		if destination, err = catalog.NewDestination(cfg); err != nil {
 			return nil, err
 		}
 	}

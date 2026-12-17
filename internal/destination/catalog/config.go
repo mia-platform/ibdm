@@ -1,0 +1,179 @@
+// Copyright Mia srl
+// SPDX-License-Identifier: AGPL-3.0-only or Commercial
+
+package catalog
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+
+	"github.com/mia-platform/secret-go/secret"
+
+	"github.com/mia-platform/ibdm/internal/settings"
+	"github.com/mia-platform/ibdm/internal/tokensource/oauth2source"
+)
+
+// Authentication methods of the Catalog destination.
+const (
+	// AuthMethodNone sends no credentials.
+	AuthMethodNone = "none"
+	// AuthMethodClientCredentials uses the OAuth2 client credentials flow.
+	AuthMethodClientCredentials = "clientCredentials"
+	// AuthMethodPrivateKeyJWT authenticates the client with a JWT signed by its private key.
+	AuthMethodPrivateKeyJWT = "privateKeyJwt"
+)
+
+// DefaultDiscoveryPath is the path of the OIDC discovery document under the issuer.
+const DefaultDiscoveryPath = oauth2source.DefaultDiscoveryPath
+
+// JSON Pointers of the fields of the destination block in the configuration document, named by
+// Validate.
+const (
+	endpointPath       = "/destination/endpoint"
+	authPath           = "/destination/auth"
+	methodPath         = authPath + "/method"
+	clientIDPath       = authPath + "/clientId"
+	clientSecretPath   = authPath + "/clientSecret"
+	privateKeyPath     = authPath + "/privateKey"
+	tokenEndpointPath  = authPath + "/tokenEndpoint"
+	issuerPath         = authPath + "/issuer"
+	issuerMetadataPath = authPath + "/issuerMetadata"
+)
+
+// Messages of the errors returned by Validate. They never quote a value of the configuration.
+const (
+	msgRequired       = "required"
+	msgInvalidURL     = "not a valid URL"
+	msgUnknownMethod  = "must be " + AuthMethodNone + ", " + AuthMethodClientCredentials + " or " + AuthMethodPrivateKeyJWT
+	msgRequiredBy     = "required by "
+	msgNotUsedBy      = "not used by "
+	msgIssuerRequired = AuthMethodPrivateKeyJWT + " needs one of issuer, issuerMetadata or tokenEndpoint"
+)
+
+// Config is the configuration of the Catalog destination: the fields of the destination block of
+// the configuration document other than its type.
+type Config struct {
+	// Endpoint is the URL of the Catalog API that receives the items.
+	Endpoint string `json:"endpoint,omitempty"`
+	// Auth is how ibdm authenticates to the Catalog.
+	Auth Auth `json:"auth"`
+}
+
+// Auth is how ibdm authenticates to the Catalog. Method decides which of the other fields are
+// used: ClientID and ClientSecret, plus TokenEndpoint, for AuthMethodClientCredentials; ClientID
+// and PrivateKey, plus every field but ClientSecret, for AuthMethodPrivateKeyJWT; none of them for
+// AuthMethodNone.
+type Auth struct {
+	// Method is AuthMethodNone, AuthMethodClientCredentials or AuthMethodPrivateKeyJWT.
+	Method string `json:"method"`
+	// ClientID is the OAuth2 client identifier.
+	ClientID string `json:"clientId,omitempty"`
+	// ClientSecret is the OAuth2 client secret of the client credentials flow.
+	ClientSecret secret.Ref `json:"clientSecret"`
+	// TokenEndpoint is the token endpoint. For the client credentials flow it defaults to the
+	// /oauth/token path on the host of Endpoint; for private-key JWT it skips the OIDC discovery.
+	TokenEndpoint string `json:"tokenEndpoint,omitempty"`
+	// PrivateKey is the PEM private key that signs the client assertion of private-key JWT.
+	PrivateKey secret.Ref `json:"privateKey"`
+	// KeyID is the key ID (kid) of the private key; when empty it is derived from the key.
+	KeyID string `json:"keyId,omitempty"`
+	// Issuer is the OIDC issuer, used to discover the token endpoint and as the expected issuer.
+	Issuer string `json:"issuer,omitempty"`
+	// IssuerMetadata is the URL of the OIDC discovery document, fetched instead of the one derived
+	// from Issuer.
+	IssuerMetadata string `json:"issuerMetadata,omitempty"`
+	// Scope is the scope requested with the token.
+	Scope string `json:"scope,omitempty"`
+	// DiscoveryPath is the path of the OIDC discovery document under Issuer.
+	DiscoveryPath string `json:"discoveryPath"`
+}
+
+// DefaultConfig returns the defaults of Config: no credentials, and the standard discovery path.
+func DefaultConfig() Config {
+	return Config{
+		Auth: Auth{
+			Method:        AuthMethodNone,
+			DiscoveryPath: DefaultDiscoveryPath,
+		},
+	}
+}
+
+// Validate checks that the configuration has the fields its authentication method needs, and none
+// of the credentials of another method, and that its URLs parse. It reads the secrets, so they must
+// be resolved first. Every error matches settings.ErrMissingSetting or settings.ErrInvalidSetting
+// and carries a settings.FieldError naming the field.
+func (c Config) Validate() error {
+	errs := []error{validateURL(endpointPath, c.Endpoint, true)}
+	errs = append(errs, c.Auth.validate()...)
+	return errors.Join(append(errs,
+		validateURL(tokenEndpointPath, c.Auth.TokenEndpoint, false),
+		validateURL(issuerPath, c.Auth.Issuer, false),
+		validateURL(issuerMetadataPath, c.Auth.IssuerMetadata, false),
+	)...)
+}
+
+// validate checks the fields of the authentication method.
+func (a Auth) validate() []error {
+	switch a.Method {
+	case AuthMethodNone:
+		return []error{
+			notUsedBy(clientIDPath, a.ClientID != "", a.Method),
+			notUsedBy(clientSecretPath, !a.ClientSecret.IsZero(), a.Method),
+			notUsedBy(privateKeyPath, !a.PrivateKey.IsZero(), a.Method),
+		}
+	case AuthMethodClientCredentials:
+		return []error{
+			requiredBy(clientIDPath, a.ClientID == "", a.Method),
+			requiredBy(clientSecretPath, a.ClientSecret.Read() == "", a.Method),
+			notUsedBy(privateKeyPath, !a.PrivateKey.IsZero(), a.Method),
+		}
+	case AuthMethodPrivateKeyJWT:
+		errs := []error{
+			requiredBy(clientIDPath, a.ClientID == "", a.Method),
+			requiredBy(privateKeyPath, a.PrivateKey.Read() == "", a.Method),
+			notUsedBy(clientSecretPath, !a.ClientSecret.IsZero(), a.Method),
+		}
+		if a.Issuer == "" && a.IssuerMetadata == "" && a.TokenEndpoint == "" {
+			errs = append(errs, fieldError(settings.ErrMissingSetting, authPath, msgIssuerRequired))
+		}
+		return errs
+	default:
+		return []error{fieldError(settings.ErrInvalidSetting, methodPath, msgUnknownMethod)}
+	}
+}
+
+// validateURL checks that value is a URL; an empty value is accepted unless required.
+func validateURL(path, value string, required bool) error {
+	if value == "" {
+		if required {
+			return fieldError(settings.ErrMissingSetting, path, msgRequired)
+		}
+		return nil
+	}
+	if _, err := url.Parse(value); err != nil {
+		return fieldError(settings.ErrInvalidSetting, path, msgInvalidURL)
+	}
+	return nil
+}
+
+// requiredBy returns the error of a field that method needs and that is missing, or nil.
+func requiredBy(path string, missing bool, method string) error {
+	if !missing {
+		return nil
+	}
+	return fieldError(settings.ErrMissingSetting, path, msgRequiredBy+method)
+}
+
+// notUsedBy returns the error of a field that method does not use and that is set, or nil.
+func notUsedBy(path string, set bool, method string) error {
+	if !set {
+		return nil
+	}
+	return fieldError(settings.ErrInvalidSetting, path, msgNotUsedBy+method)
+}
+
+// fieldError returns an error matching sentinel about the field at path.
+func fieldError(sentinel error, path, message string) error {
+	return fmt.Errorf("%w: %w", sentinel, settings.FieldError{Path: path, Message: message})
+}

@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/server"
 )
 
 // DocumentVersion is the only version of the configuration document ibdm reads.
@@ -42,7 +43,7 @@ type Document struct {
 	// Destination is where the items are written.
 	Destination Destination `json:"destination"`
 	// Server is the HTTP server of run mode.
-	Server Server `json:"server"`
+	Server server.Config `json:"server"`
 	// Log configures the logging.
 	Log Log `json:"log"`
 }
@@ -106,7 +107,7 @@ func (l Log) LoggerLevel() logger.Level {
 func defaultDocument() Document {
 	return Document{
 		Destination: defaultDestination(),
-		Server:      defaultServer(),
+		Server:      server.DefaultConfig(),
 		Log:         defaultLog(),
 	}
 }

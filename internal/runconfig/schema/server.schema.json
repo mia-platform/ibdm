@@ -25,7 +25,7 @@
       "default": 4194304
     },
     "disableStartupMessage": {
-      "description": "Do not print the banner of the HTTP framework when the server starts.",
+      "description": "Log the addresses the server listens on at debug level instead of info level.",
       "type": "boolean",
       "default": true
     }

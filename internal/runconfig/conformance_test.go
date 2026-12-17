@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mia-platform/ibdm/internal/destination/catalog"
+	"github.com/mia-platform/ibdm/internal/server"
 	"github.com/mia-platform/ibdm/internal/settings"
 )
 
@@ -255,6 +257,37 @@ func TestDocumentConformsToSchema(t *testing.T) {
 	set := newSchemaSet(t, testIntegrations())
 	document := defaultDocument()
 	assertConformance(t, set, rootSchemaURL, set[rootSchemaURL], reflect.ValueOf(document), "")
+}
+
+// TestBlocksConformToSchema checks the schema of every block configured by the type of another
+// package against that type and its defaults.
+func TestBlocksConformToSchema(t *testing.T) {
+	t.Parallel()
+
+	set := newSchemaSet(t, testIntegrations())
+	testCases := map[string]struct {
+		url   string
+		value any
+	}{
+		"destination": {
+			url:   rootSchemaURL + ":destination",
+			value: Destination{Config: catalog.DefaultConfig()},
+		},
+		"server": {
+			url:   rootSchemaURL + ":server",
+			value: server.DefaultConfig(),
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			schema, ok := set[tc.url]
+			require.True(t, ok, "the schema of the %s block is registered", name)
+			assertConformance(t, set, tc.url, schema, reflect.ValueOf(tc.value), "/"+name)
+		})
+	}
 }
 
 func TestIntegrationsConformToSchema(t *testing.T) {

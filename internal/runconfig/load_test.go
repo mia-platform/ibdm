@@ -16,7 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mia-platform/ibdm/internal/destination/catalog"
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/server"
 	"github.com/mia-platform/ibdm/internal/settings"
 )
 
@@ -77,7 +79,7 @@ func TestLoadAppliesDefaultsAndResolvesSecrets(t *testing.T) {
 	assert.Empty(t, loaded.Warnings)
 	assert.Nil(t, loaded.Document.Source, "the source block is not kept once decoded")
 	assert.Equal(t, DocumentVersion, loaded.Document.Version)
-	assert.Equal(t, defaultServer(), loaded.Document.Server)
+	assert.Equal(t, server.DefaultConfig(), loaded.Document.Server)
 	assert.Equal(t, LogLevelInfo, loaded.Document.Log.Level)
 	assert.Equal(t, logger.INFO, loaded.Document.Log.LoggerLevel())
 	assert.Equal(t, DestinationTypeStdout, loaded.Document.Destination.Type)
@@ -130,19 +132,19 @@ func TestLoadEveryBlock(t *testing.T) {
 		Exclude:              &[]string{"teams"},
 		AllowSharedItemTypes: true,
 	}, loaded.Document.Mappings)
-	assert.Equal(t, Server{Host: "127.0.0.1", Port: 8080, MaxBodySize: 1024}, loaded.Document.Server)
+	assert.Equal(t, server.Config{Host: "127.0.0.1", Port: 8080, MaxBodySize: 1024}, loaded.Document.Server)
 	assert.Equal(t, logger.DEBUG, loaded.Document.Log.LoggerLevel())
 
 	destination := loaded.Document.Destination
 	assert.Equal(t, DestinationTypeCatalog, destination.Type)
 	assert.Equal(t, "https://catalog.example.com", destination.Endpoint)
-	assert.Equal(t, AuthMethodPrivateKeyJWT, destination.Auth.Method)
+	assert.Equal(t, catalog.AuthMethodPrivateKeyJWT, destination.Auth.Method)
 	assert.Equal(t, "my-client", destination.Auth.ClientID)
 	assert.Equal(t, testKeyValue, destination.Auth.PrivateKey.Read())
 	assert.Equal(t, "my-key", destination.Auth.KeyID)
 	assert.Equal(t, "https://auth.example.com/token", destination.Auth.TokenEndpoint)
 	assert.Equal(t, "catalog", destination.Auth.Scope)
-	assert.Equal(t, defaultDiscoveryPath, destination.Auth.DiscoveryPath)
+	assert.Equal(t, catalog.DefaultDiscoveryPath, destination.Auth.DiscoveryPath)
 
 	config, ok := loaded.Source.(*exampleConfig)
 	require.True(t, ok)

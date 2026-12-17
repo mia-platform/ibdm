@@ -50,7 +50,7 @@ type Server interface {
 var _ Server = &impServer{}
 
 type impServer struct {
-	config
+	config Config
 
 	appCtx    context.Context
 	webhook   *listener
@@ -66,24 +66,24 @@ var (
 	ErrInvalidRoute   = errors.New("invalid route")
 )
 
-// NewServer returns a Server configured from the environment. ctx is the application context:
-// webhook handlers receive a context derived from it, never one tied to the HTTP request.
-func NewServer(ctx context.Context) (Server, error) {
-	cfg, err := LoadServerConfig()
-	if err != nil {
+// NewServer returns a Server configured by cfg, which it validates first (see Config.Validate).
+// ctx is the application context: webhook handlers receive a context derived from it, never one
+// tied to the HTTP request.
+func NewServer(ctx context.Context, cfg Config) (Server, error) {
+	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 
-	return newServer(ctx, *cfg), nil
+	return newServer(ctx, cfg), nil
 }
 
 // newServer builds the server with its webhook listener and the status routes.
-func newServer(ctx context.Context, cfg config) *impServer {
+func newServer(ctx context.Context, cfg Config) *impServer {
 	log := logger.FromContext(ctx)
 
 	webhook := newListener(
 		webhookListenerName,
-		net.JoinHostPort(cfg.HTTPHost, strconv.Itoa(cfg.HTTPPort)),
+		net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 		log,
 		logger.RequestMiddlewareLogger(log, []string{statusRoutesPrefix}),
 		recoverPanic,
@@ -186,7 +186,7 @@ func (s *impServer) Start() error {
 
 	log := logger.FromContext(s.appCtx).WithName(serverLoggerName)
 	for _, l := range s.listeners {
-		if s.DisableStartupMessage {
+		if s.config.DisableStartupMessage {
 			log.Debug("server listening", "listener", l.name, "address", l.boundAddr())
 			continue
 		}

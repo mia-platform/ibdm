@@ -49,18 +49,40 @@ type Pipeline struct {
 	gracePeriod time.Duration
 }
 
+// Option changes how New builds a Pipeline.
+type Option func(*Pipeline)
+
+// WithServerConfig sets the configuration of the HTTP server that Start runs. Without it the
+// server uses server.DefaultConfig.
+func WithServerConfig(cfg server.Config) Option {
+	return func(p *Pipeline) {
+		p.serverCreator = newServerCreator(cfg)
+	}
+}
+
+// newServerCreator returns the function building the server of Start from cfg.
+func newServerCreator(cfg server.Config) func(ctx context.Context) (server.Server, error) {
+	return func(ctx context.Context) (server.Server, error) {
+		return server.NewServer(ctx, cfg)
+	}
+}
+
 // New wires together the given source, mappers, and destination into a Pipeline.
 // mappers groups the mappings by data type. Every mapping registered for a type
 // renders each emission of that type, in slice order.
-func New(ctx context.Context, src any, mappers map[string][]DataMapper, destination destination.Sender) (*Pipeline, error) {
-	return &Pipeline{
+func New(ctx context.Context, src any, mappers map[string][]DataMapper, destination destination.Sender, opts ...Option) (*Pipeline, error) {
+	pipeline := &Pipeline{
 		source:        src,
 		mappers:       mappers,
 		mapperTypes:   mappingExtras(mappers),
 		destination:   destination,
-		serverCreator: server.NewServer,
+		serverCreator: newServerCreator(server.DefaultConfig()),
 		gracePeriod:   gracePeriod,
-	}, nil
+	}
+	for _, opt := range opts {
+		opt(pipeline)
+	}
+	return pipeline, nil
 }
 
 // mappingExtras builds the configuration handed to sources: for every type, the

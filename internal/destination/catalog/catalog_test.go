@@ -19,8 +19,6 @@ import (
 	"testing"
 	"time"
 
-	lestrratjwk "github.com/lestrrat-go/jwx/v3/jwk"
-
 	"github.com/caarlos0/env/v11"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -57,16 +55,17 @@ func encodePKCS8PEM(t *testing.T, key *rsa.PrivateKey) string {
 	return string(pem.EncodeToMemory(block))
 }
 
+// TestInitialization builds the destination from the environment, as the CLI does.
 func TestInitialization(t *testing.T) {
 	t.Run("without envs", func(t *testing.T) {
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, env.VarIsNotSetError{Key: "MIA_CATALOG_ENDPOINT"})
 		assert.Nil(t, dest)
 	})
 
 	t.Run("with required env", func(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		require.NoError(t, err)
 		catalogDestination, ok := dest.(*catalogDestination)
 		require.True(t, ok)
@@ -81,7 +80,7 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
 		t.Setenv("MIA_CATALOG_CLIENT_ID", "client-id")
 		t.Setenv("MIA_CATALOG_CLIENT_SECRET", "client-secret")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.NoError(t, err)
 		catalogDestination, ok := dest.(*catalogDestination)
 		require.True(t, ok)
@@ -97,7 +96,7 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_CLIENT_ID", "client-id")
 		t.Setenv("MIA_CATALOG_CLIENT_SECRET", "client-secret")
 		t.Setenv("MIA_CATALOG_AUTH_ENDPOINT", "http://localhost:8081/custom/auth")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.NoError(t, err)
 		catalogDestination, ok := dest.(*catalogDestination)
 		require.True(t, ok)
@@ -110,7 +109,7 @@ func TestInitialization(t *testing.T) {
 
 	t.Run("with invalid endpoint URL", func(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://%41:8080/") // invalid URL
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, url.EscapeError("%41"))
 		assert.Nil(t, dest)
 	})
@@ -118,7 +117,7 @@ func TestInitialization(t *testing.T) {
 	t.Run("missing secret with client id", func(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
 		t.Setenv("MIA_CATALOG_CLIENT_ID", "client-id")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, errMissingClientSecret)
 		assert.Nil(t, dest)
 	})
@@ -126,7 +125,7 @@ func TestInitialization(t *testing.T) {
 	t.Run("missing secret with client id", func(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
 		t.Setenv("MIA_CATALOG_CLIENT_SECRET", "client-secret")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, errMissingClientID)
 		assert.Nil(t, dest)
 	})
@@ -134,7 +133,7 @@ func TestInitialization(t *testing.T) {
 	t.Run("invalid auth endpoint", func(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
 		t.Setenv("MIA_CATALOG_AUTH_ENDPOINT", "http://%41:8080/") // invalid URL
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, url.EscapeError("%41"))
 		assert.Nil(t, dest)
 	})
@@ -142,7 +141,7 @@ func TestInitialization(t *testing.T) {
 	t.Run("invalid issuer", func(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
 		t.Setenv("MIA_CATALOG_ISSUER", "http://%41:8080/") // invalid URL
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, url.EscapeError("%41"))
 		assert.Nil(t, dest)
 	})
@@ -150,7 +149,7 @@ func TestInitialization(t *testing.T) {
 	t.Run("invalid issuer metadata", func(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
 		t.Setenv("MIA_CATALOG_ISSUER_METADATA", "http://%41:8080/") // invalid URL
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, url.EscapeError("%41"))
 		assert.Nil(t, dest)
 	})
@@ -158,7 +157,7 @@ func TestInitialization(t *testing.T) {
 	t.Run("invalid token endpoint", func(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
 		t.Setenv("MIA_CATALOG_TOKEN_ENDPOINT", "http://%41:8080/") // invalid URL
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, url.EscapeError("%41"))
 		assert.Nil(t, dest)
 	})
@@ -171,13 +170,13 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_CLIENT_ID", "client-id")
 		t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", keyPath)
 		t.Setenv("MIA_CATALOG_ISSUER", "http://localhost:8081/issuer")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		require.NoError(t, err)
 		catalogDestination, ok := dest.(*catalogDestination)
 		require.True(t, ok)
 
 		assert.Equal(t, "client-id", catalogDestination.ClientID)
-		assert.Equal(t, keyPath, catalogDestination.PrivateKeyPath)
+		assert.Equal(t, DefaultDiscoveryPath, catalogDestination.DiscoveryPath)
 		assert.Empty(t, catalogDestination.ClientSecret)
 		assert.Equal(t, "http://localhost:8081/issuer", catalogDestination.Issuer)
 		// AuthEndpoint keeps its client-credentials default even in private-key mode, where it is
@@ -194,7 +193,7 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
 		t.Setenv("MIA_CATALOG_CLIENT_ID", "client-id")
 		t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", keyPath)
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, errMissingIssuerConfig)
 		assert.Nil(t, dest)
 	})
@@ -208,7 +207,7 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", keyPath)
 		t.Setenv("MIA_CATALOG_ISSUER", "http://localhost:8081/issuer")
 		t.Setenv("MIA_CATALOG_CUSTOM_SCOPE", "organization:custom")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		require.NoError(t, err)
 		catalogDestination, ok := dest.(*catalogDestination)
 		require.True(t, ok)
@@ -224,7 +223,7 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_CLIENT_ID", "client-id")
 		t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", keyPath)
 		t.Setenv("MIA_CATALOG_ISSUER", "http://localhost:8081/issuer")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		require.NoError(t, err)
 		catalogDestination, ok := dest.(*catalogDestination)
 		require.True(t, ok)
@@ -242,7 +241,7 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", keyPath)
 		t.Setenv("MIA_CATALOG_ISSUER_METADATA", "http://localhost:8081/custom/metadata")
 		t.Setenv("MIA_CATALOG_TOKEN_ENDPOINT", "http://localhost:8081/custom/token")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		require.NoError(t, err)
 		catalogDestination, ok := dest.(*catalogDestination)
 		require.True(t, ok)
@@ -256,7 +255,7 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_CLIENT_ID", "client-id")
 		t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", filepath.Join(t.TempDir(), "does-not-exist.pem"))
 		t.Setenv("MIA_CATALOG_ISSUER", "http://localhost:8081/issuer")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorContains(t, err, "cannot read private key from")
 		assert.Nil(t, dest)
 	})
@@ -265,7 +264,7 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_ENDPOINT", "http://localhost:8080/custom-catalog")
 		t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", "fictional-private-key-path")
 		t.Setenv("MIA_CATALOG_ISSUER", "http://localhost:8081/issuer")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, errMissingClientIDForPrivKey)
 		assert.Nil(t, dest)
 	})
@@ -275,7 +274,7 @@ func TestInitialization(t *testing.T) {
 		t.Setenv("MIA_CATALOG_CLIENT_ID", "client-id")
 		t.Setenv("MIA_CATALOG_CLIENT_SECRET", "client-secret")
 		t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", "fictional-private-key-path")
-		dest, err := NewDestination()
+		dest, err := newDestinationFromEnv()
 		assert.ErrorIs(t, err, errPrivateKeyWithClientSecret)
 		assert.Nil(t, dest)
 	})
@@ -577,15 +576,15 @@ func TestClientCredentialFlow(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// newTestPrivateKeyFor wraps key into a jwk.Keys usable as catalogDestination.keys, to be used as
-// fictional test material. It is never used outside of this test file.
+// newTestPrivateKeyFor builds the jwk.Keys of key, as NewDestination does from a PEM key, usable as
+// catalogDestination.keys. key is fictional test material, never used outside of this test file.
 func newTestPrivateKeyFor(t *testing.T, key *rsa.PrivateKey) *jwk.Keys {
 	t.Helper()
 
-	jwkKey, err := lestrratjwk.Import(key)
+	keys, err := jwk.LoadKeys([]byte(encodePKCS8PEM(t, key)), "")
 	require.NoError(t, err)
 
-	return &jwk.Keys{PrivateKey: jwkKey}
+	return keys
 }
 
 // TestPrivateKeyJWTFlowWithExplicitTokenEndpoint verifies that a catalogDestination configured
@@ -885,7 +884,7 @@ func TestPrivateKeyJWTFlowThroughNewDestination(t *testing.T) {
 	t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", keyPath)
 	t.Setenv("MIA_CATALOG_ISSUER", testServer.URL)
 
-	dest, err := NewDestination()
+	dest, err := newDestinationFromEnv()
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 1*time.Second)
