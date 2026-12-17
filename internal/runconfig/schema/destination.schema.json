@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:destination",
+  "title": "Destination",
+  "description": "Where ibdm writes the items: the Mia-Platform Catalog, or the standard output.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "description": "catalog sends the items to the Mia-Platform Catalog; stdout writes them to the standard output and takes no other field.",
+      "type": "string",
+      "enum": [
+        "catalog",
+        "stdout"
+      ]
+    },
+    "endpoint": {
+      "description": "The base URL of the Mia-Platform Catalog API.",
+      "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+    },
+    "auth": {
+      "$ref": "#/$defs/catalogAuth"
+    }
+  },
+  "required": [
+    "type"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "catalog"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "endpoint"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "stdout"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "endpoint": false,
+          "auth": false
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "catalogAuth": {
+      "description": "How ibdm authenticates to the Catalog.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "description": "none sends no credentials; clientCredentials uses the OAuth2 client credentials flow; privateKeyJwt authenticates the client with a JWT signed by its private key.",
+          "type": "string",
+          "enum": [
+            "none",
+            "clientCredentials",
+            "privateKeyJwt"
+          ],
+          "default": "none"
+        },
+        "clientId": {
+          "description": "The OAuth2 client identifier.",
+          "type": "string",
+          "minLength": 1
+        },
+        "clientSecret": {
+          "description": "The OAuth2 client secret (clientCredentials).",
+          "$ref": "urn:ibdm:config:v1#/$defs/secret"
+        },
+        "tokenEndpoint": {
+          "description": "The token endpoint. For clientCredentials it defaults to the /oauth/token path on the host of the endpoint; for privateKeyJwt it skips the OIDC discovery.",
+          "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+        },
+        "privateKey": {
+          "description": "The PEM private key that signs the client assertion (privateKeyJwt), usually a file reference.",
+          "$ref": "urn:ibdm:config:v1#/$defs/secret"
+        },
+        "keyId": {
+          "description": "The key ID (kid) of the private key (privateKeyJwt). When omitted it is derived from the key.",
+          "type": "string",
+          "minLength": 1
+        },
+        "issuer": {
+          "description": "The OIDC issuer, used to discover the token endpoint and as the expected issuer (privateKeyJwt).",
+          "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+        },
+        "issuerMetadata": {
+          "description": "The URL of the OIDC discovery document, fetched instead of the one derived from issuer (privateKeyJwt).",
+          "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+        },
+        "scope": {
+          "description": "The scope requested with the token (privateKeyJwt).",
+          "type": "string",
+          "minLength": 1
+        },
+        "discoveryPath": {
+          "description": "The path of the OIDC discovery document under issuer (privateKeyJwt).",
+          "type": "string",
+          "minLength": 1,
+          "default": ".well-known/openid-configuration"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "none"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "clientId": false,
+              "clientSecret": false,
+              "tokenEndpoint": false,
+              "privateKey": false,
+              "keyId": false,
+              "issuer": false,
+              "issuerMetadata": false,
+              "scope": false,
+              "discoveryPath": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "clientCredentials"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "clientId",
+              "clientSecret"
+            ],
+            "properties": {
+              "privateKey": false,
+              "keyId": false,
+              "issuer": false,
+              "issuerMetadata": false,
+              "scope": false,
+              "discoveryPath": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "privateKeyJwt"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "clientId",
+              "privateKey"
+            ],
+            "properties": {
+              "clientSecret": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

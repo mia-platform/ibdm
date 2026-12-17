@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:mappings",
+  "title": "Mappings",
+  "description": "The mappings ibdm applies to the data of the source: external mapping files, and a selection of the mappings built into ibdm. Without include, the built-in mappings selected by default are used.",
+  "type": "object",
+  "properties": {
+    "files": {
+      "description": "External mapping files or directories of mapping files, always loaded in full.",
+      "type": "array",
+      "items": {
+        "$ref": "urn:ibdm:config:v1#/$defs/absolutePath"
+      },
+      "uniqueItems": true
+    },
+    "include": {
+      "description": "The built-in mappings to use, by name, or [\"all\"] for every one of the integration.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "if": {
+        "contains": {
+          "const": "all"
+        }
+      },
+      "then": {
+        "maxItems": 1
+      }
+    },
+    "exclude": {
+      "description": "Built-in mappings removed from the ones include selects, by name.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "if": {
+          "const": "all"
+        },
+        "then": false
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "allowSharedItemTypes": {
+      "description": "Allow several mappings to produce items of the same item type.",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "additionalProperties": false
+}
