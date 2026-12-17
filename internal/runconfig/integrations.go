@@ -3,10 +3,71 @@
 
 package runconfig
 
+import (
+	"context"
+	"fmt"
+
+	"github.com/mia-platform/ibdm/internal/settings"
+	"github.com/mia-platform/ibdm/internal/source/jenkins"
+)
+
 // builtinIntegrations returns the integrations ibdm supports, one entry per source package that
 // can be configured from a document. The list is written out here rather than filled by the
 // sources themselves, so that every integration is visible in one place and tests can use their
 // own list.
 func builtinIntegrations() []Integration {
-	return []Integration{}
+	return []Integration{
+		withTypedConfig(Integration{
+			Name:         "jenkins",
+			Description:  "Jenkins integration",
+			SupportsSync: true,
+			Schema:       jenkins.ConfigSchema,
+		}, jenkins.DefaultConfig, jenkins.Config.Validate, func(_ context.Context, cfg jenkins.Config) (*jenkins.Source, error) {
+			return jenkins.NewSource(cfg)
+		}),
+	}
+}
+
+// withTypedConfig completes integration with the typed functions of its source package: defaults
+// returns the default configuration, validate checks it for a mode and build constructs the source.
+// The configuration the returned functions receive is the *C that NewConfig returns; on error, New
+// returns a nil source rather than a typed nil.
+func withTypedConfig[C, S any](
+	integration Integration,
+	defaults func() C,
+	validate func(C, settings.Mode) error,
+	build func(context.Context, C) (S, error),
+) Integration {
+	integration.NewConfig = func() any {
+		cfg := defaults()
+		return &cfg
+	}
+	integration.Validate = func(cfg any, mode settings.Mode) error {
+		typed, err := typedConfig[C](integration.Name, cfg)
+		if err != nil {
+			return err
+		}
+		return validate(*typed, mode)
+	}
+	integration.New = func(ctx context.Context, cfg any) (any, error) {
+		typed, err := typedConfig[C](integration.Name, cfg)
+		if err != nil {
+			return nil, err
+		}
+		src, err := build(ctx, *typed)
+		if err != nil {
+			return nil, err
+		}
+		return src, nil
+	}
+	return integration
+}
+
+// typedConfig returns cfg as the *C the integration named name works with.
+func typedConfig[C any](name string, cfg any) (*C, error) {
+	typed, ok := cfg.(*C)
+	if !ok || typed == nil {
+		return nil, fmt.Errorf("%w: %s: unexpected configuration %T", errInvalidIntegration, name, cfg)
+	}
+	return typed, nil
 }

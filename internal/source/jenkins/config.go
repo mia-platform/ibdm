@@ -4,99 +4,132 @@
 package jenkins
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/caarlos0/env/v11"
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
-var (
-	// ErrMissingEnvVariable reports missing mandatory environment variables.
-	ErrMissingEnvVariable = errors.New("missing environment variable")
-	// ErrInvalidEnvVariable reports malformed environment variable values.
-	ErrInvalidEnvVariable = errors.New("invalid environment value")
-)
+// ConfigSchema is the JSON Schema (draft 2020-12) of the source block of the configuration
+// document that selects the Jenkins integration.
+//
+//go:embed config.schema.json
+var ConfigSchema []byte
 
+// DefaultHTTPTimeout is the default timeout of every request to the controller.
+const DefaultHTTPTimeout = 30 * time.Second
+
+// JSON Pointers of the fields of the source block in the configuration document, named by
+// Validate.
 const (
-	urlEnvName      = "JENKINS_URL"
-	usernameEnvName = "JENKINS_USERNAME"
-	apiTokenEnvName = "JENKINS_API_TOKEN"
-	timeoutEnvName  = "JENKINS_HTTP_TIMEOUT"
+	connectionPath  = "/source/connection"
+	authMethodPath  = connectionPath + "/authMethod"
+	urlPath         = connectionPath + "/parameters/url"
+	usernamePath    = connectionPath + "/parameters/username"
+	apiTokenPath    = connectionPath + "/secrets/api-token"
+	httpTimeoutPath = "/source/httpTimeout"
 )
 
-// config holds the environment-driven Jenkins settings.
-type config struct {
-	URL         string        `env:"JENKINS_URL"`
-	Username    string        `env:"JENKINS_USERNAME"`
-	APIToken    string        `env:"JENKINS_API_TOKEN"`
-	HTTPTimeout time.Duration `env:"JENKINS_HTTP_TIMEOUT" envDefault:"30s"`
+// Messages of the errors returned by Validate. They never quote a value of the configuration.
+const (
+	msgRequired         = "required"
+	msgUnknownMethod    = "must be " + AuthMethodAPIToken
+	msgInvalidURL       = "not a valid URL"
+	msgURLScheme        = "must use the http or https scheme"
+	msgURLHost          = "must include a host"
+	msgURLUser          = "must not include user information"
+	msgURLQuery         = "must not include a query or a fragment"
+	msgPositiveDuration = "must be a positive duration"
+)
+
+// Config is the configuration of the Jenkins source: the fields of the source block of the
+// configuration document other than its type.
+type Config struct {
+	// Connection is the controller and the credentials ibdm reads it with.
+	Connection Connection `json:"connection"`
+	// HTTPTimeout is the timeout of every request to the controller.
+	HTTPTimeout settings.Duration `json:"httpTimeout"`
 }
 
-// loadConfigFromEnv parses the JENKINS_* environment variables into a config, validates it and
-// normalises the controller URL by removing any trailing slash.
-func loadConfigFromEnv() (config, error) {
-	cfg, err := env.ParseAs[config]()
-	if err != nil {
-		return config{}, fmt.Errorf("%w: %w", ErrInvalidEnvVariable, err)
+// DefaultConfig returns the defaults of Config.
+func DefaultConfig() Config {
+	return Config{
+		HTTPTimeout: settings.Duration(DefaultHTTPTimeout),
 	}
-
-	if err := cfg.validate(); err != nil {
-		return config{}, err
-	}
-
-	cfg.URL = strings.TrimRight(cfg.URL, "/")
-	return cfg, nil
 }
 
-// validate checks that the required fields are set and that the controller URL and the HTTP
-// timeout are usable.
-func (c config) validate() error {
-	missing := make([]string, 0)
-	if c.URL == "" {
-		missing = append(missing, urlEnvName)
+// Validate checks that the configuration has every field the source needs and that the controller
+// URL and the HTTP timeout are usable. The source only syncs, so its rules are the same in every
+// mode. It reads the secrets, so they must be resolved first. Every error matches
+// settings.ErrMissingSetting or settings.ErrInvalidSetting and carries a settings.FieldError naming
+// the field.
+func (c Config) Validate(_ settings.Mode) error {
+	var errs []error
+	if c.Connection.AuthMethod != AuthMethodAPIToken {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, authMethodPath, msgUnknownMethod))
 	}
-	if c.Username == "" {
-		missing = append(missing, usernameEnvName)
+	if c.Connection.Parameters.URL == "" {
+		errs = append(errs, fieldError(settings.ErrMissingSetting, urlPath, msgRequired))
+	} else if message := urlProblem(c.Connection.Parameters.URL); message != "" {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, urlPath, message))
 	}
-	if c.APIToken == "" {
-		missing = append(missing, apiTokenEnvName)
+	if c.Connection.Parameters.Username == "" {
+		errs = append(errs, fieldError(settings.ErrMissingSetting, usernamePath, msgRequired))
 	}
-	if len(missing) > 0 {
-		return fmt.Errorf("%w: %s", ErrMissingEnvVariable, strings.Join(missing, ", "))
+	if c.Connection.Secrets.APIToken.Read() == "" {
+		errs = append(errs, fieldError(settings.ErrMissingSetting, apiTokenPath, msgRequired))
 	}
-
-	if err := validateURL(c.URL); err != nil {
-		return err
+	if c.HTTPTimeout.Std() <= 0 {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, httpTimeoutPath, msgPositiveDuration))
 	}
-
-	if c.HTTPTimeout <= 0 {
-		return fmt.Errorf("%w: %s must be a positive duration", ErrInvalidEnvVariable, timeoutEnvName)
-	}
-
-	return nil
+	return errors.Join(errs...)
 }
 
-// validateURL accepts only absolute http or https URLs with a host, without user information,
-// query or fragment: the controller URL is the prefix of every API request.
-func validateURL(rawURL string) error {
+// resolve returns the settings the source works with. The configuration must be valid and its
+// secrets resolved.
+func (c Config) resolve() sourceSettings {
+	return sourceSettings{
+		URL:         strings.TrimRight(c.Connection.Parameters.URL, "/"),
+		Username:    c.Connection.Parameters.Username,
+		APIToken:    c.Connection.Secrets.APIToken.Read(),
+		HTTPTimeout: c.HTTPTimeout.Std(),
+	}
+}
+
+// sourceSettings are the settings the source works with.
+type sourceSettings struct {
+	// URL is the controller URL without trailing slash.
+	URL         string
+	Username    string
+	APIToken    string
+	HTTPTimeout time.Duration
+}
+
+// urlProblem returns what is wrong with rawURL as a controller URL, or the empty string. The
+// controller URL is the prefix of every API request, so it must be an absolute http or https URL
+// with a host, without user information, query or fragment.
+func urlProblem(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return fmt.Errorf("%w: %s is not a valid URL", ErrInvalidEnvVariable, urlEnvName)
-	}
-
 	switch {
+	case err != nil:
+		return msgInvalidURL
 	case parsed.Scheme != "http" && parsed.Scheme != "https":
-		return fmt.Errorf("%w: %s must use the http or https scheme", ErrInvalidEnvVariable, urlEnvName)
+		return msgURLScheme
 	case parsed.Host == "":
-		return fmt.Errorf("%w: %s must include a host", ErrInvalidEnvVariable, urlEnvName)
+		return msgURLHost
 	case parsed.User != nil:
-		return fmt.Errorf("%w: %s must not include user information", ErrInvalidEnvVariable, urlEnvName)
+		return msgURLUser
 	case parsed.RawQuery != "" || parsed.Fragment != "":
-		return fmt.Errorf("%w: %s must not include a query or a fragment", ErrInvalidEnvVariable, urlEnvName)
+		return msgURLQuery
 	}
+	return ""
+}
 
-	return nil
+// fieldError returns an error matching sentinel about the field at path.
+func fieldError(sentinel error, path, message string) error {
+	return fmt.Errorf("%w: %w", sentinel, settings.FieldError{Path: path, Message: message})
 }

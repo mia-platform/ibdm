@@ -4,148 +4,259 @@
 package jenkins
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/mia-platform/secret-go/secret"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
-func TestLoadConfigFromEnv(t *testing.T) {
-	// No t.Parallel(): the test uses t.Setenv.
-	validEnv := map[string]string{
-		urlEnvName:      "https://ci.example.com",
-		usernameEnvName: "my-user",
-		apiTokenEnvName: "my-api-token",
+// testSecret returns a secret.Ref holding value, as a plain string in a document decodes to.
+func testSecret(t *testing.T, value string) secret.Ref {
+	t.Helper()
+
+	data, err := json.Marshal(value)
+	require.NoError(t, err)
+	var ref secret.Ref
+	require.NoError(t, json.Unmarshal(data, &ref))
+	return ref
+}
+
+// testConfig returns a valid configuration reaching the controller at url.
+func testConfig(t *testing.T, url string) Config {
+	t.Helper()
+
+	cfg := DefaultConfig()
+	cfg.Connection = Connection{
+		AuthMethod: AuthMethodAPIToken,
+		Parameters: ConnectionParameters{URL: url, Username: testUsername},
+		Secrets:    ConnectionSecrets{APIToken: testSecret(t, testAPIToken)},
 	}
+	return cfg
+}
+
+// decodeConfig decodes document, a source block without its type, over the defaults and resolves
+// its secrets, as the configuration loader does.
+func decodeConfig(t *testing.T, document string) Config {
+	t.Helper()
+
+	cfg := decodeConfigWithoutResolving(t, document)
+	require.NoError(t, settings.ResolveSecrets(&cfg))
+	return cfg
+}
+
+// decodeConfigWithoutResolving decodes document over the defaults without reading its secrets.
+func decodeConfigWithoutResolving(t *testing.T, document string) Config {
+	t.Helper()
+
+	cfg := DefaultConfig()
+	require.NoError(t, settings.DecodeStrict([]byte(document), &cfg))
+	return cfg
+}
+
+func TestDefaultConfig(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, Config{HTTPTimeout: settings.Duration(30 * time.Second)}, DefaultConfig())
+}
+
+func TestConfigFromDocument(t *testing.T) {
+	t.Parallel()
+
+	tokenFile := filepath.Join(t.TempDir(), "api-token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte("my-file-api-token\n"), 0o600))
+	tokenFileJSON, err := json.Marshal(tokenFile)
+	require.NoError(t, err)
 
 	testCases := map[string]struct {
-		envVars        map[string]string
-		expectedErr    error
-		expectedMsg    string
-		expectedConfig config
+		document         string
+		expectedSettings sourceSettings
 	}{
-		"required variables set": {
-			envVars: validEnv,
-			expectedConfig: config{
+		"defaults": {
+			document: `{
+				"connection": {
+					"authMethod": "api-token",
+					"parameters": {"url": "https://ci.example.com", "username": "my-user"},
+					"secrets": {"api-token": "my-api-token"}
+				}
+			}`,
+			expectedSettings: sourceSettings{
 				URL:         "https://ci.example.com",
 				Username:    "my-user",
 				APIToken:    "my-api-token",
 				HTTPTimeout: 30 * time.Second,
 			},
 		},
-		"url with path and trailing slash": {
-			envVars: map[string]string{
-				urlEnvName:      "http://ci.example.com:8080/jenkins/",
-				usernameEnvName: "my-user",
-				apiTokenEnvName: "my-api-token",
-				timeoutEnvName:  "10s",
-			},
-			expectedConfig: config{
+		"url with path and trailing slash, timeout and registry metadata": {
+			document: `{
+				"connection": {
+					"id": "019f1cb8-0000-7000-8000-000000000001",
+					"name": "jenkins-my-org",
+					"title": "Jenkins of my-org",
+					"description": "The controller of my-org",
+					"template": "019f1cb8-0000-7000-8000-000000000002",
+					"authMethod": "api-token",
+					"parameters": {"url": "http://ci.example.com:8080/jenkins/", "username": "my-user"},
+					"secrets": {"api-token": "my-api-token"}
+				},
+				"httpTimeout": "10s"
+			}`,
+			expectedSettings: sourceSettings{
 				URL:         "http://ci.example.com:8080/jenkins",
 				Username:    "my-user",
 				APIToken:    "my-api-token",
 				HTTPTimeout: 10 * time.Second,
 			},
 		},
-		"all missing": {
-			envVars:     map[string]string{},
-			expectedErr: ErrMissingEnvVariable,
-			expectedMsg: "JENKINS_URL, JENKINS_USERNAME, JENKINS_API_TOKEN",
-		},
-		"missing token": {
-			envVars:     map[string]string{urlEnvName: "https://ci.example.com", usernameEnvName: "my-user"},
-			expectedErr: ErrMissingEnvVariable,
-			expectedMsg: apiTokenEnvName,
-		},
-		"unsupported scheme": {
-			envVars:     map[string]string{urlEnvName: "ftp://ci.example.com", usernameEnvName: "my-user", apiTokenEnvName: "my-api-token"},
-			expectedErr: ErrInvalidEnvVariable,
-			expectedMsg: "scheme",
-		},
-		"relative url": {
-			envVars:     map[string]string{urlEnvName: "ci.example.com", usernameEnvName: "my-user", apiTokenEnvName: "my-api-token"},
-			expectedErr: ErrInvalidEnvVariable,
-		},
-		"url without host": {
-			envVars:     map[string]string{urlEnvName: "https:///jenkins", usernameEnvName: "my-user", apiTokenEnvName: "my-api-token"},
-			expectedErr: ErrInvalidEnvVariable,
-			expectedMsg: "host",
-		},
-		"url with user information": {
-			envVars:     map[string]string{urlEnvName: "https://someone@ci.example.com", usernameEnvName: "my-user", apiTokenEnvName: "my-api-token"},
-			expectedErr: ErrInvalidEnvVariable,
-			expectedMsg: "user information",
-		},
-		"url with query": {
-			envVars:     map[string]string{urlEnvName: "https://ci.example.com?a=b", usernameEnvName: "my-user", apiTokenEnvName: "my-api-token"},
-			expectedErr: ErrInvalidEnvVariable,
-			expectedMsg: "query",
-		},
-		"unparsable url": {
-			envVars:     map[string]string{urlEnvName: "https://ci.example.com/%zz", usernameEnvName: "my-user", apiTokenEnvName: "my-api-token"},
-			expectedErr: ErrInvalidEnvVariable,
-		},
-		"invalid timeout": {
-			envVars:     map[string]string{urlEnvName: "https://ci.example.com", usernameEnvName: "my-user", apiTokenEnvName: "my-api-token", timeoutEnvName: "soon"},
-			expectedErr: ErrInvalidEnvVariable,
-		},
-		"non positive timeout": {
-			envVars:     map[string]string{urlEnvName: "https://ci.example.com", usernameEnvName: "my-user", apiTokenEnvName: "my-api-token", timeoutEnvName: "0s"},
-			expectedErr: ErrInvalidEnvVariable,
-			expectedMsg: timeoutEnvName,
+		"api token read from a file": {
+			document: `{
+				"connection": {
+					"authMethod": "api-token",
+					"parameters": {"url": "https://ci.example.com", "username": "my-user"},
+					"secrets": {"api-token": {"type": "file", "path": ` + string(tokenFileJSON) + `}}
+				}
+			}`,
+			expectedSettings: sourceSettings{
+				URL:         "https://ci.example.com",
+				Username:    "my-user",
+				APIToken:    "my-file-api-token",
+				HTTPTimeout: 30 * time.Second,
+			},
 		},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			for _, key := range []string{urlEnvName, usernameEnvName, apiTokenEnvName, timeoutEnvName} {
-				t.Setenv(key, "")
-			}
-			for key, value := range tc.envVars {
-				t.Setenv(key, value)
-			}
+			t.Parallel()
 
-			cfg, err := loadConfigFromEnv()
-			if tc.expectedErr != nil {
-				require.ErrorIs(t, err, tc.expectedErr)
-				assert.ErrorContains(t, err, tc.expectedMsg)
-				assert.NotContains(t, err.Error(), "my-api-token")
-				return
-			}
-
-			require.NoError(t, err)
-			assert.Equal(t, tc.expectedConfig, cfg)
+			cfg := decodeConfig(t, tc.document)
+			require.NoError(t, cfg.Validate(settings.ModeSync))
+			assert.Equal(t, tc.expectedSettings, cfg.resolve())
 		})
 	}
 }
 
-func TestNewSource(t *testing.T) {
-	// No t.Parallel(): the test uses t.Setenv.
-	t.Run("valid configuration", func(t *testing.T) {
-		t.Setenv(urlEnvName, "https://CI.example.com:443/")
-		t.Setenv(usernameEnvName, "my-user")
-		t.Setenv(apiTokenEnvName, "my-api-token")
-		t.Setenv(timeoutEnvName, "")
+func TestConfigValidate(t *testing.T) {
+	t.Parallel()
 
-		src, err := NewSource()
-		require.NoError(t, err)
-		require.NotNil(t, src)
-		assert.Equal(t, "https://CI.example.com:443", src.client.baseURL)
-		assert.Equal(t, controllerRef{key: "ci.example.com", url: "https://CI.example.com:443"}, src.controller)
-		assert.Equal(t, "my-user", src.client.username)
-		assert.Equal(t, "my-api-token", src.client.apiToken)
-		assert.Equal(t, 30*time.Second, src.client.httpClient.Timeout)
-	})
+	withURL := func(url string) Config {
+		return testConfig(t, url)
+	}
+	withTimeout := testConfig(t, "https://ci.example.com")
+	withTimeout.HTTPTimeout = 0
+	withMethod := testConfig(t, "https://ci.example.com")
+	withMethod.Connection.AuthMethod = "basic"
 
-	t.Run("invalid configuration", func(t *testing.T) {
-		t.Setenv(urlEnvName, "")
-		t.Setenv(usernameEnvName, "")
-		t.Setenv(apiTokenEnvName, "")
+	testCases := map[string]struct {
+		config         Config
+		expectedErrors []settings.FieldError
+	}{
+		"valid": {
+			config: withURL("https://ci.example.com/jenkins/"),
+		},
+		"nothing set": {
+			config: DefaultConfig(),
+			expectedErrors: []settings.FieldError{
+				{Path: "/source/connection/authMethod", Message: "must be api-token"},
+				{Path: "/source/connection/parameters/url", Message: "required"},
+				{Path: "/source/connection/parameters/username", Message: "required"},
+				{Path: "/source/connection/secrets/api-token", Message: "required"},
+			},
+		},
+		"unknown method": {
+			config:         withMethod,
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/authMethod", Message: "must be api-token"}},
+		},
+		"unsupported scheme": {
+			config:         withURL("ftp://ci.example.com"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/url", Message: "must use the http or https scheme"}},
+		},
+		"relative url": {
+			config:         withURL("ci.example.com"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/url", Message: "must use the http or https scheme"}},
+		},
+		"url without host": {
+			config:         withURL("https:///jenkins"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/url", Message: "must include a host"}},
+		},
+		"url with user information": {
+			config:         withURL("https://someone@ci.example.com"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/url", Message: "must not include user information"}},
+		},
+		"url with query": {
+			config:         withURL("https://ci.example.com?a=b"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/url", Message: "must not include a query or a fragment"}},
+		},
+		"url with fragment": {
+			config:         withURL("https://ci.example.com#top"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/url", Message: "must not include a query or a fragment"}},
+		},
+		"unparsable url": {
+			config:         withURL("https://ci.example.com/%zz"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/url", Message: "not a valid URL"}},
+		},
+		"non positive timeout": {
+			config:         withTimeout,
+			expectedErrors: []settings.FieldError{{Path: "/source/httpTimeout", Message: "must be a positive duration"}},
+		},
+	}
 
-		src, err := NewSource()
-		require.ErrorIs(t, err, ErrJenkinsSource)
-		require.ErrorIs(t, err, ErrMissingEnvVariable)
-		assert.Nil(t, src)
-	})
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, mode := range []settings.Mode{settings.ModeNone, settings.ModeSync} {
+				err := tc.config.Validate(mode)
+				if tc.expectedErrors == nil {
+					require.NoError(t, err)
+					continue
+				}
+				require.Error(t, err)
+				assert.Equal(t, tc.expectedErrors, settings.FieldErrors(err), "errors name the fields in mode %q", mode)
+				assert.NotContains(t, err.Error(), testAPIToken, "errors never contain a secret")
+			}
+		})
+	}
+}
+
+func TestConfigValidateErrorKinds(t *testing.T) {
+	t.Parallel()
+
+	missing := DefaultConfig().Validate(settings.ModeSync)
+	require.ErrorIs(t, missing, settings.ErrMissingSetting)
+	require.ErrorIs(t, missing, settings.ErrInvalidSetting, "an unknown authentication method is an invalid setting")
+
+	invalid := testConfig(t, "ftp://ci.example.com").Validate(settings.ModeSync)
+	require.ErrorIs(t, invalid, settings.ErrInvalidSetting)
+	assert.NotErrorIs(t, invalid, settings.ErrMissingSetting)
+}
+
+func TestConfigValidateUnresolvedSecret(t *testing.T) {
+	t.Parallel()
+
+	cfg := decodeConfigWithoutResolving(t, `{
+		"connection": {
+			"authMethod": "api-token",
+			"parameters": {"url": "https://ci.example.com", "username": "my-user"},
+			"secrets": {"api-token": {"type": "file", "path": "/var/run/secrets/ibdm/api-token"}}
+		}
+	}`)
+
+	err := cfg.Validate(settings.ModeSync)
+	assert.Equal(t, []settings.FieldError{{Path: "/source/connection/secrets/api-token", Message: "required"}}, settings.FieldErrors(err), "a reference not resolved has no value")
+	assert.NotContains(t, err.Error(), "/var/run/secrets", "errors never contain a reference")
+}
+
+func TestConfigRejectsUnknownFields(t *testing.T) {
+	t.Parallel()
+
+	cfg := DefaultConfig()
+	err := settings.DecodeStrict([]byte(`{"connection": {"authMethod": "api-token", "parameters": {"base-url": "https://ci.example.com"}}}`), &cfg)
+	require.Error(t, err)
 }

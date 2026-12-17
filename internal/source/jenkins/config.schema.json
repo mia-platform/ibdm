@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:jenkins",
+  "title": "Jenkins source",
+  "description": "A self-hosted Jenkins controller, read through its JSON REST API. The source only syncs.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "jenkins"
+    },
+    "connection": {
+      "description": "The controller and the credentials ibdm reads it with.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: a username and one of its API tokens.",
+          "enum": [
+            "api-token"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "description": "The root URL of the controller, such as \"https://jenkins.example.com\" or \"https://ci.example.com/jenkins\", without user information, query or fragment.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            },
+            "username": {
+              "description": "The user that owns the API token.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "url",
+            "username"
+          ],
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "api-token": {
+              "description": "An API token of the user.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "required": [
+            "api-token"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod",
+        "parameters",
+        "secrets"
+      ],
+      "additionalProperties": false
+    },
+    "httpTimeout": {
+      "description": "The timeout of every request to the controller.",
+      "$ref": "urn:ibdm:config:v1#/$defs/duration",
+      "default": "30s"
+    }
+  },
+  "required": [
+    "type",
+    "connection"
+  ],
+  "additionalProperties": false
+}
