@@ -141,18 +141,10 @@ func runIBDM(t *testing.T, doc *configDocument, command string) result {
 func runCommand(t *testing.T, env map[string]string, args ...string) result {
 	t.Helper()
 
-	return runBinary(t, ibdmBinary, env, args...)
-}
-
-// runBinary runs binary to completion as runIBDM does. It lets a test run another ibdm binary,
-// such as a previous release.
-func runBinary(t *testing.T, binary string, env map[string]string, args ...string) result {
-	t.Helper()
-
 	ctx, cancel := context.WithTimeout(t.Context(), commandTimeout)
 	defer cancel()
 
-	cmd := newCommand(ctx, t, binary, env, args...)
+	cmd := newCommand(ctx, t, ibdmBinary, env, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
