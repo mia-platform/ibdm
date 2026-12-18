@@ -125,8 +125,10 @@ func (c *ConsoleService) getClient(ctx context.Context) *http.Client {
 		return client
 	}
 
-	client = &http.Client{}
-	client.Transport = newTransport(ctx, c.settings.AuthEndpoint, c.settings.ClientID, c.settings.ClientSecret)
+	client = &http.Client{
+		Transport: newTransport(ctx, c.settings),
+		Timeout:   c.settings.HTTPTimeout,
+	}
 	c.client.Store(client)
 	return client
 }

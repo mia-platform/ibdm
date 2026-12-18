@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/mia-platform/secret-go/secret"
 	"github.com/stretchr/testify/assert"
@@ -107,13 +108,17 @@ func defaultAPISettings() service.Settings {
 		AuthEndpoint: testAuthEndpoint,
 		ClientID:     testClientID,
 		ClientSecret: testClientSecret,
+		HTTPTimeout:  30 * time.Second,
 	}
 }
 
 func TestDefaultConfig(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, Config{Webhook: WebhookConfig{Path: "/console/webhook"}}, DefaultConfig())
+	assert.Equal(t, Config{
+		HTTPTimeout: settings.Duration(30 * time.Second),
+		Webhook:     WebhookConfig{Path: "/console/webhook"},
+	}, DefaultConfig())
 }
 
 func TestConfigFromDocument(t *testing.T) {
@@ -130,7 +135,7 @@ func TestConfigFromDocument(t *testing.T) {
 		return api
 	}
 	defaultWebhook := webhookSettings{WebhookPath: "/console/webhook"}
-	noneAPI := service.Settings{Endpoint: testEndpoint, AuthEndpoint: testAuthEndpoint}
+	noneAPI := service.Settings{Endpoint: testEndpoint, AuthEndpoint: testAuthEndpoint, HTTPTimeout: 30 * time.Second}
 
 	testCases := map[string]struct {
 		document         string
@@ -147,7 +152,7 @@ func TestConfigFromDocument(t *testing.T) {
 		"none with an auth endpoint keeps it": {
 			document: `{"connection": {"authMethod": "none", "parameters": {"endpoint": "` + testEndpoint + `", "auth-endpoint": "https://auth.example.com/oauth/token"}}}`,
 			expectedSettings: sourceSettings{
-				API:     service.Settings{Endpoint: testEndpoint, AuthEndpoint: "https://auth.example.com/oauth/token"},
+				API:     service.Settings{Endpoint: testEndpoint, AuthEndpoint: "https://auth.example.com/oauth/token", HTTPTimeout: 30 * time.Second},
 				Webhook: defaultWebhook,
 			},
 		},
@@ -182,6 +187,7 @@ func TestConfigFromDocument(t *testing.T) {
 					},
 					"secrets": {"client-secret": {"type": "file", "path": ` + string(secretFileJSON) + `}}
 				},
+				"httpTimeout": "15s",
 				"webhook": {"path": "/webhook/custom", "secret": "my-webhook-secret"}
 			}`,
 			expectedSettings: sourceSettings{
@@ -190,6 +196,7 @@ func TestConfigFromDocument(t *testing.T) {
 					AuthEndpoint: "https://auth.example.com/oauth/token",
 					ClientID:     testClientID,
 					ClientSecret: "my-file-secret",
+					HTTPTimeout:  15 * time.Second,
 				},
 				Webhook: webhookSettings{WebhookPath: "/webhook/custom", WebhookSecret: testWebhookSecret},
 			},
@@ -248,6 +255,7 @@ func TestConfigValidate(t *testing.T) {
 			expectedErrors: []settings.FieldError{
 				{Path: "/source/connection/authMethod", Message: "must be one of client-credentials or none"},
 				{Path: "/source/connection/parameters/endpoint", Message: "required"},
+				{Path: "/source/httpTimeout", Message: "must be a positive duration"},
 				{Path: "/source/webhook/path", Message: "must start with /"},
 			},
 		},
@@ -310,6 +318,8 @@ func TestConfigValidate(t *testing.T) {
 		"auth endpoint with user info":       {config: withAuthEndpoint("https://someone@auth.example.com/oauth/token"), expectedErrors: authEndpointError("must not include user information")},
 		"auth endpoint with a query":         {config: withAuthEndpoint("https://auth.example.com/oauth/token?a=b"), expectedErrors: authEndpointError("must not include a query or a fragment")},
 		"unparsable auth endpoint":           {config: withAuthEndpoint("https://auth.example.com:port/oauth/token"), expectedErrors: authEndpointError("not a valid URL")},
+		"zero timeout":                       {config: modify(clientCredentialsConfig(t), func(cfg *Config) { cfg.HTTPTimeout = 0 }), expectedErrors: fieldErrors("/source/httpTimeout", "must be a positive duration")},
+		"negative timeout":                   {config: modify(none, func(cfg *Config) { cfg.HTTPTimeout = settings.Duration(-time.Second) }), expectedErrors: fieldErrors("/source/httpTimeout", "must be a positive duration")},
 		"webhook path without a slash":       {config: modify(clientCredentialsConfig(t), func(cfg *Config) { cfg.Webhook.Path = "console/webhook" }), expectedErrors: fieldErrors("/source/webhook/path", "must start with /")},
 		"client-credentials with metadata":   {config: modify(clientCredentialsConfig(t), func(cfg *Config) { cfg.Connection.Name = "console-my-org" })},
 		"none with an endpoint with a slash": {config: modify(none, func(cfg *Config) { cfg.Connection.Parameters.Endpoint = "https://console.example.com/api/" })},
@@ -416,7 +426,7 @@ func TestConfigRejectsUnknownFields(t *testing.T) {
 		`{"connection": {"authMethod": "none", "parameters": {"base-url": "https://console.example.com"}}}`,
 		`{"connection": {"authMethod": "client-credentials", "secrets": {"token": "my-token"}}}`,
 		`{"webhook": {"token": "my-webhook-secret"}}`,
-		`{"httpTimeout": "30s"}`,
+		`{"timeout": "30s"}`,
 	} {
 		cfg := DefaultConfig()
 		require.Error(t, settings.DecodeStrict([]byte(document), &cfg), document)

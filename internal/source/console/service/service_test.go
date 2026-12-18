@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -230,4 +231,45 @@ func TestClientCredentials(t *testing.T) {
 	assert.Empty(t, projects)
 	assert.Equal(t, int32(1), tokenRequests.Load())
 	assert.Equal(t, int32(1), apiRequests.Load())
+}
+
+func TestClientTimeout(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		settings Settings
+		// oauth2 is set when the transport adds the access tokens of the client credentials flow.
+		oauth2 bool
+	}{
+		"none": {
+			settings: Settings{Endpoint: "https://console.example.com/api", HTTPTimeout: 15 * time.Second},
+		},
+		"client credentials": {
+			settings: Settings{
+				Endpoint:     "https://console.example.com/api",
+				AuthEndpoint: "https://console.example.com/api/m2m/oauth/token",
+				ClientID:     "my-client",
+				ClientSecret: "my-client-secret",
+				HTTPTimeout:  15 * time.Second,
+			},
+			oauth2: true,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			client := NewConsoleService(tc.settings).getClient(t.Context())
+			assert.Equal(t, 15*time.Second, client.Timeout)
+
+			if tc.oauth2 {
+				// An http.Client that times out calls the CancelRequest method of a transport it
+				// does not know, which oauth2.Transport implements only to log a deprecation
+				// warning.
+				_, canceler := client.Transport.(interface{ CancelRequest(*http.Request) })
+				assert.False(t, canceler, "the transport has no CancelRequest method")
+			}
+		})
+	}
 }

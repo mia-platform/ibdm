@@ -73,7 +73,15 @@ func TestSettingsFromEnv(t *testing.T) {
 				"CONSOLE_CLIENT_ID":     testClientID,
 				"CONSOLE_CLIENT_SECRET": testClientSecret,
 			},
-			expectedSettings: sourceSettings{API: defaultAPISettings(), Webhook: defaultWebhook},
+			expectedSettings: sourceSettings{
+				API: service.Settings{
+					Endpoint:     testEndpoint,
+					AuthEndpoint: testAuthEndpoint,
+					ClientID:     testClientID,
+					ClientSecret: testClientSecret,
+				},
+				Webhook: defaultWebhook,
+			},
 		},
 		"every variable set": {
 			envVars: map[string]string{
@@ -195,7 +203,9 @@ func TestNewSourceFromEnv(t *testing.T) {
 }
 
 // TestDocumentMatchesEnv checks that a document holding the values of the variables gives the
-// source the same settings, for each authentication method.
+// source the same settings, for each authentication method, except for the HTTP timeout: no
+// variable sets it, so the source built from the environment has none, and the one built from a
+// document has the default.
 func TestDocumentMatchesEnv(t *testing.T) {
 	// No t.Parallel(): the test uses t.Setenv.
 	testCases := map[string]struct {
@@ -244,7 +254,12 @@ func TestDocumentMatchesEnv(t *testing.T) {
 			fromEnv, err := settingsFromEnv()
 			require.NoError(t, err)
 
-			assert.Equal(t, withoutMissingSecret(fromEnv), decodeConfig(t, tc.document).resolve())
+			fromDocument := decodeConfig(t, tc.document).resolve()
+			assert.Zero(t, fromEnv.API.HTTPTimeout, "requests built from the environment have no timeout")
+			assert.Equal(t, DefaultHTTPTimeout, fromDocument.API.HTTPTimeout)
+
+			fromDocument.API.HTTPTimeout = 0
+			assert.Equal(t, withoutMissingSecret(fromEnv), fromDocument)
 		})
 	}
 }

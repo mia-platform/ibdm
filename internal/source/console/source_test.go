@@ -4,15 +4,19 @@
 package console
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mia-platform/ibdm/internal/settings"
+	"github.com/mia-platform/ibdm/internal/source"
 )
 
 // newConsoleServer returns a server answering the projects of the Console API below /api, and
@@ -113,4 +117,79 @@ func TestNewSource(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, src)
 	})
+}
+
+// TestSyncHTTPTimeout checks that the timeout of a document applies to the requests to the Console
+// API and to its token endpoint: a request the server never answers fails, and the sync returns
+// the failure. A token request is not interrupted by the timeout of the API call it runs in, so
+// the sync returns only if the token request has a timeout of its own.
+func TestSyncHTTPTimeout(t *testing.T) {
+	t.Parallel()
+
+	// newSlowServer returns a server that holds every request until the client drops it, and
+	// counts the token requests and the other ones.
+	newSlowServer := func(t *testing.T, tokenRequests, apiRequests *atomic.Int32) *httptest.Server {
+		t.Helper()
+
+		server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/m2m/oauth/token" {
+				tokenRequests.Add(1)
+			} else {
+				apiRequests.Add(1)
+			}
+			// The server notices that the client dropped the request only once the body is
+			// read, so the body of a token request is drained first.
+			_, _ = io.Copy(io.Discard, r.Body)
+			<-r.Context().Done()
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+
+	testCases := map[string]struct {
+		config                func(t *testing.T, endpoint string) Config
+		expectedTokenRequests int32
+		expectedAPIRequests   int32
+	}{
+		"an API call": {
+			config:              noneConfig,
+			expectedAPIRequests: 1,
+		},
+		"a token request": {
+			config: func(t *testing.T, endpoint string) Config {
+				t.Helper()
+
+				cfg := clientCredentialsConfig(t)
+				cfg.Connection.Parameters.Endpoint = endpoint
+				return cfg
+			},
+			expectedTokenRequests: 1,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var tokenRequests, apiRequests atomic.Int32
+			server := newSlowServer(t, &tokenRequests, &apiRequests)
+
+			cfg := tc.config(t, server.URL+"/api")
+			cfg.HTTPTimeout = settings.Duration(50 * time.Millisecond)
+			src, err := NewSource(cfg)
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			results := make(chan source.Data, 1)
+			err = src.StartSyncProcess(ctx, map[string]source.MappingExtras{projectResource: {}}, results)
+
+			require.NoError(t, ctx.Err(), "the request timed out before the test did")
+			require.ErrorIs(t, err, ErrRetrievingAssets)
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			assert.Equal(t, tc.expectedTokenRequests, tokenRequests.Load())
+			assert.Equal(t, tc.expectedAPIRequests, apiRequests.Load())
+			assert.Empty(t, results)
+		})
+	}
 }

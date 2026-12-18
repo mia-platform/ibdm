@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/mia-platform/secret-go/secret"
 
@@ -22,8 +23,13 @@ import (
 //go:embed config.schema.json
 var ConfigSchema []byte
 
-// DefaultWebhookPath is the default path the webhook is served on in run mode.
-const DefaultWebhookPath = "/console/webhook"
+const (
+	// DefaultHTTPTimeout is the default timeout of every request to the Console API and to its
+	// token endpoint.
+	DefaultHTTPTimeout = 30 * time.Second
+	// DefaultWebhookPath is the default path the webhook is served on in run mode.
+	DefaultWebhookPath = "/console/webhook"
+)
 
 // JSON Pointers of the fields of the source block in the configuration document, named by
 // Validate.
@@ -34,6 +40,7 @@ const (
 	authEndpointPath  = connectionPath + "/parameters/auth-endpoint"
 	clientIDPath      = connectionPath + "/parameters/client-id"
 	clientSecretPath  = connectionPath + "/secrets/client-secret"
+	httpTimeoutPath   = "/source/httpTimeout"
 	webhookBlockPath  = "/source/webhook"
 	webhookRoutePath  = webhookBlockPath + "/path"
 	webhookSecretPath = webhookBlockPath + "/secret"
@@ -52,6 +59,7 @@ const (
 	msgURLQuery         = "must not include a query or a fragment"
 	msgWebhookRoutePath = "must start with /"
 	msgEndpointAPIPath  = "must be the URL of the Console API, not of one of its paths"
+	msgPositiveDuration = "must be a positive duration"
 )
 
 // apiPathSegments are the first segments of the paths the Console API client appends to the
@@ -64,6 +72,8 @@ type Config struct {
 	// Connection is the Console API and the credentials ibdm reads it with. A sync reads the
 	// Console through it, and so does the webhook, to complete the configuration events.
 	Connection Connection `json:"connection"`
+	// HTTPTimeout is the timeout of every request to the Console API and to its token endpoint.
+	HTTPTimeout settings.Duration `json:"httpTimeout"`
 	// Webhook is the webhook served in run mode.
 	Webhook WebhookConfig `json:"webhook"`
 }
@@ -79,19 +89,23 @@ type WebhookConfig struct {
 // DefaultConfig returns the defaults of Config.
 func DefaultConfig() Config {
 	return Config{
-		Webhook: WebhookConfig{Path: DefaultWebhookPath},
+		HTTPTimeout: settings.Duration(DefaultHTTPTimeout),
+		Webhook:     WebhookConfig{Path: DefaultWebhookPath},
 	}
 }
 
 // Validate checks that the configuration has every field the source needs in mode and that its
-// URLs and webhook path are usable. The parameters and secrets of the connection are checked for
-// its authentication method only, and those of the other method are rejected. The webhook secret
-// is required in run mode only; the other rules apply in every mode, as the webhook calls the
-// Console API too. It reads the secrets, so they must be resolved first. Every error matches
-// settings.ErrMissingSetting or settings.ErrInvalidSetting and carries a settings.FieldError naming
-// the field.
+// URLs, HTTP timeout and webhook path are usable. The parameters and secrets of the connection are
+// checked for its authentication method only, and those of the other method are rejected. The
+// webhook secret is required in run mode only; the other rules apply in every mode, as the webhook
+// calls the Console API too. It reads the secrets, so they must be resolved first. Every error
+// matches settings.ErrMissingSetting or settings.ErrInvalidSetting and carries a
+// settings.FieldError naming the field.
 func (c Config) Validate(mode settings.Mode) error {
 	errs := c.validateConnection()
+	if c.HTTPTimeout.Std() <= 0 {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, httpTimeoutPath, msgPositiveDuration))
+	}
 	if !strings.HasPrefix(c.Webhook.Path, "/") {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, webhookRoutePath, msgWebhookRoutePath))
 	}
@@ -143,15 +157,16 @@ func (c Config) validateConnection() []error {
 }
 
 // resolve returns the settings the source works with: the endpoint without trailing slashes, the
-// token endpoint, by default the /m2m/oauth/token path below the endpoint, and the client
-// credentials of AuthMethodClientCredentials only. The configuration must be valid and its secrets
-// resolved.
+// token endpoint, by default the /m2m/oauth/token path below the endpoint, the client credentials
+// of AuthMethodClientCredentials only, and the HTTP timeout. The configuration must be valid and
+// its secrets resolved.
 func (c Config) resolve() sourceSettings {
 	parameters := c.Connection.Parameters
 	endpoint := strings.TrimRight(parameters.Endpoint, "/")
 	api := service.Settings{
 		Endpoint:     endpoint,
 		AuthEndpoint: parameters.AuthEndpoint,
+		HTTPTimeout:  c.HTTPTimeout.Std(),
 	}
 	if api.AuthEndpoint == "" {
 		api.AuthEndpoint = service.DefaultAuthEndpoint(endpoint)

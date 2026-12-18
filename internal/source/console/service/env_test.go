@@ -158,3 +158,17 @@ func TestSettingsFromEnvErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestSettingsFromEnvHaveNoTimeout(t *testing.T) {
+	// No t.Parallel(): the test uses t.Setenv.
+	setConsoleEnv(t, map[string]string{
+		"CONSOLE_ENDPOINT":      "https://console.example.com/api",
+		"CONSOLE_CLIENT_ID":     "my-client",
+		"CONSOLE_CLIENT_SECRET": "my-client-secret",
+	})
+
+	settings, err := SettingsFromEnv()
+	require.NoError(t, err)
+	assert.Zero(t, settings.HTTPTimeout, "no variable sets the timeout")
+	assert.Zero(t, NewConsoleService(settings).getClient(t.Context()).Timeout, "requests built from the environment have no timeout")
+}

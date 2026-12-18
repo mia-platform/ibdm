@@ -135,6 +135,11 @@
         }
       ]
     },
+    "httpTimeout": {
+      "description": "The timeout of every request to the Console API and to its token endpoint.",
+      "$ref": "urn:ibdm:config:v1#/$defs/duration",
+      "default": "30s"
+    },
     "webhook": {
       "description": "The webhook the Console calls in run mode.",
       "type": "object",

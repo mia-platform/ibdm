@@ -3,6 +3,8 @@
 
 package service
 
+import "time"
+
 // tokenPath is the path of the token endpoint of the client credentials flow, below the URL of
 // the Console API.
 const tokenPath = "/m2m/oauth/token" //nolint:gosec // G101: the path of an endpoint, not a credential
@@ -18,6 +20,9 @@ type Settings struct {
 	// sent without authentication.
 	ClientID     string
 	ClientSecret string
+	// HTTPTimeout is the timeout of every request to the Console API and to the token endpoint;
+	// zero means no timeout.
+	HTTPTimeout time.Duration
 }
 
 // DefaultAuthEndpoint returns the token endpoint of the Console whose API is at endpoint, a URL

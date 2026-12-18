@@ -38,7 +38,7 @@ func TestLoadConsoleDocument(t *testing.T) {
 
 	clientSecretPath := secretFile(t, "client-secret", testTokenValue)
 	webhookSecretPath := secretFile(t, "webhook-secret", testWebhookValue)
-	settingsBlock := `"webhook": {"path": "/webhook/custom", "secret": ` + fileSecret(webhookSecretPath) + `}`
+	settingsBlock := `"httpTimeout": "10s", "webhook": {"path": "/webhook/custom", "secret": ` + fileSecret(webhookSecretPath) + `}`
 
 	testCases := map[string]struct {
 		connection string
@@ -82,6 +82,7 @@ func TestLoadConsoleDocument(t *testing.T) {
 				require.True(t, ok, "the source block decodes into the configuration of the integration")
 				assert.Equal(t, "https://console.example.com/api", cfg.Connection.Parameters.Endpoint)
 				tc.check(t, cfg.Connection)
+				assert.Equal(t, "10s", cfg.HTTPTimeout.String())
 				assert.Equal(t, "/webhook/custom", cfg.Webhook.Path)
 				assert.Equal(t, testWebhookValue, cfg.Webhook.Secret.Read())
 
@@ -118,6 +119,7 @@ func TestLoadConsoleDocumentDefaults(t *testing.T) {
 		cfg, ok := loaded.Source.(*console.Config)
 		require.True(t, ok, name)
 		assert.Empty(t, cfg.Connection.Parameters.AuthEndpoint, "%s: the token endpoint is derived when the source is built", name)
+		assert.Equal(t, "30s", cfg.HTTPTimeout.String(), name)
 		assert.Equal(t, "/console/webhook", cfg.Webhook.Path, name)
 		assert.True(t, cfg.Webhook.Secret.IsZero(), name)
 
@@ -192,12 +194,13 @@ func TestLoadConsoleDocumentErrors(t *testing.T) {
 		"schema violations of the settings": {
 			document: consoleDocument(
 				consoleConnection("client-credentials", `{"endpoint": "ftp://console.example.com/api", "auth-endpoint": "console.example.com", "client-id": "my-client"}`, `{"client-secret": `+literalSecret+`}`),
-				`"httpTimeout": "30s", "webhook": {"path": "console/webhook", "secret": {"collection": "console", "key": "webhook"}}`,
+				`"httpTimeout": "soon", "pageSize": 100, "webhook": {"path": "console/webhook", "secret": {"collection": "console", "key": "webhook"}}`,
 			),
 			expectedViolations: []settings.FieldError{
 				{Path: "/source/connection/parameters/auth-endpoint", Message: "must be a valid uri"},
 				{Path: "/source/connection/parameters/endpoint", Message: "must be an http or https URL"},
-				{Path: "/source/httpTimeout", Message: "unknown field"},
+				{Path: "/source/httpTimeout", Message: "must be a duration such as 30s or 1m30s"},
+				{Path: "/source/pageSize", Message: "unknown field"},
 				{Path: "/source/webhook/path", Message: "must match the pattern ^/"},
 				{Path: "/source/webhook/secret/type", Message: "required"},
 			},
@@ -207,12 +210,20 @@ func TestLoadConsoleDocumentErrors(t *testing.T) {
 				consoleConnection("client-credentials",
 					`{"endpoint": "https://someone@console.example.com/api", "auth-endpoint": "https://auth.example.com/oauth/token?a=b", "client-id": "my-client"}`,
 					`{"client-secret": `+literalSecret+`}`),
-				"",
+				`"httpTimeout": "0s"`,
 			),
 			mode: settings.ModeSync,
 			expectedViolations: []settings.FieldError{
 				{Path: "/source/connection/parameters/endpoint", Message: "must not include user information"},
 				{Path: "/source/connection/parameters/auth-endpoint", Message: "must not include a query or a fragment"},
+				{Path: "/source/httpTimeout", Message: "must be a positive duration"},
+			},
+		},
+		"zero timeout in run mode": {
+			document: consoleDocument(`{"authMethod": "none", "parameters": {`+endpoint+`}}`, `"httpTimeout": "0s", "webhook": {"secret": "`+testWebhookValue+`"}`),
+			mode:     settings.ModeRun,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/httpTimeout", Message: "must be a positive duration"},
 			},
 		},
 		"api path as the endpoint": {
