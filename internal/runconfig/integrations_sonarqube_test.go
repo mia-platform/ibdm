@@ -162,6 +162,17 @@ func TestLoadSonarQubeDocumentErrors(t *testing.T) {
 				{Path: "/source/httpTimeout", Message: "must be a positive duration"},
 			},
 		},
+		"web api root as the server url": {
+			document: sonarqubeDocument(
+				sonarqubeConnection(`{"url": "https://sonarqube.example.com/api/", "public-url": "https://sonar.example.com/api"}`, literalToken),
+				"",
+			),
+			mode: settings.ModeSync,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/parameters/url", Message: "must be the root URL of the server, not of its Web API"},
+				{Path: "/source/connection/parameters/public-url", Message: "must be the root URL of the server, not of its Web API"},
+			},
+		},
 		"run mode without a webhook secret": {
 			document: sonarqubeDocument(validConnection, ""),
 			mode:     settings.ModeRun,

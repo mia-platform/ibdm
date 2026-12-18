@@ -35,6 +35,9 @@ const (
 	DefaultWebhookPath = "/sonarqube/webhook"
 )
 
+// webAPIPath is the path of the Web API below the root of the server.
+const webAPIPath = "/api"
+
 // defaultIssueStatuses are the statuses of the issues read by default.
 var defaultIssueStatuses = []string{"OPEN", "CONFIRMED"}
 
@@ -63,6 +66,7 @@ const (
 	msgURLHost                = "must include a host"
 	msgURLUser                = "must not include user information"
 	msgURLQuery               = "must not include a query or a fragment"
+	msgURLIsAPIRoot           = "must be the root URL of the server, not of its Web API"
 	msgPositiveDuration       = "must be a positive duration"
 	msgMaxIssues              = "must be at least 1"
 	msgSCMProvider            = "must be one of auto, gitlab, github, bitbucket, bitbucket-server, azure-devops, custom or none"
@@ -155,10 +159,14 @@ func (c Config) validateConnection() []error {
 		errs = append(errs, fieldError(settings.ErrMissingSetting, urlPath, msgRequired))
 	} else if message := urlProblem(parameters.URL); message != "" {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, urlPath, message))
+	} else if isAPIPath(parameters.URL) {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, urlPath, msgURLIsAPIRoot))
 	}
 	if parameters.PublicURL != "" {
 		if message := urlProblem(parameters.PublicURL); message != "" {
 			errs = append(errs, fieldError(settings.ErrInvalidSetting, publicURLPath, message))
+		} else if isAPIPath(parameters.PublicURL) {
+			errs = append(errs, fieldError(settings.ErrInvalidSetting, publicURLPath, msgURLIsAPIRoot))
 		}
 	}
 	if c.Connection.Secrets.Token.Read() == "" {
@@ -265,6 +273,20 @@ func urlProblem(rawURL string) string {
 		return msgURLQuery
 	}
 	return ""
+}
+
+// isAPIPath reports whether rawURL, a valid URL, points at the Web API rather than at the root of
+// the server: its path, without trailing slashes and compared case-insensitively, is the Web API
+// path, ends in it or goes below it. Web API paths are appended to the server URL and dashboard
+// paths to the public URL, so taking the Web API root for either would send every request, or
+// every link, to a path that does not exist.
+func isAPIPath(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	serverPath := strings.ToLower(strings.TrimRight(parsed.Path, "/"))
+	return strings.HasSuffix(serverPath, webAPIPath) || strings.Contains(serverPath, webAPIPath+"/")
 }
 
 // cleanList trims every element and drops the empty ones.

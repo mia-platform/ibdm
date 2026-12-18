@@ -42,11 +42,11 @@
           "type": "object",
           "properties": {
             "url": {
-              "description": "The root of the SonarQube server every Web API request goes to, such as \"https://sonarqube.example.com\", with its context path if any. The server URL a webhook delivery carries is never followed.",
+              "description": "The root of the SonarQube server every Web API request goes to, such as \"https://sonarqube.example.com\", with its context path if any. The server URL a webhook delivery carries is never followed. It must not be the root of the Web API: a path that is, ends in or goes below /api is rejected.",
               "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
             },
             "public-url": {
-              "description": "The address a person opens SonarQube at, used for the links on the items. When omitted, the links use the server URL a webhook delivery carries, and url in a sync. Set it when url is an address people cannot reach, such as an in-cluster address.",
+              "description": "The address a person opens SonarQube at, used for the links on the items. When omitted, the links use the server URL a webhook delivery carries, and url in a sync. Set it when url is an address people cannot reach, such as an in-cluster address. Like url, it must be the root of the server, not of its Web API.",
               "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
             }
           },

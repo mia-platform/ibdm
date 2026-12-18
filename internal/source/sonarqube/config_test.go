@@ -248,6 +248,9 @@ func TestConfigValidate(t *testing.T) {
 	urlError := func(path, message string) []settings.FieldError {
 		return []settings.FieldError{{Path: "/source/connection/parameters/" + path, Message: message}}
 	}
+	apiRootError := func(path string) []settings.FieldError {
+		return urlError(path, "must be the root URL of the server, not of its Web API")
+	}
 	withURL := func(rawURL string) Config {
 		return modify(func(cfg *Config) { cfg.Connection.Parameters.URL = rawURL })
 	}
@@ -299,11 +302,23 @@ func TestConfigValidate(t *testing.T) {
 		"url with a query":                  {config: withURL("https://sonarqube.example.com?a=b"), expectedErrors: urlError("url", "must not include a query or a fragment")},
 		"url with a fragment":               {config: withURL("https://sonarqube.example.com#top"), expectedErrors: urlError("url", "must not include a query or a fragment")},
 		"unparsable url":                    {config: withURL("https://sonarqube.example.com:port"), expectedErrors: urlError("url", "not a valid URL")},
+		"url of the web api":                {config: withURL("https://sonarqube.example.com/api"), expectedErrors: apiRootError("url")},
+		"url of the web api with a slash":   {config: withURL("https://sonarqube.example.com/api/"), expectedErrors: apiRootError("url")},
+		"url of the web api below a path":   {config: withURL("https://sonarqube.example.com/sonarqube/api"), expectedErrors: apiRootError("url")},
+		"url of the web api in upper case":  {config: withURL("https://sonarqube.example.com/API"), expectedErrors: apiRootError("url")},
+		"url below the web api":             {config: withURL("https://sonarqube.example.com/api/issues"), expectedErrors: apiRootError("url")},
+		"invalid url of the web api":        {config: withURL("https://someone@sonarqube.example.com/api"), expectedErrors: urlError("url", "must not include user information")},
+		"url with the sonarqube path":       {config: withURL("https://sonarqube.example.com/sonarqube")},
+		"url with a path starting with api": {config: withURL("https://sonarqube.example.com/apis")},
+		"url with a path starting with ap":  {config: withURL("https://sonarqube.example.com/application")},
 		"public url":                        {config: withPublicURL("https://sonar.example.com/")},
 		"public url with a script scheme":   {config: withPublicURL("javascript:alert(1)"), expectedErrors: urlError("public-url", "must use the http or https scheme")},
 		"public url without host":           {config: withPublicURL("https://"), expectedErrors: urlError("public-url", "must include a host")},
 		"public url with user information":  {config: withPublicURL("https://someone@sonar.example.com"), expectedErrors: urlError("public-url", "must not include user information")},
 		"public url with a query":           {config: withPublicURL("https://sonar.example.com?a=b"), expectedErrors: urlError("public-url", "must not include a query or a fragment")},
+		"public url of the web api":         {config: withPublicURL("https://sonar.example.com/sonarqube/api/"), expectedErrors: apiRootError("public-url")},
+		"public url below the web api":      {config: withPublicURL("https://sonar.example.com/api/issues"), expectedErrors: apiRootError("public-url")},
+		"public url with a context path":    {config: withPublicURL("https://sonar.example.com/sonarqube")},
 		"unparsable public url":             {config: withPublicURL("https://sonar.example.com:port"), expectedErrors: urlError("public-url", "not a valid URL")},
 		"zero http timeout":                 {config: modify(func(cfg *Config) { cfg.HTTPTimeout = 0 }), expectedErrors: timeoutError},
 		"negative http timeout":             {config: modify(func(cfg *Config) { cfg.HTTPTimeout = settings.Duration(-time.Second) }), expectedErrors: timeoutError},
