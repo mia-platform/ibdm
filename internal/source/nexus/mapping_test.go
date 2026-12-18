@@ -210,7 +210,6 @@ func TestDockerImagesMapping(t *testing.T) {
 
 	t.Run("an image without tags has an empty list of tags", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("the source always sets the tags key, so the mapping renders a missing tags field as null")
 
 		src := fixtureSource(t, testComponent(t))
 		output, _, err := m.ApplyTemplates(syncOne(t, src).Values, mapper.ParentItemInfo{})

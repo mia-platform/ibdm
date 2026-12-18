@@ -14,7 +14,7 @@ mappings:
     version: "{{ .version }}"
     repository: "{{ get \"repository\" . \"\" }}"
     format: "{{ get \"format\" . \"\" }}"
-    tags: "{{ get \"tags\" . (list) | toJSON }}"
+    tags: "{{ or (get \"tags\" . (list)) (list) | toJSON }}"
     assets: |-
       {{ $list := list -}}
       {{- range .assets -}}
