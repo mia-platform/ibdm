@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"strings"
 
 	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/spf13/cobra"
@@ -31,37 +30,8 @@ var (
 const (
 	appShort = "ibdm is the CLI tool to create a Mia-Platform Catalog connector"
 
-	logLevelFlagName      = "log-level"
-	logLevelShortFlagName = "v"
-
 	versionCmdName = "version"
 )
-
-var (
-	allLoggerLevels = []string{
-		logger.TRACE.String(),
-		logger.DEBUG.String(),
-		logger.INFO.String(),
-		logger.WARN.String(),
-		logger.ERROR.String(),
-	}
-	logLevelDefaultValue = logger.INFO.String()
-	logLevelFlagUsage    = "set the logging level (possible values: " + strings.Join(allLoggerLevels, ", ") + ")"
-)
-
-// rootFlags holds the persistent flags shared across the command tree.
-type rootFlags struct {
-	logLevel string
-}
-
-// addFlags registers the persistent CLI flags on cmd.
-func (f *rootFlags) addFlags(cmd *cobra.Command) {
-	flags := cmd.PersistentFlags()
-	flags.StringVarP(&f.logLevel, logLevelFlagName, logLevelShortFlagName, logLevelDefaultValue, heredoc.Doc(logLevelFlagUsage))
-	// ignore error, as the only possible error is that the function is called on a non-existent flag
-	// or is already registered, which is not the case here
-	_ = cmd.RegisterFlagCompletionFunc(logLevelFlagName, cobra.FixedCompletions(allLoggerLevels, cobra.ShellCompDirectiveNoFileComp))
-}
 
 func main() {
 	cmd := rootCmd()
@@ -74,8 +44,6 @@ func main() {
 
 // rootCmd constructs the root Cobra command with shared configuration.
 func rootCmd() *cobra.Command {
-	flag := &rootFlags{}
-
 	cmd := &cobra.Command{
 		Use:   appName,
 		Short: heredoc.Doc(appShort),
@@ -84,10 +52,6 @@ func rootCmd() *cobra.Command {
 		SilenceUsage:  true,
 
 		ValidArgsFunction: cobra.NoFileCompletions,
-		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
-			log := logger.FromContext(cmd.Context())
-			log.SetLevel(logger.LevelFromString(flag.logLevel))
-		},
 	}
 
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
@@ -96,10 +60,10 @@ func rootCmd() *cobra.Command {
 		return err
 	})
 
-	flag.addFlags(cmd)
 	cmd.AddCommand(
 		internalcmd.RunCmd(),
 		internalcmd.SyncCmd(),
+		internalcmd.ConfigCmd(),
 		internalcmd.MappingsCmd(),
 		versionCmd(),
 	)

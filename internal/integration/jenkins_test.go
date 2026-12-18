@@ -125,13 +125,15 @@ func assertJenkinsIdentifiers(t *testing.T, items []map[string]any, upstream *fa
 	return replacements
 }
 
-// jenkinsEnv points the Jenkins source at upstream and the Catalog destination at catalog.
-func jenkinsEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["JENKINS_URL"] = upstream.baseURL()
-	env["JENKINS_USERNAME"] = "my-user"
-	env["JENKINS_API_TOKEN"] = "test-token"
-	return env
+// jenkinsConfig points the Jenkins source at upstream and the Catalog destination at catalog.
+func jenkinsConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("jenkins", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "api-token",
+		"parameters": map[string]any{"url": upstream.baseURL(), "username": "my-user"},
+		"secrets":    map[string]any{"api-token": doc.envSecret("JENKINS_API_TOKEN", "test-token")},
+	}
+	return doc
 }
 
 // jenkinsLabel is the countItems key of the Jenkins item family.
@@ -161,13 +163,13 @@ func TestJenkinsSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args   []string
-		golden string
-		check  func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
+		mappings mappingsBlock
+		golden   string
+		check    func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "jenkins/all",
+			mappings: includeAll(),
+			golden:   "jenkins/all",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
@@ -203,8 +205,8 @@ func TestJenkinsSync(t *testing.T) {
 			},
 		},
 		"credentials alone walk the folder tree without reading builds": {
-			args:   []string{"--include-internal-mappings=credentials"},
-			golden: "jenkins/credentials-only",
+			mappings: include("credentials"),
+			golden:   "jenkins/credentials-only",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{jenkinsLabel(jenkinsCredentialsFamily): 2}, countItems(items))
@@ -214,8 +216,8 @@ func TestJenkinsSync(t *testing.T) {
 			},
 		},
 		"shared libraries alone read the builds without their stages": {
-			args:   []string{"--include-internal-mappings=sharedlibraries"},
-			golden: "jenkins/sharedlibraries-only",
+			mappings: include("sharedlibraries"),
+			golden:   "jenkins/sharedlibraries-only",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{jenkinsLabel(jenkinsSharedLibrariesFamily): 2}, countItems(items))
@@ -224,8 +226,8 @@ func TestJenkinsSync(t *testing.T) {
 			},
 		},
 		"workflows alone relate to items the run does not write": {
-			args:   []string{"--include-internal-mappings=workflows"},
-			golden: "jenkins/workflows-only",
+			mappings: include("workflows"),
+			golden:   "jenkins/workflows-only",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
@@ -244,7 +246,7 @@ func TestJenkinsSync(t *testing.T) {
 			upstream := newFakeUpstream(t, loadRoutes(t, jenkinsUpstreamDir))
 			catalog := newFakeCatalog(t)
 
-			result := runIBDM(t, jenkinsEnv(upstream, catalog), append([]string{"sync", "jenkins"}, test.args...)...)
+			result := runIBDM(t, jenkinsConfig(upstream, catalog).withMappings(test.mappings), "sync")
 			require.Equal(t, 0, result.exitCode, "stderr:\n%s", result.stderr)
 			assert.Zero(t, countLogsAtLevel(result.logs, levelError), "stderr:\n%s", result.stderr)
 
@@ -255,17 +257,17 @@ func TestJenkinsSync(t *testing.T) {
 	}
 }
 
-// TestJenkinsRunIsRefused covers the sync only nature of the integration: ibdm run jenkins stops
-// before any traffic.
+// TestJenkinsRunIsRefused covers the sync only nature of the integration: ibdm run on a jenkins
+// document stops before any traffic.
 func TestJenkinsRunIsRefused(t *testing.T) {
 	t.Parallel()
 
 	upstream := newFakeUpstream(t, nil)
 	catalog := newFakeCatalog(t)
 
-	result := runIBDM(t, jenkinsEnv(upstream, catalog), "run", "jenkins", "--include-internal-mappings=all")
+	result := runIBDM(t, jenkinsConfig(upstream, catalog).withMappings(includeAll()), "run")
 	assert.Equal(t, 1, result.exitCode)
-	assert.Contains(t, result.stderr, "invalid integration name provided: jenkins")
+	assert.Contains(t, result.stderr, "invalid configuration: invalid setting: jenkins does not support run: it supports sync only")
 	assert.Empty(t, upstream.received(), "the controller is never called")
 	assert.Empty(t, catalog.received(), "the Catalog receives nothing")
 }

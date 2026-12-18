@@ -199,7 +199,7 @@ func TestLoadModes(t *testing.T) {
 			document:        `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "stdout"}}`,
 			mode:            settings.ModeRun,
 			expectedErr:     []error{settings.ErrInvalidConfiguration, settings.ErrInvalidSetting},
-			expectedMessage: "invalid configuration: invalid setting: example-sync does not support run",
+			expectedMessage: "invalid configuration: invalid setting: example-sync does not support run: it supports sync only",
 		},
 		"integration without rules": {
 			document: `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "stdout"}}`,

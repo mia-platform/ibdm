@@ -62,7 +62,7 @@ func TestSelectInternalMappings(t *testing.T) {
 		expectedMessage     string
 		expectedWarning     string
 	}{
-		"no flag selects nothing, silently": {
+		"no include selects nothing, silently": {
 			expectedNames: []string{},
 		},
 		"all selects every internal mapping": {
@@ -92,31 +92,30 @@ func TestSelectInternalMappings(t *testing.T) {
 		"exclude alone selects nothing and warns": {
 			selection:       withExclude(internalSelection{}, "a"),
 			expectedNames:   []string{},
-			expectedWarning: "without --include-internal-mappings selects no internal mapping",
+			expectedWarning: "/mappings/exclude without /mappings/include selects no internal mapping",
 		},
-		"an empty include value selects nothing and warns": {
-			selection:       internalSelection{include: []string{}, includeSet: true},
-			expectedNames:   []string{},
-			expectedWarning: "--include-internal-mappings was given an empty value",
+		"an empty include list selects nothing, silently": {
+			selection:     internalSelection{include: []string{}, includeSet: true},
+			expectedNames: []string{},
 		},
-		"a blank include value selects nothing and warns": {
-			selection:       include(" "),
-			expectedNames:   []string{},
-			expectedWarning: "--include-internal-mappings was given an empty value",
-		},
-		"an empty exclude value is ignored with a warning": {
-			selection:       internalSelection{include: []string{"a"}, includeSet: true, exclude: []string{}, excludeSet: true},
-			expectedNames:   []string{"a"},
-			expectedWarning: "--exclude-internal-mappings was given an empty value",
+		"an empty exclude list excludes nothing": {
+			selection:     internalSelection{include: []string{"a"}, includeSet: true, exclude: []string{}, excludeSet: true},
+			expectedNames: []string{"a"},
 		},
 		"an empty element is an error": {
 			selection:       include("a", "", "b"),
 			expectedError:   errEmptyMappingName,
-			expectedMessage: `"a,,b"`,
+			expectedMessage: "empty mapping name in /mappings/include",
 		},
-		"whitespace is trimmed": {
-			selection:     include(" a", "b "),
-			expectedNames: []string{"a", "b"},
+		"a blank element is an error": {
+			selection:       withExclude(include("all"), " "),
+			expectedError:   errEmptyMappingName,
+			expectedMessage: "empty mapping name in /mappings/exclude",
+		},
+		"names are used as written": {
+			selection:       include(" a"),
+			expectedError:   mappings.ErrUnknownMapping,
+			expectedMessage: `unknown internal mapping " a" in /mappings/include`,
 		},
 		"duplicates are counted once": {
 			selection:     include("a", "a"),
@@ -127,11 +126,11 @@ func TestSelectInternalMappings(t *testing.T) {
 			expectedError:   mappings.ErrUnknownMapping,
 			expectedMessage: "the internal mappings of my-source are a, b, c, d",
 		},
-		"an unknown name matching an external mapping says the flags do not apply to it": {
+		"an unknown name matching an external mapping says the selection does not apply to it": {
 			selection:       include("my-external"),
 			externalNames:   []string{"my-external"},
 			expectedError:   mappings.ErrUnknownMapping,
-			expectedMessage: "the selection flags apply to internal mappings only",
+			expectedMessage: `"my-external" is an external mapping of /mappings/files, and those are always loaded in full: include and exclude apply to internal mappings only`,
 		},
 		"an unknown excluded name is an error": {
 			selection:     withExclude(include("all"), "z"),

@@ -12,6 +12,7 @@ import (
 
 	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/tokensource/oauth2source"
+	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
 // Authentication methods of the Catalog destination.
@@ -39,6 +40,7 @@ const (
 	tokenEndpointPath  = authPath + "/tokenEndpoint"
 	issuerPath         = authPath + "/issuer"
 	issuerMetadataPath = authPath + "/issuerMetadata"
+	discoveryPathPath  = authPath + "/discoveryPath"
 )
 
 // Messages of the errors returned by Validate. They never quote a value of the configuration.
@@ -49,6 +51,7 @@ const (
 	msgRequiredBy     = "required by "
 	msgNotUsedBy      = "not used by "
 	msgIssuerRequired = AuthMethodPrivateKeyJWT + " needs one of issuer, issuerMetadata or tokenEndpoint"
+	msgDotSegment     = "must not contain . or .. segments"
 )
 
 // Config is the configuration of the Catalog destination: the fields of the destination block of
@@ -136,6 +139,9 @@ func (a Auth) validate() []error {
 		}
 		if a.Issuer == "" && a.IssuerMetadata == "" && a.TokenEndpoint == "" {
 			errs = append(errs, fieldError(settings.ErrMissingSetting, authPath, msgIssuerRequired))
+		}
+		if _, err := urlpath.Split(a.DiscoveryPath); err != nil {
+			errs = append(errs, fieldError(settings.ErrInvalidSetting, discoveryPathPath, msgDotSegment))
 		}
 		return errs
 	default:

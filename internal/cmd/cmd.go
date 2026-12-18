@@ -5,130 +5,162 @@ package cmd
 
 import (
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/spf13/cobra"
+
+	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/runconfig"
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
 const (
-	runCmdUsageTemplate = "run [%s]"
-	runCmdShort         = "start an event stream specific integration by name"
-	runCmdLong          = `Start an event stream specific integration by name.
-	Every integration can expose a webhook or start a polling mechanism to receive
-	data events and have its own configuration options, please refer to the
-	documentation for more details.
+	runCmdShort = "start the integration of the configuration document in run mode"
+	runCmdLong  = `Start the integration selected by source.type in the configuration document, in run mode.
+	The integration receives its data events through a webhook served by ibdm, or reads them from
+	an event stream, until ibdm is stopped.
 	`
+	runCmdExample = `# Run the integration described by the document at the default path
+	ibdm run
 
-	runCmdExample = `# Run the Mia Platform Console integration with every internal mapping
-	ibdm run console --include-internal-mappings=all
+	# Run the integration described by another document
+	ibdm run --config ./github.json`
 
-	# Run the GitHub integration with two internal mappings and external ones
-	ibdm run github --include-internal-mappings=repositories,workflowruns --mapping-file ./my-mappings/`
-
-	syncCmdUsageTemplate = "sync [%s]"
-	syncCmdShort         = "start a sync specific integration by name"
-	syncCmdLong          = `Start a sync specific integration by name.
+	syncCmdShort = "run a full sync of the integration of the configuration document"
+	syncCmdLong  = `Run a full sync of the integration selected by source.type in the configuration document.
 	The synchronization process runs once and uses the syncable mappings only:
 	a mapping declaring 'syncable: false' is skipped.
 	`
+	syncCmdExample = `# Sync the integration described by the document at the default path
+	ibdm sync
 
-	syncCmdExample = `# Sync every internal Azure mapping except one
-	ibdm sync azure --include-internal-mappings=all --exclude-internal-mappings=virtualmachines
+	# Sync the integration described by another document
+	ibdm sync --config ./gitlab.json
 
-	# Sync the GitLab projects and pipelines only
-	ibdm sync gitlab --include-internal-mappings=projects,pipelines`
+	# Write the items to the standard output instead of the destination of the document
+	jq '.destination = {"type": "stdout"}' ./gitlab.json | ibdm sync --config -`
 
-	mappingsSelectionHelp = `
-	The mappings used are the internal mappings selected with --include-internal-mappings,
-	minus the ones listed in --exclude-internal-mappings, plus every external mapping passed
-	with --mapping-file. List the internal mappings with 'ibdm mappings list <integration>'.
-	With no mapping selected, the command exits without doing anything.
+	documentHelp = `
+	The configuration document is a JSON file read from ` + DefaultConfigPath + `, or from the path
+	given with --config ("-" reads the standard input). It selects the integration, configures it,
+	the mappings, the destination, the HTTP server of run mode and the log level. Print its JSON
+	Schema with 'ibdm config schema' and check a document with 'ibdm config validate'.
 
-	The available integrations are:
+	The mappings used are the internal mappings listed in mappings.include, minus the ones listed
+	in mappings.exclude, plus every external mapping of mappings.files. List the internal mappings
+	with 'ibdm mappings list <integration>'. With no mapping selected, the command exits without
+	doing anything.
+
+	The integrations that support this mode are:
 	`
 )
 
-// integrationsHelp lists the integrations of sources, one per line, in lexical order.
-func integrationsHelp(sources map[string]string) string {
-	lines := make([]string, 0, len(sources))
-	for _, name := range slices.Sorted(maps.Keys(sources)) {
-		lines = append(lines, fmt.Sprintf("- %s: %s", name, sources[name]))
+// pipelineCommand describes a command that loads a configuration document and runs its pipeline.
+type pipelineCommand struct {
+	name    string
+	short   string
+	long    string
+	example string
+	mode    settings.Mode
+}
+
+// integrationsHelp lists the integrations that support mode, one per line, in lexical order.
+func integrationsHelp(mode settings.Mode) string {
+	lines := make([]string, 0)
+	for _, integration := range runconfig.Integrations() {
+		if integration.Supports(mode) {
+			lines = append(lines, fmt.Sprintf("- %s: %s", integration.Name, integration.Description))
+		}
 	}
 	return strings.Join(lines, "\n")
 }
 
-// RunCmd returns the Cobra command that starts an event-stream integration.
+// RunCmd returns the Cobra command that starts an integration in run mode.
 func RunCmd() *cobra.Command {
-	flags := &flags{}
-	allSources := slices.Sorted(maps.Keys(availableEventSources))
+	return newRunCmd(DefaultConfigPath)
+}
+
+// newRunCmd returns the run command reading the document at defaultPath without --config.
+func newRunCmd(defaultPath string) *cobra.Command {
+	return newPipelineCmd(pipelineCommand{
+		name:    "run",
+		short:   runCmdShort,
+		long:    runCmdLong,
+		example: runCmdExample,
+		mode:    settings.ModeRun,
+	}, defaultPath)
+}
+
+// SyncCmd returns the Cobra command that runs a full sync of an integration.
+func SyncCmd() *cobra.Command {
+	return newSyncCmd(DefaultConfigPath)
+}
+
+// newSyncCmd returns the sync command reading the document at defaultPath without --config.
+func newSyncCmd(defaultPath string) *cobra.Command {
+	return newPipelineCmd(pipelineCommand{
+		name:    "sync",
+		short:   syncCmdShort,
+		long:    syncCmdLong,
+		example: syncCmdExample,
+		mode:    settings.ModeSync,
+	}, defaultPath)
+}
+
+// newPipelineCmd returns the command described by spec.
+func newPipelineCmd(spec pipelineCommand, defaultPath string) *cobra.Command {
+	document := &documentFlag{defaultPath: defaultPath}
 	cmd := &cobra.Command{
-		Use:     fmt.Sprintf(runCmdUsageTemplate, strings.Join(allSources, "|")),
-		Short:   heredoc.Doc(runCmdShort),
-		Long:    heredoc.Doc(runCmdLong+mappingsSelectionHelp) + integrationsHelp(availableEventSources),
-		Example: heredoc.Doc(runCmdExample),
+		Use:     spec.name + " [--config <file>]",
+		Short:   heredoc.Doc(spec.short),
+		Long:    heredoc.Doc(spec.long+documentHelp) + integrationsHelp(spec.mode),
+		Example: heredoc.Doc(spec.example),
 
 		SilenceErrors: true,
 		SilenceUsage:  true,
 
-		ValidArgsFunction: validArgsFunc(availableEventSources),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			opts, err := flags.toOptions(cmd, args)
-			if err != nil {
+		Args:              noArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := execute(cmd, document, spec.mode); err != nil {
 				return handleError(cmd, err)
 			}
-
-			if err := opts.validate(availableEventSources); err != nil {
-				return handleError(cmd, err)
-			}
-
-			if err := opts.executeEventStream(cmd.Context()); err != nil {
-				return handleError(cmd, err)
-			}
-
 			return nil
 		},
 	}
 
-	flags.addFlags(cmd)
+	document.addFlag(cmd)
 	return cmd
 }
 
-// SyncCmd returns the Cobra command that starts a sync integration.
-func SyncCmd() *cobra.Command {
-	flags := &flags{}
+// execute loads the configuration document for mode, applies its log level, and runs its pipeline.
+func execute(cmd *cobra.Command, document *documentFlag, mode settings.Mode) error {
+	ctx := cmd.Context()
+	log := logger.FromContext(ctx)
 
-	allSources := slices.Sorted(maps.Keys(availableSyncSources))
-	cmd := &cobra.Command{
-		Use:     fmt.Sprintf(syncCmdUsageTemplate, strings.Join(allSources, "|")),
-		Short:   heredoc.Doc(syncCmdShort),
-		Long:    heredoc.Doc(syncCmdLong+mappingsSelectionHelp) + integrationsHelp(availableSyncSources),
-		Example: heredoc.Doc(syncCmdExample),
-
-		SilenceErrors: true,
-		SilenceUsage:  true,
-
-		ValidArgsFunction: validArgsFunc(availableSyncSources),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			opts, err := flags.toOptions(cmd, args)
-			if err != nil {
-				return handleError(cmd, err)
-			}
-
-			if err := opts.validate(availableSyncSources); err != nil {
-				return handleError(cmd, err)
-			}
-
-			if err := opts.executeSync(cmd.Context()); err != nil {
-				return handleError(cmd, err)
-			}
-
-			return nil
-		},
+	loaded, err := document.load(cmd, runconfig.LoadOptions{Mode: mode, Logger: log})
+	if err != nil {
+		return err
 	}
+	log.SetLevel(loaded.Document.Log.LoggerLevel())
 
-	flags.addFlags(cmd)
-	return cmd
+	opts, err := newOptions(cmd.OutOrStdout(), loaded)
+	if err != nil {
+		return err
+	}
+	if mode == settings.ModeSync {
+		return opts.executeSync(ctx)
+	}
+	return opts.executeEventStream(ctx)
+}
+
+// noArgs refuses positional arguments, printing the error and the usage.
+func noArgs(cmd *cobra.Command, args []string) error {
+	if err := cobra.NoArgs(cmd, args); err != nil {
+		cmd.PrintErrln(err)
+		_ = cmd.Usage() // do not check error as we cannot do much about it
+		return err
+	}
+	return nil
 }

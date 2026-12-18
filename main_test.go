@@ -6,7 +6,6 @@ package main
 import (
 	"bytes"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,20 +27,29 @@ func TestRootCommand(t *testing.T) {
 	log := logger.NewLogger(cmd.OutOrStderr())
 	ctx := logger.WithContext(t.Context(), log)
 
-	cmd.SetArgs([]string{"--log-level", "WARN", "version"})
+	cmd.SetArgs([]string{"version"})
 	err := cmd.ExecuteContext(ctx)
 	require.NoError(t, err)
-
-	log.Info("ignored line for set log level")
-	lines := strings.Split(buffer.String(), "\n")
-	assert.Len(t, lines, 2) // version output + empty line
 	assert.Equal(t, versionString(Version, BuildDate, runtime.Version())+"\n", buffer.String())
 
 	buffer.Reset()
 	BuildDate = ""
-	cmd.SetArgs([]string{"--log-level", "WARN", "version"})
+	cmd.SetArgs([]string{"version"})
 	err = cmd.ExecuteContext(ctx)
 	require.NoError(t, err)
-	assert.Len(t, lines, 2) // version output + empty line
 	assert.Equal(t, versionString(Version, "", runtime.Version())+"\n", buffer.String())
+}
+
+func TestRootCommandHasNoLogLevelFlag(t *testing.T) {
+	t.Parallel()
+
+	cmd := rootCmd()
+	errBuffer := new(bytes.Buffer)
+	cmd.SetOut(new(bytes.Buffer))
+	cmd.SetErr(errBuffer)
+	cmd.SetArgs([]string{"--log-level", "debug", "version"})
+
+	err := cmd.ExecuteContext(t.Context())
+	require.Error(t, err)
+	assert.Contains(t, errBuffer.String(), "unknown flag: --log-level")
 }

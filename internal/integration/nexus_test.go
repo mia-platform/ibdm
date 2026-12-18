@@ -45,20 +45,22 @@ var nexusImages = [][2]string{
 	{"acme-widgets/orders-worker", "0.9.0"},
 }
 
-// nexusEnv points the Nexus source at upstream and the Catalog destination at catalog. A secret
-// enables the webhook signature check.
-func nexusEnv(t *testing.T, upstream *fakeUpstream, catalog *fakeCatalog, secret string) map[string]string {
-	t.Helper()
-
-	env := catalog.env()
-	env["NEXUS_URL_SCHEMA"] = "http"
-	env["NEXUS_URL_HOST"] = hostOf(t, upstream.baseURL())
-	env["NEXUS_TOKEN_NAME"] = "test-token-name"
-	env["NEXUS_TOKEN_PASSCODE"] = "test-token-passcode"
-	if secret != "" {
-		env["NEXUS_WEBHOOK_SECRET"] = secret
+// nexusConfig points the Nexus source at upstream through its url, and the Catalog destination at
+// catalog. A secret enables the webhook signature check.
+func nexusConfig(upstream *fakeUpstream, catalog *fakeCatalog, secret string) *configDocument {
+	doc := newDocument("nexus", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "user-token",
+		"parameters": map[string]any{"url": upstream.baseURL()},
+		"secrets": map[string]any{
+			"token-name":     doc.envSecret("NEXUS_TOKEN_NAME", "test-token-name"),
+			"token-passcode": doc.envSecret("NEXUS_TOKEN_PASSCODE", "test-token-passcode"),
+		},
 	}
-	return env
+	if secret != "" {
+		doc.Source["webhook"] = map[string]any{"secret": doc.envSecret("NEXUS_WEBHOOK_SECRET", secret)}
+	}
+	return doc
 }
 
 // nexusRoutes returns overrides followed by the fixture routes, so that an override answers first.
@@ -116,16 +118,16 @@ func TestNexusSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args             []string
-		env              map[string]string
+		mappings         mappingsBlock
+		settings         map[string]any
 		overrides        []route
 		expectedExitCode int
 		golden           string
 		check            func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings, docker components with assets only": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "nexus/all",
+			mappings: includeAll(),
+			golden:   "nexus/all",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				nexusAssertNoErrorLogs(t, run)
@@ -138,7 +140,7 @@ func TestNexusSync(t *testing.T) {
 					spec, ok := item["data"].(map[string]any)
 					require.True(t, ok)
 					assert.Equal(t, nexusIdentifier(host, spec["name"].(string), spec["version"].(string)), item["name"],
-						"the identifier hashes the NEXUS_URL_HOST the source runs with")
+						"the identifier hashes the host of the url the source runs with")
 				}
 				assert.Equal(t, 2, nexusComponentRequests(t, upstream, "docker-hosted"), "both pages, linked by the continuationToken")
 				assert.Equal(t, 1, nexusComponentRequests(t, upstream, "maven-releases"), "non-docker repositories are still read")
@@ -146,9 +148,9 @@ func TestNexusSync(t *testing.T) {
 			},
 		},
 		"a specific repository narrows the walk": {
-			args:   []string{"--include-internal-mappings=all"},
-			env:    map[string]string{"NEXUS_SPECIFIC_REPOSITORY": "docker-hosted"},
-			golden: "nexus/specific-repository",
+			mappings: includeAll(),
+			settings: map[string]any{"specificRepository": "docker-hosted"},
+			golden:   "nexus/specific-repository",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				nexusAssertNoErrorLogs(t, run)
@@ -159,8 +161,8 @@ func TestNexusSync(t *testing.T) {
 			},
 		},
 		"an external mapping on the dockerimage type fans out": {
-			args:   []string{"--include-internal-mappings=all", "-f", filepath.Join(nexusMappingsDir, "fanout")},
-			golden: "nexus/fanout",
+			mappings: includeAll().withFiles(t, filepath.Join(nexusMappingsDir, "fanout")),
+			golden:   "nexus/fanout",
 			check: func(t *testing.T, run result, items []map[string]any, _ *fakeUpstream) {
 				t.Helper()
 				nexusAssertNoErrorLogs(t, run)
@@ -170,7 +172,7 @@ func TestNexusSync(t *testing.T) {
 			},
 		},
 		"a failing repository is logged, the others are written, and the sync fails at the end": {
-			args: []string{"--include-internal-mappings=all"},
+			mappings: includeAll(),
 			overrides: []route{{
 				Method: http.MethodGet,
 				Path:   nexusComponentsPath,
@@ -199,12 +201,12 @@ func TestNexusSync(t *testing.T) {
 
 			upstream := newFakeUpstream(t, nexusRoutes(t, test.overrides...))
 			catalog := newFakeCatalog(t)
-			env := nexusEnv(t, upstream, catalog, "")
-			for key, value := range test.env {
-				env[key] = value
+			doc := nexusConfig(upstream, catalog, "").withMappings(test.mappings)
+			for key, value := range test.settings {
+				doc.Source[key] = value
 			}
 
-			run := runIBDM(t, env, append([]string{"sync", "nexus"}, test.args...)...)
+			run := runIBDM(t, doc, "sync")
 			require.Equal(t, test.expectedExitCode, run.exitCode, "stderr:\n%s", run.stderr)
 
 			test.check(t, run, catalog.received(), upstream)
@@ -335,7 +337,7 @@ func TestNexusWebhook(t *testing.T) {
 
 			upstream := newFakeUpstream(t, loadRoutes(t, nexusUpstreamDir))
 			catalog := newFakeCatalog(t)
-			proc := startIBDM(t, nexusEnv(t, upstream, catalog, test.secret), "run", "nexus", "--include-internal-mappings=all")
+			proc := startIBDM(t, nexusConfig(upstream, catalog, test.secret).withMappings(includeAll()))
 
 			body := webhookPayload(t, "nexus", test.payload)
 			header := http.Header{nexusEventKey: {nexusEventName}}

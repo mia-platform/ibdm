@@ -112,7 +112,8 @@ func Load(r io.Reader, opts LoadOptions) (*Loaded, error) {
 	}
 
 	if !loaded.Integration.Supports(opts.Mode) {
-		return nil, invalid(fmt.Errorf("%w: %s does not support %s", settings.ErrInvalidSetting, loaded.Integration.Name, opts.Mode))
+		return nil, invalid(fmt.Errorf("%w: %s does not support %s: it %s", settings.ErrInvalidSetting,
+			loaded.Integration.Name, opts.Mode, loaded.Integration.ModesDescription()))
 	}
 	if opts.SchemaOnly {
 		return loaded, nil

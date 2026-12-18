@@ -39,13 +39,16 @@ const (
 	nexusURNGroup = "nexus.mia-platform.eu"
 )
 
-// consoleEnv points the Console source at upstream, without authentication, and the Catalog
-// destination at catalog.
-func consoleEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["CONSOLE_ENDPOINT"] = upstream.baseURL() + consoleAPIPrefix
-	env["CONSOLE_WEBHOOK_SECRET"] = webhookSecret
-	return env
+// consoleConfig points the Console source at upstream through its endpoint, without
+// authentication, and the Catalog destination at catalog.
+func consoleConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("console", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "none",
+		"parameters": map[string]any{"endpoint": upstream.baseURL() + consoleAPIPrefix},
+	}
+	doc.Source["webhook"] = map[string]any{"secret": doc.envSecret("CONSOLE_WEBHOOK_SECRET", webhookSecret)}
+	return doc
 }
 
 // countItems counts the items of every item type, keyed "apiVersion itemFamily".
@@ -111,15 +114,15 @@ func TestConsoleSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args             []string
+		mappings         mappingsBlock
 		overrides        func(t *testing.T) []route
 		expectedExitCode int
 		golden           string
 		check            func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "console/all",
+			mappings: includeAll(),
+			golden:   "console/all",
 			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
@@ -137,8 +140,8 @@ func TestConsoleSync(t *testing.T) {
 			},
 		},
 		"projects alone read only the project list": {
-			args:   []string{"--include-internal-mappings=projects"},
-			golden: "console/projects-only",
+			mappings: include("projects"),
+			golden:   "console/projects-only",
 			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{consoleAPIVersion + " projects": 2}, countItems(items))
@@ -147,8 +150,8 @@ func TestConsoleSync(t *testing.T) {
 			},
 		},
 		"excluding projects leaves relationships towards missing project items": {
-			args:   []string{"--include-internal-mappings=all", "--exclude-internal-mappings=projects"},
-			golden: "console/all-but-projects",
+			mappings: includeAll().excluding("projects"),
+			golden:   "console/all-but-projects",
 			check: func(t *testing.T, _ result, items []map[string]any, _ *fakeUpstream) {
 				t.Helper()
 				assert.Empty(t, itemsOf(items, consoleAPIVersion, "projects"))
@@ -157,8 +160,8 @@ func TestConsoleSync(t *testing.T) {
 			},
 		},
 		"the cluster walk alone": {
-			args:   []string{"--include-internal-mappings=clusters,cluster-project-relationships"},
-			golden: "console/clusters",
+			mappings: include("clusters", "cluster-project-relationships"),
+			golden:   "console/clusters",
 			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
@@ -169,8 +172,8 @@ func TestConsoleSync(t *testing.T) {
 			},
 		},
 		"services alone walk projects and revisions without writing them": {
-			args:   []string{"--include-internal-mappings=services"},
-			golden: "console/services-only",
+			mappings: include("services"),
+			golden:   "console/services-only",
 			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
@@ -184,15 +187,15 @@ func TestConsoleSync(t *testing.T) {
 			},
 		},
 		"cluster-project-relationships alone still work": {
-			args:   []string{"--include-internal-mappings=cluster-project-relationships"},
-			golden: "console/cluster-relationships-only",
+			mappings: include("cluster-project-relationships"),
+			golden:   "console/cluster-relationships-only",
 			check: func(t *testing.T, _ result, items []map[string]any, _ *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{relationshipsAPIVersion + " relationships": 2}, countItems(items))
 			},
 		},
 		"a failing configuration is logged, the rest is written, and the sync fails at the end": {
-			args: []string{"--include-internal-mappings=all"},
+			mappings: includeAll(),
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{consoleRoute(t, consoleStorefrontMainConfigurationPath, http.StatusInternalServerError, "error-internal.json")}
@@ -223,7 +226,7 @@ func TestConsoleSync(t *testing.T) {
 			upstream := newFakeUpstream(t, consoleRoutes(t, overrides...))
 			catalog := newFakeCatalog(t)
 
-			run := runIBDM(t, consoleEnv(upstream, catalog), append([]string{"sync", "console"}, test.args...)...)
+			run := runIBDM(t, consoleConfig(upstream, catalog).withMappings(test.mappings), "sync")
 			require.Equal(t, test.expectedExitCode, run.exitCode, "stderr:\n%s", run.stderr)
 			if test.expectedExitCode == 0 {
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
@@ -268,7 +271,7 @@ func TestConsoleWebhook(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args          []string
+		mappings      mappingsBlock
 		payload       string
 		secret        string
 		expectedCode  int
@@ -277,7 +280,7 @@ func TestConsoleWebhook(t *testing.T) {
 		check         func(t *testing.T, items []map[string]any, upstream *fakeUpstream, proc *process)
 	}{
 		"a signed project event is written": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			payload:       "project-created-nested.json",
 			expectedCode:  http.StatusNoContent,
 			expectedItems: 1,
@@ -289,7 +292,7 @@ func TestConsoleWebhook(t *testing.T) {
 			},
 		},
 		"a configuration event fetches the project and its configuration": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			payload:       "configuration-saved.json",
 			expectedCode:  http.StatusNoContent,
 			expectedItems: 1 + 1 + 1 + 1 + 1 + 3 + 2,
@@ -309,23 +312,23 @@ func TestConsoleWebhook(t *testing.T) {
 			},
 		},
 		"a badly signed event is refused": {
-			args:         []string{"--include-internal-mappings=all"},
+			mappings:     includeAll(),
 			payload:      "project-created-nested.json",
 			secret:       "not-the-webhook-secret",
 			expectedCode: http.StatusInternalServerError,
 		},
 		"the webhook never produces clusters": {
-			args:         []string{"--include-internal-mappings=clusters,cluster-project-relationships"},
+			mappings:     include("clusters", "cluster-project-relationships"),
 			payload:      "configuration-saved.json",
 			expectedCode: http.StatusNoContent,
 		},
 		"configuration events are ignored when only projects are selected": {
-			args:         []string{"--include-internal-mappings=projects"},
+			mappings:     include("projects"),
 			payload:      "configuration-saved.json",
 			expectedCode: http.StatusNoContent,
 		},
 		"a flat project event payload cannot render the projects mapping, documentsCurrentBehaviour": {
-			args:         []string{"--include-internal-mappings=projects"},
+			mappings:     include("projects"),
 			payload:      "project-created-flat.json",
 			expectedCode: http.StatusNoContent,
 			check: func(t *testing.T, _ []map[string]any, _ *fakeUpstream, proc *process) {
@@ -343,7 +346,7 @@ func TestConsoleWebhook(t *testing.T) {
 
 			upstream := newFakeUpstream(t, loadRoutes(t, consoleUpstreamDir))
 			catalog := newFakeCatalog(t)
-			proc := startIBDM(t, consoleEnv(upstream, catalog), append([]string{"run", "console"}, test.args...)...)
+			proc := startIBDM(t, consoleConfig(upstream, catalog).withMappings(test.mappings))
 
 			secret := test.secret
 			if secret == "" {

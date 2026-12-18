@@ -113,7 +113,7 @@ func TestResolveMappers(t *testing.T) {
 				"my-b.yaml": externalDocument("b-type", "shared-items", "", ""),
 			},
 			expectedError:   errSharedItemTypes,
-			expectedMessage: "my-org.example.com/v1 shared-items (my-a, my-b): pass --allow-shared-item-types to start anyway",
+			expectedMessage: "my-org.example.com/v1 shared-items (my-a, my-b): set /mappings/allowSharedItemTypes to true to start anyway",
 		},
 		"mappings sharing an item type start with the flag and a warning": {
 			internal: testInternalSet,
@@ -266,7 +266,7 @@ func TestResolveMappersRefusesReservedDomains(t *testing.T) {
 			fileName:       "a.yaml",
 			apiVersion:     "internal.mia-platform.eu/v1",
 			expectedDomain: "mia-platform.eu",
-			expectedFix:    "use --include-internal-mappings=a to load the internal mapping instead",
+			expectedFix:    "add \"a\" to /mappings/include to load the internal mapping instead",
 		},
 		"without an internal mapping of the same name the fix is another domain": {
 			apiVersion:     "internal.mia-platform.eu/v1",

@@ -9,120 +9,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mia-platform/ibdm/internal/config"
 	"github.com/mia-platform/ibdm/internal/mapper"
 	"github.com/mia-platform/ibdm/internal/pipeline"
-	"github.com/mia-platform/ibdm/internal/source/azure"
-	azuredevops "github.com/mia-platform/ibdm/internal/source/azure-devops"
-	"github.com/mia-platform/ibdm/internal/source/gcp"
-	"github.com/mia-platform/ibdm/internal/source/k8s"
 )
-
-func TestCompletion(t *testing.T) {
-	t.Parallel()
-	testCases := map[string]struct {
-		args               []string
-		toComplete         string
-		expectedCompletion []string
-	}{
-		"no args, complete root commands": {
-			args: []string{},
-			expectedCompletion: []string{
-				azureDevOpsSource + "\t" + azureDevOpsDescription,
-				azureSource + "\t" + azureDescription,
-				bitbucketSource + "\t" + bitbucketDescription,
-				consoleSource + "\t" + consoleDescription,
-				gcpSource + "\t" + gcpDescription,
-				githubSource + "\t" + githubDescription,
-				gitlabSource + "\t" + gitlabDescription,
-				k8sSource + "\t" + k8sDescription,
-				nexusSource + "\t" + nexusDescription,
-				sonarqubeSource + "\t" + sonarqubeDescription,
-				sysdigSource + "\t" + sysdigDescription,
-			},
-		},
-		"some args, no completions": {
-			args: []string{gcpSource},
-		},
-		"no args, partial string, return filtered commands": {
-			args:       []string{},
-			toComplete: "gc",
-			expectedCompletion: []string{
-				gcpSource + "\t" + gcpDescription,
-			},
-		},
-		"no args, partial wrong string, return no command": {
-			args:       []string{},
-			toComplete: "x",
-		},
-	}
-
-	for testName, test := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			t.Parallel()
-
-			args, directive := validArgsFunc(availableEventSources)(nil, test.args, test.toComplete)
-			assert.Equal(t, cobra.ShellCompDirectiveNoFileComp, directive)
-			assert.ElementsMatch(t, test.expectedCompletion, args)
-		})
-	}
-}
-
-func TestSourceFromNameK8s(t *testing.T) {
-	// not parallel: the k8s source reads its configuration from the environment.
-	t.Setenv("K8S_API_SERVER", "https://api.example.com")
-	t.Setenv("K8S_BEARER_TOKEN", "my-token")
-
-	source, err := sourceFromIntegrationName(k8sSource)
-	require.NoError(t, err)
-	require.NotNil(t, source)
-	assert.IsType(t, (*k8s.Source)(nil), source)
-}
-
-func TestSourceFromName(t *testing.T) {
-	t.Parallel()
-
-	testCases := map[string]struct {
-		integrationName    string
-		expectedSourceType any
-	}{
-		"azure integration": {
-			integrationName:    azureSource,
-			expectedSourceType: (*azure.Source)(nil),
-		},
-		"azure devops integration": {
-			integrationName:    azureDevOpsSource,
-			expectedSourceType: (*azuredevops.Source)(nil),
-		},
-		"gcp integration": {
-			integrationName:    gcpSource,
-			expectedSourceType: (*gcp.Source)(nil),
-		},
-		"invalid integration": {
-			integrationName: "invalid",
-		},
-	}
-
-	for testName, test := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			t.Parallel()
-
-			source, err := sourceFromIntegrationName(test.integrationName)
-			assert.NoError(t, err)
-			if test.expectedSourceType == nil {
-				assert.Nil(t, source)
-				return
-			}
-
-			require.NotNil(t, source)
-			assert.IsType(t, test.expectedSourceType, source)
-		})
-	}
-}
 
 func TestCollectPath(t *testing.T) {
 	t.Parallel()

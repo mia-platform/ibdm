@@ -8,6 +8,8 @@ package integration
 import (
 	"encoding/base64"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,14 +38,28 @@ const (
 // bitbucketRepositoryNames are the repositories of acme-widgets in the fixtures, over two pages.
 var bitbucketRepositoryNames = []string{"acme-widgets/cog-docs", "acme-widgets/gizmo-service", "acme-widgets/sprocket-ui"}
 
-// bitbucketEnv points the Bitbucket source at upstream with a Bearer token and no workspace, so
-// that the workspaces are discovered, and the Catalog destination at catalog.
-func bitbucketEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["BITBUCKET_URL"] = upstream.baseURL()
-	env["BITBUCKET_ACCESS_TOKEN"] = "test-token"
-	env["BITBUCKET_WEBHOOK_SECRET"] = webhookSecret
-	return env
+// bitbucketConfig points the Bitbucket source at upstream through its api-url, with an access
+// token and no workspace, so that the workspaces are discovered, and the Catalog destination at
+// catalog.
+func bitbucketConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("bitbucket", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "access-token",
+		"parameters": map[string]any{"api-url": upstream.baseURL()},
+		"secrets":    map[string]any{"access-token": doc.envSecret("BITBUCKET_ACCESS_TOKEN", "test-token")},
+	}
+	doc.Source["webhook"] = map[string]any{"secret": doc.envSecret("BITBUCKET_WEBHOOK_SECRET", webhookSecret)}
+	return doc
+}
+
+// bitbucketTokenFile writes the access token, with the trailing newline editors add, to a file
+// and returns its absolute path.
+func bitbucketTokenFile(t *testing.T) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "access-token")
+	require.NoError(t, os.WriteFile(path, []byte("test-token\n"), documentFileMode))
+	return path
 }
 
 // bitbucketSignature signs body as Bitbucket does: HMAC-SHA256 with the secret, hex encoded,
@@ -58,8 +74,8 @@ func TestBitbucketSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args      []string
-		env       map[string]string
+		mappings  mappingsBlock
+		configure func(t *testing.T, doc *configDocument)
 		overrides []route
 		// expectedPipeline counts the Error logs of the failing pipelines of sprocket-ui.
 		expectedPipeline int
@@ -70,7 +86,7 @@ func TestBitbucketSync(t *testing.T) {
 		check                func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings, with workspace discovery and absolute next URLs": {
-			args:             []string{"--include-internal-mappings=all"},
+			mappings:         includeAll(),
 			expectedPipeline: 1,
 			expectedExitCode: 1,
 			golden:           "bitbucket/all",
@@ -83,7 +99,7 @@ func TestBitbucketSync(t *testing.T) {
 				}, countItems(items), "gizmo-service holds 3 pipelines over two pages; sprocket-ui fails; cog-docs has none")
 				assert.Equal(t, bitbucketRepositoryNames, sortedSpecValues(t, itemsOf(items, bitbucketAPIVersion, "repositories"), "fullName"),
 					"cog-docs comes from page 2, reached through the absolute next URL")
-				assert.Equal(t, 1, upstream.calls(http.MethodGet, bitbucketWorkspacesPath), "BITBUCKET_WORKSPACE unset: the workspaces are discovered")
+				assert.Equal(t, 1, upstream.calls(http.MethodGet, bitbucketWorkspacesPath), "no workspace: the workspaces are discovered")
 				assert.Equal(t, 1, upstream.calls(http.MethodGet, bitbucketLabsPath), "every discovered workspace with a slug is walked")
 				assert.Equal(t, 2, upstream.calls(http.MethodGet, bitbucketRepositoriesPath))
 				assert.Equal(t, 2, upstream.calls(http.MethodGet, bitbucketGizmoPipelinesPath))
@@ -91,16 +107,32 @@ func TestBitbucketSync(t *testing.T) {
 			},
 		},
 		"repositories alone fetch no pipeline": {
-			args:   []string{"--include-internal-mappings=repositories"},
-			golden: "bitbucket/repositories-only",
+			mappings: include("repositories"),
+			golden:   "bitbucket/repositories-only",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{bitbucketAPIVersion + " repositories": 3}, countItems(items))
 				assert.Zero(t, upstream.calls(http.MethodGet, bitbucketGizmoPipelinesPath))
 			},
 		},
+		"an access token read from a file, without its trailing newline": {
+			mappings: include("repositories"),
+			configure: func(t *testing.T, doc *configDocument) {
+				t.Helper()
+				delete(doc.env, "BITBUCKET_ACCESS_TOKEN")
+				object(doc.connection(), "secrets")["access-token"] = map[string]any{"type": "file", "path": bitbucketTokenFile(t)}
+			},
+			golden: "bitbucket/repositories-only",
+			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
+				t.Helper()
+				assert.Equal(t, map[string]int{bitbucketAPIVersion + " repositories": 3}, countItems(items))
+				for _, request := range upstream.received() {
+					assert.Equal(t, "Bearer test-token", request.Header["Authorization"])
+				}
+			},
+		},
 		"pipelines alone list the repositories without writing them": {
-			args:             []string{"--include-internal-mappings=pipelines"},
+			mappings:         include("pipelines"),
 			expectedPipeline: 1,
 			expectedExitCode: 1,
 			golden:           "bitbucket/pipelines-only",
@@ -120,12 +152,14 @@ func TestBitbucketSync(t *testing.T) {
 			},
 		},
 		"a configured workspace with basic auth skips the discovery": {
-			args: []string{"--include-internal-mappings=repositories"},
-			env: map[string]string{
-				"BITBUCKET_WORKSPACE":    "acme-widgets",
-				"BITBUCKET_ACCESS_TOKEN": "",
-				"BITBUCKET_API_USERNAME": "jane-doe",
-				"BITBUCKET_API_TOKEN":    "test-token",
+			mappings: include("repositories"),
+			configure: func(_ *testing.T, doc *configDocument) {
+				doc.Source["workspace"] = "acme-widgets"
+				connection := doc.connection()
+				connection["authMethod"] = "api-token"
+				object(connection, "parameters")["username"] = "jane-doe"
+				delete(doc.env, "BITBUCKET_ACCESS_TOKEN")
+				connection["secrets"] = map[string]any{"api-token": doc.envSecret("BITBUCKET_API_TOKEN", "test-token")}
 			},
 			golden: "bitbucket/configured-workspace",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
@@ -139,7 +173,7 @@ func TestBitbucketSync(t *testing.T) {
 			},
 		},
 		"a failing repositories page ends that workspace and fails the sync": {
-			args: []string{"--include-internal-mappings=repositories"},
+			mappings: include("repositories"),
 			overrides: []route{{
 				Method: http.MethodGet,
 				Path:   bitbucketRepositoriesPath,
@@ -166,16 +200,12 @@ func TestBitbucketSync(t *testing.T) {
 
 			upstream := newFakeUpstream(t, append(test.overrides, loadRoutes(t, bitbucketUpstreamDir)...), "Authorization")
 			catalog := newFakeCatalog(t)
-			env := bitbucketEnv(upstream, catalog)
-			for key, value := range test.env {
-				if value == "" {
-					delete(env, key)
-					continue
-				}
-				env[key] = value
+			doc := bitbucketConfig(upstream, catalog).withMappings(test.mappings)
+			if test.configure != nil {
+				test.configure(t, doc)
 			}
 
-			result := runIBDM(t, env, append([]string{"sync", "bitbucket"}, test.args...)...)
+			result := runIBDM(t, doc, "sync")
 			require.Equal(t, test.expectedExitCode, result.exitCode, "a failure fails the sync; stderr:\n%s", result.stderr)
 			assert.Equal(t, test.expectedPipeline, countLogs(result.logs, levelError, bitbucketPipelinesErrorMessage),
 				"the failing pipelines endpoint of sprocket-ui is logged and skipped")
@@ -194,7 +224,7 @@ func TestBitbucketWebhook(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args          []string
+		mappings      mappingsBlock
 		eventKey      string
 		payload       string
 		secret        string
@@ -204,7 +234,7 @@ func TestBitbucketWebhook(t *testing.T) {
 		check         func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"a signed repo:push event is written, enriched from the API": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			eventKey:      "repo:push",
 			payload:       "repo-push-gizmo-service.json",
 			expectedCode:  http.StatusNoContent,
@@ -218,14 +248,14 @@ func TestBitbucketWebhook(t *testing.T) {
 			},
 		},
 		"a badly signed event is refused": {
-			args:         []string{"--include-internal-mappings=all"},
+			mappings:     includeAll(),
 			eventKey:     "repo:push",
 			payload:      "repo-push-gizmo-service.json",
 			secret:       "not-the-webhook-secret",
 			expectedCode: http.StatusInternalServerError,
 		},
 		"a failed enrichment falls back to the payload": {
-			args:          []string{"--include-internal-mappings=repositories"},
+			mappings:      include("repositories"),
 			eventKey:      "repo:updated",
 			payload:       "repo-updated-legacy-tool.json",
 			expectedCode:  http.StatusNoContent,
@@ -238,7 +268,7 @@ func TestBitbucketWebhook(t *testing.T) {
 			},
 		},
 		"pipelines are never produced by the webhook": {
-			args:         []string{"--include-internal-mappings=pipelines"},
+			mappings:     include("pipelines"),
 			eventKey:     "repo:push",
 			payload:      "repo-push-gizmo-service.json",
 			expectedCode: http.StatusNoContent,
@@ -251,7 +281,7 @@ func TestBitbucketWebhook(t *testing.T) {
 
 			upstream := newFakeUpstream(t, loadRoutes(t, bitbucketUpstreamDir))
 			catalog := newFakeCatalog(t)
-			proc := startIBDM(t, bitbucketEnv(upstream, catalog), append([]string{"run", "bitbucket"}, test.args...)...)
+			proc := startIBDM(t, bitbucketConfig(upstream, catalog).withMappings(test.mappings))
 
 			secret := test.secret
 			if secret == "" {

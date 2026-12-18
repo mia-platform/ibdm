@@ -32,15 +32,24 @@ const (
 	sonarqubeRelationsLabel = relationshipsAPIVersion + " relationships"
 )
 
-// sonarqubeEnv points the SonarQube source at upstream with SCM links disabled, the webhook at
+// sonarqubeConfig points the SonarQube source at upstream with SCM links disabled, the webhook at
 // the shared secret, and the Catalog destination at catalog.
-func sonarqubeEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["SONARQUBE_URL"] = upstream.baseURL()
-	env["SONARQUBE_TOKEN"] = "test-token"
-	env["SONARQUBE_SCM_PROVIDER"] = "none"
-	env["SONARQUBE_WEBHOOK_SECRET"] = webhookSecret
-	return env
+func sonarqubeConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("sonarqube", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "token",
+		"parameters": map[string]any{"url": upstream.baseURL()},
+		"secrets":    map[string]any{"token": doc.envSecret("SONARQUBE_TOKEN", "test-token")},
+	}
+	doc.Source["scm"] = map[string]any{"provider": "none"}
+	doc.Source["webhook"] = map[string]any{"secret": doc.envSecret("SONARQUBE_WEBHOOK_SECRET", webhookSecret)}
+	return doc
+}
+
+// sonarqubeUnsignedWebhook accepts unsigned deliveries, without a webhook secret.
+func sonarqubeUnsignedWebhook(doc *configDocument) {
+	delete(doc.env, "SONARQUBE_WEBHOOK_SECRET")
+	doc.Source["webhook"] = map[string]any{"allowUnsigned": true}
 }
 
 // sonarqubeRoutes returns overrides followed by the fixture routes, so that an override answers
@@ -80,15 +89,15 @@ func TestSonarQubeSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args             []string
+		mappings         mappingsBlock
 		overrides        func(t *testing.T) []route
 		expectedExitCode int
 		golden           string
 		check            func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "sonarqube/all",
+			mappings: includeAll(),
+			golden:   "sonarqube/all",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
@@ -106,8 +115,8 @@ func TestSonarQubeSync(t *testing.T) {
 			},
 		},
 		"runs alone read no issue": {
-			args:   []string{"--include-internal-mappings=runs"},
-			golden: "sonarqube/runs-only",
+			mappings: include("runs"),
+			golden:   "sonarqube/runs-only",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
@@ -119,8 +128,8 @@ func TestSonarQubeSync(t *testing.T) {
 			},
 		},
 		"issues alone have no relationship to a run": {
-			args:   []string{"--include-internal-mappings=issues"},
-			golden: "sonarqube/issues-only",
+			mappings: include("issues"),
+			golden:   "sonarqube/issues-only",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
@@ -130,7 +139,7 @@ func TestSonarQubeSync(t *testing.T) {
 			},
 		},
 		"a failing project is logged, the others are written, and the sync fails at the end": {
-			args: []string{"--include-internal-mappings=all"},
+			mappings: includeAll(),
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{sonarqubeRoute(t, sonarqubeIssuesPath, map[string]string{"components": sonarqubeStorefrontKey},
@@ -162,7 +171,7 @@ func TestSonarQubeSync(t *testing.T) {
 			upstream := newFakeUpstream(t, sonarqubeRoutes(t, overrides...))
 			catalog := newFakeCatalog(t)
 
-			run := runIBDM(t, sonarqubeEnv(upstream, catalog), append([]string{"sync", "sonarqube"}, test.args...)...)
+			run := runIBDM(t, sonarqubeConfig(upstream, catalog).withMappings(test.mappings), "sync")
 			require.Equal(t, test.expectedExitCode, run.exitCode, "stderr:\n%s", run.stderr)
 
 			test.check(t, run, catalog.received(), upstream)
@@ -195,8 +204,8 @@ func TestSonarQubeWebhook(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args          []string
-		env           map[string]string
+		mappings      mappingsBlock
+		configure     func(*configDocument)
 		payload       string
 		secret        string
 		unsigned      bool
@@ -206,7 +215,7 @@ func TestSonarQubeWebhook(t *testing.T) {
 		check         func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"a signed successful analysis records the run and its issues": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			payload:       "analysis-success.json",
 			expectedCode:  http.StatusNoContent,
 			expectedItems: 1 + 2 + 2,
@@ -225,7 +234,7 @@ func TestSonarQubeWebhook(t *testing.T) {
 			},
 		},
 		"a failed analysis records only its run": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			payload:       "analysis-failed.json",
 			expectedCode:  http.StatusNoContent,
 			expectedItems: 1,
@@ -238,25 +247,25 @@ func TestSonarQubeWebhook(t *testing.T) {
 			},
 		},
 		"issues alone ignore a failed analysis": {
-			args:         []string{"--include-internal-mappings=issues"},
+			mappings:     include("issues"),
 			payload:      "analysis-failed.json",
 			expectedCode: http.StatusNoContent,
 		},
 		"a badly signed delivery is refused": {
-			args:         []string{"--include-internal-mappings=all"},
+			mappings:     includeAll(),
 			payload:      "analysis-success.json",
 			secret:       "not-the-webhook-secret",
 			expectedCode: http.StatusInternalServerError,
 		},
 		"an unsigned delivery is refused while a secret is set": {
-			args:         []string{"--include-internal-mappings=all"},
+			mappings:     includeAll(),
 			payload:      "analysis-success.json",
 			unsigned:     true,
 			expectedCode: http.StatusInternalServerError,
 		},
 		"an unsigned delivery is accepted when explicitly allowed without a secret": {
-			args:          []string{"--include-internal-mappings=runs"},
-			env:           map[string]string{"SONARQUBE_WEBHOOK_SECRET": "", "SONARQUBE_WEBHOOK_ALLOW_UNSIGNED": "true"},
+			mappings:      include("runs"),
+			configure:     sonarqubeUnsignedWebhook,
 			payload:       "analysis-success.json",
 			unsigned:      true,
 			expectedCode:  http.StatusNoContent,
@@ -276,11 +285,11 @@ func TestSonarQubeWebhook(t *testing.T) {
 
 			upstream := newFakeUpstream(t, loadRoutes(t, sonarqubeUpstreamDir))
 			catalog := newFakeCatalog(t)
-			env := sonarqubeEnv(upstream, catalog)
-			for key, value := range test.env {
-				env[key] = value
+			doc := sonarqubeConfig(upstream, catalog).withMappings(test.mappings)
+			if test.configure != nil {
+				test.configure(doc)
 			}
-			proc := startIBDM(t, env, append([]string{"run", "sonarqube"}, test.args...)...)
+			proc := startIBDM(t, doc)
 
 			secret := test.secret
 			if secret == "" {

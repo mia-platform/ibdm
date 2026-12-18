@@ -59,6 +59,10 @@ func TestIntegrationModes(t *testing.T) {
 	assert.Equal(t, []settings.Mode{settings.ModeSync}, syncOnly.Modes())
 	assert.Equal(t, []settings.Mode{settings.ModeRun}, runOnly.Modes())
 
+	assert.Equal(t, "supports sync and run", both.ModesDescription())
+	assert.Equal(t, "supports sync only", syncOnly.ModesDescription())
+	assert.Equal(t, "supports run only", runOnly.ModesDescription())
+
 	assert.True(t, syncOnly.Supports(settings.ModeNone))
 	assert.True(t, syncOnly.Supports(settings.ModeSync))
 	assert.False(t, syncOnly.Supports(settings.ModeRun))

@@ -24,44 +24,78 @@ const (
 
 // baselineCase is the full-selection sync of one integration, run by both binaries.
 type baselineCase struct {
-	// slug is the integration name on the command line and the mapping directory.
+	// slug is the integration name: the source type and the mapping directory.
 	slug        string
 	upstreamDir string
-	env         func(t *testing.T, upstream *fakeUpstream, catalog *fakeCatalog) map[string]string
+	// previousEnv returns the variables that configure the source in the previous release, which
+	// reads its configuration from the environment.
+	previousEnv func(upstream *fakeUpstream) map[string]string
+	// config returns the configuration document of this binary.
+	config func(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument
 }
 
-// baselineCases lists the nine integrations the fakes can serve, with the fixtures and the
-// environment of their full-selection sync scenario.
+// baselineCases lists the nine integrations the fakes can serve, with the fixtures, the
+// environment and the document of their full-selection sync scenario.
 var baselineCases = []baselineCase{
-	{slug: "azure-devops", upstreamDir: azuredevopsUpstreamDir, env: withoutT(azuredevopsEnv)},
-	{slug: "bitbucket", upstreamDir: bitbucketUpstreamDir, env: withoutT(bitbucketEnv)},
-	{slug: "console", upstreamDir: consoleUpstreamDir, env: withoutT(consoleEnv)},
-	{slug: "github", upstreamDir: githubUpstreamDir, env: withoutT(githubEnv)},
-	{slug: "gitlab", upstreamDir: gitlabUpstreamDir, env: withoutT(gitlabEnv)},
-	{slug: "k8s", upstreamDir: k8sUpstreamDir, env: withoutT(k8sEnv)},
-	{slug: "nexus", upstreamDir: nexusUpstreamDir, env: func(t *testing.T, upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-		t.Helper()
-		return nexusEnv(t, upstream, catalog, "")
-	}},
-	{slug: "sonarqube", upstreamDir: sonarqubeUpstreamDir, env: withoutT(sonarqubeEnv)},
-	{slug: "sysdig", upstreamDir: sysdigPagedUpstreamDir, env: func(_ *testing.T, upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-		env := sysdigEnv(upstream, catalog)
-		env["SYSDIG_PAGE_SIZE"] = "2"
-		return env
-	}},
+	{slug: "azure-devops", upstreamDir: azuredevopsUpstreamDir, config: azuredevopsConfig,
+		previousEnv: func(upstream *fakeUpstream) map[string]string {
+			return map[string]string{"AZURE_DEVOPS_ORGANIZATION_URL": upstream.baseURL() + "/acme-widgets", "AZURE_DEVOPS_PERSONAL_TOKEN": "test-token"}
+		}},
+	{slug: "bitbucket", upstreamDir: bitbucketUpstreamDir, config: bitbucketConfig,
+		previousEnv: func(upstream *fakeUpstream) map[string]string {
+			return map[string]string{"BITBUCKET_URL": upstream.baseURL(), "BITBUCKET_ACCESS_TOKEN": "test-token"}
+		}},
+	{slug: "console", upstreamDir: consoleUpstreamDir, config: consoleConfig,
+		previousEnv: func(upstream *fakeUpstream) map[string]string {
+			return map[string]string{"CONSOLE_ENDPOINT": upstream.baseURL() + consoleAPIPrefix}
+		}},
+	{slug: "github", upstreamDir: githubUpstreamDir, config: githubConfig,
+		previousEnv: func(upstream *fakeUpstream) map[string]string {
+			return map[string]string{"GITHUB_URL": upstream.baseURL(), "GITHUB_TOKEN": "test-token", "GITHUB_ORG": "acme-widgets"}
+		}},
+	{slug: "gitlab", upstreamDir: gitlabUpstreamDir, config: gitlabConfig,
+		previousEnv: func(upstream *fakeUpstream) map[string]string {
+			return map[string]string{"GITLAB_BASE_URL": upstream.baseURL(), "GITLAB_TOKEN": "test-token"}
+		}},
+	{slug: "k8s", upstreamDir: k8sUpstreamDir, config: k8sConfig,
+		previousEnv: func(upstream *fakeUpstream) map[string]string {
+			return map[string]string{
+				"HTTP_PROXY": upstream.baseURL(), "NO_PROXY": "127.0.0.1,localhost",
+				"K8S_API_SERVER": k8sAPIServer, "K8S_BEARER_TOKEN": "test-token",
+			}
+		}},
+	{slug: "nexus", upstreamDir: nexusUpstreamDir,
+		config: func(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+			return nexusConfig(upstream, catalog, "")
+		},
+		previousEnv: func(upstream *fakeUpstream) map[string]string {
+			return map[string]string{
+				"NEXUS_URL_SCHEMA": "http", "NEXUS_URL_HOST": strings.TrimPrefix(upstream.baseURL(), "http://"),
+				"NEXUS_TOKEN_NAME": "test-token-name", "NEXUS_TOKEN_PASSCODE": "test-token-passcode",
+			}
+		}},
+	{slug: "sonarqube", upstreamDir: sonarqubeUpstreamDir, config: sonarqubeConfig,
+		previousEnv: func(upstream *fakeUpstream) map[string]string {
+			return map[string]string{"SONARQUBE_URL": upstream.baseURL(), "SONARQUBE_TOKEN": "test-token", "SONARQUBE_SCM_PROVIDER": "none"}
+		}},
+	{slug: "sysdig", upstreamDir: sysdigPagedUpstreamDir,
+		config: func(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+			doc := sysdigConfig(upstream, catalog)
+			doc.Source["pageSize"] = 2
+			return doc
+		},
+		previousEnv: func(upstream *fakeUpstream) map[string]string {
+			return map[string]string{
+				"SYSDIG_URL": upstream.baseURL(), "SYSDIG_API_TOKEN": "test-token",
+				"SYSDIG_BASE_URL": upstream.baseURL(), "SYSDIG_BEARER_TOKEN": "test-bearer-token", "SYSDIG_PAGE_SIZE": "2",
+			}
+		}},
 }
 
-// withoutT adapts an environment helper that needs no *testing.T.
-func withoutT(env func(*fakeUpstream, *fakeCatalog) map[string]string) func(*testing.T, *fakeUpstream, *fakeCatalog) map[string]string {
-	return func(_ *testing.T, upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-		return env(upstream, catalog)
-	}
-}
-
-// TestBaseline compares this branch with the previous release: for every integration the fakes
-// can serve, the previous binary with the mapping files it shipped (--mapping-file
-// docs/mappings/<integration>) and this binary with its internal mappings
-// (--include-internal-mappings=all) must send the same items to the Catalog and make the same
+// TestBaseline compares this branch with a previous release: for every integration the fakes can
+// serve, the previous binary, configured with environment variables and the mapping files it
+// shipped (--mapping-file docs/mappings/<integration>), and this binary, configured with a document
+// selecting all its internal mappings, must send the same items to the Catalog and make the same
 // upstream requests.
 //
 // It is skipped unless IBDM_BASELINE_BIN and IBDM_BASELINE_MAPPINGS are set. To prepare them
@@ -96,11 +130,13 @@ func TestBaseline(t *testing.T) {
 			baselineCatalog := newFakeCatalog(t)
 			currentCatalog := newFakeCatalog(t)
 
-			baseline := runBinary(t, baselineBinary, test.env(t, upstream, baselineCatalog), "sync", test.slug, "--mapping-file", mappingDir)
+			previousEnv := test.previousEnv(upstream)
+			previousEnv["MIA_CATALOG_ENDPOINT"] = baselineCatalog.endpoint()
+			baseline := runBinary(t, baselineBinary, previousEnv, "sync", test.slug, "--mapping-file", mappingDir)
 			require.Equal(t, 0, baseline.exitCode, "previous release; stderr:\n%s", baseline.stderr)
 			baselineRequests := len(upstream.received())
 
-			current := runIBDM(t, test.env(t, upstream, currentCatalog), "sync", test.slug, "--include-internal-mappings=all")
+			current := runIBDM(t, test.config(upstream, currentCatalog).withMappings(includeAll()), "sync")
 			require.Equal(t, 0, current.exitCode, "this branch; stderr:\n%s", current.stderr)
 
 			replacer := strings.NewReplacer(

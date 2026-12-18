@@ -90,7 +90,7 @@ func TestLoadJenkinsDocumentErrors(t *testing.T) {
 		"run mode": {
 			document:        jenkinsDocument(jenkinsConnection("https://ci.example.com", `"`+testTokenValue+`"`), ""),
 			mode:            settings.ModeRun,
-			expectedMessage: "invalid configuration: invalid setting: jenkins does not support run",
+			expectedMessage: "invalid configuration: invalid setting: jenkins does not support run: it supports sync only",
 		},
 	}
 

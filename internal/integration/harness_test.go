@@ -35,8 +35,10 @@ const (
 
 	// readyPath is the readiness route of the ibdm server.
 	readyPath = "/-/ready"
-	// logLevelArg makes every run log at debug level, so failures are easy to diagnose.
-	logLevelArg = "--log-level=debug"
+	// configFlag passes the path of the configuration document.
+	configFlag = "--config"
+	// loopbackHost is the address the server of a test listens on.
+	loopbackHost = "127.0.0.1"
 
 	// dataRaceMarker opens every report of the race detector. The Go runtime turns a race into
 	// exit code 66 only when the process would exit 0, so the report is the only reliable signal.
@@ -117,18 +119,26 @@ func commandEnv(t *testing.T, env map[string]string) []string {
 	return commandEnv
 }
 
-// newCommand prepares binary with args, the debug log level and the environment env.
+// newCommand prepares binary with args and the environment env.
 func newCommand(ctx context.Context, t *testing.T, binary string, env map[string]string, args ...string) *exec.Cmd {
 	t.Helper()
 
-	cmd := exec.CommandContext(ctx, binary, append(args, logLevelArg)...)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Env = commandEnv(t, env)
 	return cmd
 }
 
-// runIBDM runs the binary built by TestMain to completion with args and the environment env,
-// and fails the test if it does not end within commandTimeout.
-func runIBDM(t *testing.T, env map[string]string, args ...string) result {
+// runIBDM writes doc to a temporary file and runs "ibdm <command> --config <file>" to completion,
+// with the environment of doc, and fails the test if it does not end within commandTimeout.
+func runIBDM(t *testing.T, doc *configDocument, command string) result {
+	t.Helper()
+
+	return runCommand(t, doc.env, command, configFlag, doc.write(t))
+}
+
+// runCommand runs the binary built by TestMain to completion with args and the environment env,
+// as runIBDM does, for the commands and the arguments a document does not describe.
+func runCommand(t *testing.T, env map[string]string, args ...string) result {
 	t.Helper()
 
 	return runBinary(t, ibdmBinary, env, args...)
@@ -245,12 +255,13 @@ func (p *process) waitLog(t *testing.T, level, message string, timeout time.Dura
 	}, timeout, pollInterval, "ibdm did not log %q at %s; stderr:\n%s", message, level, p.stderr.String())
 }
 
-// launchIBDM starts the binary in the background with args and the environment env, without
-// waiting for a server, and returns the running process.
-func launchIBDM(t *testing.T, env map[string]string, args ...string) *process {
+// launchIBDM writes doc to a temporary file and starts "ibdm <command> --config <file>" in the
+// background with the environment of doc, without waiting for a server, and returns the running
+// process.
+func launchIBDM(t *testing.T, doc *configDocument, command string) *process {
 	t.Helper()
 
-	proc, stop := launch(t, env, args...)
+	proc, stop := launch(t, doc.env, command, configFlag, doc.write(t))
 	t.Cleanup(func() {
 		stop()
 		assertNoDataRace(t, proc.stderr.String())
@@ -286,39 +297,36 @@ func launch(t *testing.T, env map[string]string, args ...string) (*process, func
 	}
 }
 
-// startIBDM starts the binary as a server with args and the environment env, on 127.0.0.1 and a
-// free port, and returns once the readiness route answers. ibdm in webhook mode never returns
-// on its own, so the test cleanup kills the process. A start that fails is retried once with a
-// new port, since the free port can be taken between its discovery and its use.
-func startIBDM(t *testing.T, env map[string]string, args ...string) *process {
+// startIBDM starts "ibdm run" as a server with doc, its server block set to 127.0.0.1 and a free
+// port, and returns once the readiness route answers. ibdm in webhook mode never returns on
+// its own, so the test cleanup kills the process. A start that fails is retried once with a new
+// port, since the free port can be taken between its discovery and its use.
+func startIBDM(t *testing.T, doc *configDocument) *process {
 	t.Helper()
 
 	var lastStderr string
 	for range startAttempts {
-		proc, stderr := tryStart(t, env, args...)
+		proc, stderr := tryStart(t, doc)
 		if proc != nil {
 			return proc
 		}
 		lastStderr = stderr
 	}
 
-	require.FailNow(t, "ibdm did not become ready", "ibdm %v; stderr of the last attempt:\n%s", args, lastStderr)
+	require.FailNow(t, "ibdm did not become ready", "stderr of the last attempt:\n%s", lastStderr)
 	return nil
 }
 
 // tryStart makes one start attempt. It returns the process once ready, or nil and the stderr of
 // a process that exited or did not become ready in time, after stopping it.
-func tryStart(t *testing.T, env map[string]string, args ...string) (*process, string) {
+func tryStart(t *testing.T, doc *configDocument) (*process, string) {
 	t.Helper()
 
 	port := freePort(t)
-	serverEnv := map[string]string{"HTTP_HOST": "127.0.0.1", "HTTP_PORT": strconv.Itoa(port)}
-	for key, value := range env {
-		serverEnv[key] = value
-	}
+	doc.Server = map[string]any{"host": loopbackHost, "port": port}
 
-	proc, stop := launch(t, serverEnv, args...)
-	proc.baseURL = "http://127.0.0.1:" + strconv.Itoa(port)
+	proc, stop := launch(t, doc.env, "run", configFlag, doc.write(t))
+	proc.baseURL = "http://" + loopbackHost + ":" + strconv.Itoa(port)
 
 	if !waitReady(t, proc) {
 		stop()

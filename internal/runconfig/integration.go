@@ -64,6 +64,19 @@ func (i Integration) Modes() []settings.Mode {
 	return modes
 }
 
+// ModesDescription describes the modes the integration supports, such as "supports sync only".
+func (i Integration) ModesDescription() string {
+	modes := i.Modes()
+	names := make([]string, 0, len(modes))
+	for _, mode := range modes {
+		names = append(names, string(mode))
+	}
+	if len(names) == 1 {
+		return "supports " + names[0] + " only"
+	}
+	return "supports " + strings.Join(names, " and ")
+}
+
 // Integrations returns the integrations ibdm supports, sorted by name.
 func Integrations() []Integration {
 	return sortedIntegrations(builtinIntegrations())

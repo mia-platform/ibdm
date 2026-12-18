@@ -107,6 +107,13 @@ func TestConfigValidate(t *testing.T) {
 				{Path: "/destination/auth", Message: "privateKeyJwt needs one of issuer, issuerMetadata or tokenEndpoint"},
 			},
 		},
+		"private-key JWT with a dot segment in the discovery path": {
+			config: Config{Endpoint: testEndpoint, Auth: Auth{
+				Method: AuthMethodPrivateKeyJWT, ClientID: "my-client", PrivateKey: privateKey,
+				Issuer: "https://issuer.example.com", DiscoveryPath: "../openid-configuration",
+			}},
+			expectedErrors: []settings.FieldError{{Path: "/destination/auth/discoveryPath", Message: "must not contain . or .. segments"}},
+		},
 		"private-key JWT with a client secret": {
 			config:         Config{Endpoint: testEndpoint, Auth: Auth{Method: AuthMethodPrivateKeyJWT, ClientID: "my-client", ClientSecret: clientSecret, PrivateKey: privateKey, Issuer: "https://issuer.example.com"}},
 			expectedErrors: []settings.FieldError{{Path: "/destination/auth/clientSecret", Message: "not used by privateKeyJwt"}},

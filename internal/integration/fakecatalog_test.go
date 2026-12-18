@@ -17,7 +17,7 @@ import (
 )
 
 // catalogPath is the path the fake Catalog accepts items on. The Catalog destination posts every
-// upsert and delete to exactly MIA_CATALOG_ENDPOINT.
+// upsert and delete to exactly the endpoint of the destination block.
 const catalogPath = "/items"
 
 // catalogFailure makes the fake Catalog answer status to the items match selects.
@@ -62,15 +62,15 @@ func startFakeCatalog() *fakeCatalog {
 	return catalog
 }
 
-// endpoint is the value of MIA_CATALOG_ENDPOINT for the fake.
+// endpoint is the endpoint of the destination block for the fake.
 func (c *fakeCatalog) endpoint() string {
 	return c.server.URL + catalogPath
 }
 
-// env returns the environment that points the Catalog destination at the fake, with no
-// authentication.
-func (c *fakeCatalog) env() map[string]string {
-	return map[string]string{"MIA_CATALOG_ENDPOINT": c.endpoint()}
+// destination returns the destination block that points the Catalog destination at the fake, with
+// no authentication.
+func (c *fakeCatalog) destination() map[string]any {
+	return map[string]any{"type": "catalog", "endpoint": c.endpoint()}
 }
 
 // failOn makes the fake answer status, with a JSON error message, to every item match selects.

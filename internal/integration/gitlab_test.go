@@ -32,13 +32,16 @@ const (
 	gitlabSkippedGroupTokensLog = "skipping group access tokens: insufficient permissions"
 )
 
-// gitlabEnv points the GitLab source at upstream, and the Catalog destination at catalog.
-func gitlabEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["GITLAB_BASE_URL"] = upstream.baseURL()
-	env["GITLAB_TOKEN"] = "test-token"
-	env["GITLAB_WEBHOOK_TOKEN"] = webhookSecret
-	return env
+// gitlabConfig points the GitLab source at upstream through its base-url, and the Catalog destination at catalog.
+func gitlabConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("gitlab", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "pat",
+		"parameters": map[string]any{"base-url": upstream.baseURL()},
+		"secrets":    map[string]any{"token": doc.envSecret("GITLAB_TOKEN", "test-token")},
+	}
+	doc.Source["webhook"] = map[string]any{"token": doc.envSecret("GITLAB_WEBHOOK_TOKEN", webhookSecret)}
+	return doc
 }
 
 // gitlabCallsUnder counts the requests whose path starts with prefix.
@@ -64,15 +67,15 @@ func TestGitLabSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args             []string
+		mappings         mappingsBlock
 		routes           func(t *testing.T) []route
 		expectedExitCode int
 		golden           string
 		check            func(t *testing.T, result result, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings, over two pages": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "gitlab/all",
+			mappings: includeAll(),
+			golden:   "gitlab/all",
 			check: func(t *testing.T, result result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
@@ -89,8 +92,8 @@ func TestGitLabSync(t *testing.T) {
 			},
 		},
 		"projects alone fetch projects and their languages only": {
-			args:   []string{"--include-internal-mappings=projects"},
-			golden: "gitlab/projects-only",
+			mappings: include("projects"),
+			golden:   "gitlab/projects-only",
 			check: func(t *testing.T, result result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{gitlabAPIVersion + " projects": 3}, countItems(items))
@@ -100,8 +103,8 @@ func TestGitLabSync(t *testing.T) {
 			},
 		},
 		"pipelines alone produce nothing": {
-			args:   []string{"--include-internal-mappings=pipelines"},
-			golden: "gitlab/pipelines-only",
+			mappings: include("pipelines"),
+			golden:   "gitlab/pipelines-only",
 			check: func(t *testing.T, result result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Empty(t, items, "pipelines are only fetched while the projects are walked")
@@ -113,8 +116,8 @@ func TestGitLabSync(t *testing.T) {
 			},
 		},
 		"the documented projects and pipelines selection": {
-			args:   []string{"--include-internal-mappings=projects,pipelines"},
-			golden: "gitlab/projects-pipelines",
+			mappings: include("projects", "pipelines"),
+			golden:   "gitlab/projects-pipelines",
 			check: func(t *testing.T, result result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
@@ -128,8 +131,8 @@ func TestGitLabSync(t *testing.T) {
 			},
 		},
 		"access tokens alone walk the groups only": {
-			args:   []string{"--include-internal-mappings=accesstokens"},
-			golden: "gitlab/accesstokens-only",
+			mappings: include("accesstokens"),
+			golden:   "gitlab/accesstokens-only",
 			check: func(t *testing.T, result result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{gitlabAPIVersion + " accesstokens": 1}, countItems(items),
@@ -141,7 +144,7 @@ func TestGitLabSync(t *testing.T) {
 			},
 		},
 		"a failing languages call sends the project without languages and fails the sync": {
-			args: []string{"--include-internal-mappings=projects"},
+			mappings: include("projects"),
 			routes: func(t *testing.T) []route {
 				t.Helper()
 				failing := route{Method: http.MethodGet, Path: "/api/v4/projects/102/languages", Status: http.StatusInternalServerError}
@@ -166,7 +169,7 @@ func TestGitLabSync(t *testing.T) {
 			},
 		},
 		"a failing pipeline is skipped and fails the sync": {
-			args: []string{"--include-internal-mappings=all"},
+			mappings: includeAll(),
 			routes: func(t *testing.T) []route {
 				t.Helper()
 				failing := route{Method: http.MethodGet, Path: gitlabPipeline5001Path, Status: http.StatusInternalServerError}
@@ -205,7 +208,7 @@ func TestGitLabSync(t *testing.T) {
 			upstream := newFakeUpstream(t, routes(t))
 			catalog := newFakeCatalog(t)
 
-			result := runIBDM(t, gitlabEnv(upstream, catalog), append([]string{"sync", "gitlab"}, test.args...)...)
+			result := runIBDM(t, gitlabConfig(upstream, catalog).withMappings(test.mappings), "sync")
 			require.Equal(t, test.expectedExitCode, result.exitCode, "stderr:\n%s", result.stderr)
 
 			test.check(t, result, catalog.received(), upstream)
@@ -220,7 +223,7 @@ func TestGitLabWebhook(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args          []string
+		mappings      mappingsBlock
 		event         string
 		payload       string
 		token         string
@@ -230,7 +233,7 @@ func TestGitLabWebhook(t *testing.T) {
 		check         func(t *testing.T, items []map[string]any, upstream *fakeUpstream, proc *process)
 	}{
 		"a pipeline hook writes the project and the pipeline": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			event:         "Pipeline Hook",
 			payload:       "pipeline-hook.json",
 			expectedCode:  http.StatusNoContent,
@@ -250,7 +253,7 @@ func TestGitLabWebhook(t *testing.T) {
 			},
 		},
 		"a push hook writes the project": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			event:         "Push Hook",
 			payload:       "push-hook.json",
 			expectedCode:  http.StatusNoContent,
@@ -264,7 +267,7 @@ func TestGitLabWebhook(t *testing.T) {
 			},
 		},
 		"a wrong token is refused": {
-			args:         []string{"--include-internal-mappings=all"},
+			mappings:     includeAll(),
 			event:        "Push Hook",
 			payload:      "push-hook.json",
 			token:        "not-the-webhook-token",
@@ -275,7 +278,7 @@ func TestGitLabWebhook(t *testing.T) {
 			},
 		},
 		"a pipeline hook with projects alone writes nothing, documentsCurrentBehaviour": {
-			args:         []string{"--include-internal-mappings=projects"},
+			mappings:     include("projects"),
 			event:        "Pipeline Hook",
 			payload:      "pipeline-hook.json",
 			expectedCode: http.StatusNoContent,
@@ -287,7 +290,7 @@ func TestGitLabWebhook(t *testing.T) {
 			},
 		},
 		"a pipeline hook with pipelines alone writes nothing": {
-			args:         []string{"--include-internal-mappings=pipelines"},
+			mappings:     include("pipelines"),
 			event:        "Pipeline Hook",
 			payload:      "pipeline-hook.json",
 			expectedCode: http.StatusNoContent,
@@ -300,7 +303,7 @@ func TestGitLabWebhook(t *testing.T) {
 
 			upstream := newFakeUpstream(t, loadRoutes(t, gitlabUpstreamDir))
 			catalog := newFakeCatalog(t)
-			proc := startIBDM(t, gitlabEnv(upstream, catalog), append([]string{"run", "gitlab"}, test.args...)...)
+			proc := startIBDM(t, gitlabConfig(upstream, catalog).withMappings(test.mappings))
 
 			token := test.token
 			if token == "" {
