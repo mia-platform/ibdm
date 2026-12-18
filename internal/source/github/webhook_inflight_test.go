@@ -26,7 +26,7 @@ func TestWebhookWorkStopsWhenContextIsDone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		secret := "my-secret"
 		body := []byte(`{"action":"created","repository":{"id":1,"name":"my-repo"}}`)
-		s := &Source{config: config{WebhookSecret: secret, WebhookPath: "/webhook/github"}}
+		s := &Source{config: sourceSettings{WebhookSecret: secret, WebhookPath: "/webhook/github"}}
 
 		buffer := new(bytes.Buffer)
 		log := logger.NewLogger(buffer)

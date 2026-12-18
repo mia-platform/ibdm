@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/mia-platform/ibdm/internal/settings"
+	"github.com/mia-platform/ibdm/internal/source/github"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
 )
 
@@ -17,6 +18,15 @@ import (
 // own list.
 func builtinIntegrations() []Integration {
 	return []Integration{
+		withTypedConfig(Integration{
+			Name:         "github",
+			Description:  "GitHub integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       github.ConfigSchema,
+		}, github.DefaultConfig, github.Config.Validate, func(_ context.Context, cfg github.Config) (*github.Source, error) {
+			return github.NewSource(cfg)
+		}),
 		withTypedConfig(Integration{
 			Name:         "jenkins",
 			Description:  "Jenkins integration",

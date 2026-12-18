@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -27,7 +28,7 @@ func TestGetWebhookMissingSecret(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		config: config{
+		config: sourceSettings{
 			WebhookSecret: "",
 			WebhookPath:   "/webhook/github",
 		},
@@ -35,14 +36,15 @@ func TestGetWebhookMissingSecret(t *testing.T) {
 
 	_, err := s.GetWebhook(t.Context(), nil, nil)
 	require.ErrorIs(t, err, ErrGitHubSource)
-	require.ErrorIs(t, err, ErrMissingEnvVariable)
+	require.ErrorIs(t, err, settings.ErrMissingSetting)
+	assert.EqualError(t, err, "github source: missing setting: /source/webhook/secret: required in run mode")
 }
 
 func TestGetWebhookValidConfig(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		config: config{
+		config: sourceSettings{
 			WebhookSecret: "mysecret",
 			WebhookPath:   "/webhook/github",
 		},
@@ -59,7 +61,7 @@ func TestWebhookHandlerMissingSignature(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		config: config{
+		config: sourceSettings{
 			WebhookSecret: "mysecret",
 			WebhookPath:   "/webhook/github",
 		},
@@ -78,7 +80,7 @@ func TestWebhookHandlerInvalidSignature(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		config: config{
+		config: sourceSettings{
 			WebhookSecret: "mysecret",
 			WebhookPath:   "/webhook/github",
 		},
@@ -105,7 +107,7 @@ func TestWebhookHandlerValidSignatureKnownEvent(t *testing.T) {
 	signature := computeSignature(body, secret)
 
 	s := &Source{
-		config: config{
+		config: sourceSettings{
 			WebhookSecret: secret,
 			WebhookPath:   "/webhook/github",
 		},
@@ -145,7 +147,7 @@ func TestWebhookHandlerUnknownEvent(t *testing.T) {
 	signature := computeSignature(body, secret)
 
 	s := &Source{
-		config: config{
+		config: sourceSettings{
 			WebhookSecret: secret,
 			WebhookPath:   "/webhook/github",
 		},
@@ -178,7 +180,7 @@ func TestWebhookHandlerProcessorError(t *testing.T) {
 	signature := computeSignature(body, secret)
 
 	s := &Source{
-		config: config{
+		config: sourceSettings{
 			WebhookSecret: secret,
 			WebhookPath:   "/webhook/github",
 		},
@@ -313,7 +315,7 @@ func TestWebhookHandlerLanguagesFailure(t *testing.T) {
 	s := newFakeGitHubSource(t, &fakeGitHub{failures: map[string]fakeFailure{
 		"/repos/test-org/alpha/languages": {status: http.StatusInternalServerError},
 	}})
-	s.config = config{WebhookSecret: secret, WebhookPath: "/webhook/github"}
+	s.config = sourceSettings{WebhookSecret: secret, WebhookPath: "/webhook/github"}
 
 	results := make(chan source.Data, 10)
 	webhook, err := s.GetWebhook(t.Context(), map[string]source.MappingExtras{repositoryType: {}}, results)
@@ -348,7 +350,7 @@ func TestWebhookHandlerLanguagesRateLimitExhausted(t *testing.T) {
 			headers: map[string]string{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": "1767225600"},
 		},
 	}})
-	s.config = config{WebhookSecret: secret, WebhookPath: "/webhook/github"}
+	s.config = sourceSettings{WebhookSecret: secret, WebhookPath: "/webhook/github"}
 
 	results := make(chan source.Data, 10)
 	webhook, err := s.GetWebhook(t.Context(), map[string]source.MappingExtras{repositoryType: {}}, results)

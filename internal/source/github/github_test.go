@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -27,55 +28,54 @@ import (
 const testMappingName = "my-mapping"
 
 func TestNewSource(t *testing.T) {
-	testCases := map[string]struct {
-		envVars   map[string]string
-		expectErr error
-	}{
-		"valid configuration": {
-			envVars: map[string]string{
-				"GITHUB_TOKEN": "ghp_test123",
-				"GITHUB_ORG":   "my-org",
-			},
-		},
-		"missing token": {
-			envVars: map[string]string{
-				"GITHUB_ORG": "my-org",
-			},
-			expectErr: ErrGitHubSource,
-		},
-		"missing org": {
-			envVars: map[string]string{
-				"GITHUB_TOKEN": "ghp_test123",
-			},
-			expectErr: ErrGitHubSource,
-		},
-		"invalid page size": {
-			envVars: map[string]string{
-				"GITHUB_TOKEN":     "ghp_test123",
-				"GITHUB_ORG":       "my-org",
-				"GITHUB_PAGE_SIZE": "0",
-			},
-			expectErr: ErrGitHubSource,
-		},
-	}
+	t.Parallel()
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			for k, v := range tc.envVars {
-				t.Setenv(k, v)
-			}
+	t.Run("valid configuration", func(t *testing.T) {
+		t.Parallel()
 
-			s, err := NewSource()
-			if tc.expectErr != nil {
-				require.ErrorIs(t, err, tc.expectErr)
-				assert.Nil(t, s)
-				return
-			}
+		cfg := testConfig(t)
+		cfg.Connection.Parameters.BaseURL = "https://github.example.com/"
+		cfg.HTTPTimeout = settings.Duration(10 * time.Second)
+		cfg.PageSize = 50
+		cfg.Webhook = WebhookConfig{Path: "/webhook/custom", Secret: testSecret(t, testWebhookSecret)}
 
-			require.NoError(t, err)
-			require.NotNil(t, s)
-		})
-	}
+		src, err := NewSource(cfg)
+		require.NoError(t, err)
+		require.NotNil(t, src)
+		assert.Equal(t, "https://github.example.com/api/v3", src.client.baseURL)
+		assert.Equal(t, testOrganization, src.client.org)
+		assert.Equal(t, testToken, src.client.token)
+		assert.Equal(t, 50, src.client.pageSize)
+		assert.Equal(t, 10*time.Second, src.client.httpClient.Timeout)
+		assert.Equal(t, "/webhook/custom", src.config.WebhookPath)
+		assert.Equal(t, testWebhookSecret, src.config.WebhookSecret)
+	})
+
+	t.Run("webhook secret not needed to build", func(t *testing.T) {
+		t.Parallel()
+
+		src, err := NewSource(testConfig(t))
+		require.NoError(t, err)
+
+		_, err = src.GetWebhook(t.Context(), nil, nil)
+		require.ErrorIs(t, err, ErrGitHubSource)
+		require.ErrorIs(t, err, settings.ErrMissingSetting)
+		assert.Equal(t, []settings.FieldError{{Path: "/source/webhook/secret", Message: "required in run mode"}}, settings.FieldErrors(err))
+	})
+
+	t.Run("invalid configuration", func(t *testing.T) {
+		t.Parallel()
+
+		src, err := NewSource(DefaultConfig())
+		require.ErrorIs(t, err, ErrGitHubSource)
+		require.ErrorIs(t, err, settings.ErrMissingSetting)
+		assert.Equal(t, []settings.FieldError{
+			{Path: "/source/connection/authMethod", Message: "must be pat"},
+			{Path: "/source/connection/secrets/token", Message: "required"},
+			{Path: "/source/organization", Message: "required"},
+		}, settings.FieldErrors(err), "the error names the fields")
+		assert.Nil(t, src)
+	})
 }
 
 func TestStartSyncProcess(t *testing.T) {
@@ -263,7 +263,7 @@ func TestStartSyncProcess(t *testing.T) {
 			t.Cleanup(server.Close)
 
 			s := &Source{
-				config: config{
+				config: sourceSettings{
 					URL:   server.URL,
 					Org:   "test-org",
 					Token: "test-token",
@@ -700,7 +700,7 @@ func TestStartSyncProcessWithWorkflowRunType(t *testing.T) {
 			t.Cleanup(server.Close)
 
 			s := &Source{
-				config: config{
+				config: sourceSettings{
 					URL:   server.URL,
 					Org:   "test-org",
 					Token: "test-token",
@@ -785,7 +785,7 @@ func newRecordedSource(t *testing.T, recorder *apiVersionRecorder) *Source {
 	server := httptest.NewServer(recorder)
 	t.Cleanup(server.Close)
 	return &Source{
-		config: config{URL: server.URL, Org: "test-org", Token: "test-token"},
+		config: sourceSettings{URL: server.URL, Org: "test-org", Token: "test-token"},
 		client: &client{
 			baseURL:    server.URL,
 			org:        "test-org",

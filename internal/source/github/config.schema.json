@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:github",
+  "title": "GitHub source",
+  "description": "The repositories and workflow runs of a GitHub organization, on github.com or a GitHub Enterprise Server, read through the REST API and received through an organization webhook.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "github"
+    },
+    "connection": {
+      "description": "The GitHub instance and the credentials ibdm reads it with.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: a personal access token.",
+          "enum": [
+            "pat"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "base-url": {
+              "description": "The web root of GitHub: \"https://github.com\", or the root URL of a GitHub Enterprise Server such as \"https://github.example.com\". The REST API is reached at \"https://api.github.com\" for github.com and under \"/api/v3\" otherwise.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl",
+              "default": "https://github.com"
+            },
+            "api-url": {
+              "description": "The root of the REST API, such as \"https://github.example.com/api/v3\". When set, it is used instead of the API root derived from base-url.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            }
+          },
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "token": {
+              "description": "The personal access token.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "required": [
+            "token"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod",
+        "secrets"
+      ],
+      "additionalProperties": false
+    },
+    "organization": {
+      "description": "The organization whose repositories are read.",
+      "type": "string",
+      "minLength": 1
+    },
+    "httpTimeout": {
+      "description": "The timeout of every request to the REST API.",
+      "$ref": "urn:ibdm:config:v1#/$defs/duration",
+      "default": "30s"
+    },
+    "pageSize": {
+      "description": "The number of items requested per page.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 100
+    },
+    "webhook": {
+      "description": "The webhook GitHub calls in run mode.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The path the webhook is served on.",
+          "type": "string",
+          "pattern": "^/",
+          "default": "/github/webhook"
+        },
+        "secret": {
+          "description": "The secret of the webhook, which signs every delivery. Required in run mode.",
+          "$ref": "urn:ibdm:config:v1#/$defs/secret"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "connection",
+    "organization"
+  ],
+  "additionalProperties": false
+}

@@ -94,7 +94,7 @@ var variableTargets = map[string]variableTarget{
 	"GOOGLE_CLOUD_PUBSUB_SUBSCRIPTION": {integration: "gcp", path: "/source/pubsub/subscription"},
 
 	// github
-	"GITHUB_URL":            {integration: "github", path: "/source/connection/parameters/base-url", note: "the web root: ibdm derives the API root from it; api-url sets the API root directly"},
+	"GITHUB_URL":            {integration: "github", path: "/source/connection/parameters/api-url", note: "the API root, as the variable; base-url, the web root, derives it instead"},
 	"GITHUB_TOKEN":          {integration: "github", path: "/source/connection/secrets/token"},
 	"GITHUB_ORG":            {integration: "github", path: "/source/organization"},
 	"GITHUB_HTTP_TIMEOUT":   {integration: "github", path: "/source/httpTimeout"},
