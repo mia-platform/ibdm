@@ -29,8 +29,9 @@ mappings:
       {{ $d := (get "build_seconds_used" .pipeline "") -}}
       {{- if $d -}}{{- .pipeline.build_seconds_used -}}{{- else -}}{{- "" | quote -}}{{- end }}
     targetRef: |-
-      {{ $t := (get "target" .pipeline "") -}}
-      {{- if $t -}}{{- .pipeline.target.ref_name -}}{{- else -}}{{- "" | quote -}}{{- end }}
+      {{ $t := (or (get "target" .pipeline (object)) (object)) -}}
+      {{- $r := (get "ref_name" $t "") -}}
+      {{- if $r -}}{{- .pipeline.target.ref_name -}}{{- else -}}{{- "" | quote -}}{{- end }}
     repositoryFullName: "{{ .repository.full_name }}"
     repositoryHtmlUrl: "{{ .repository.links.html.href }}"
   extra:

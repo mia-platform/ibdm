@@ -252,7 +252,6 @@ func TestRepositoriesMapping(t *testing.T) {
 
 	t.Run("a webhook event renders its own repository when the API fails", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("the mapping requires created_on and updated_on, which the webhook repository does not carry")
 
 		body, err := json.Marshal(map[string]any{"repository": decodeObject(t, testWebhookRepositoryJSON)})
 		require.NoError(t, err)
@@ -264,13 +263,14 @@ func TestRepositoriesMapping(t *testing.T) {
 		output, _, err := m.ApplyTemplates(data[0].Values, mapper.ParentItemInfo{})
 		require.NoError(t, err)
 		assert.Equal(t, expected.Identifier, output.Identifier)
-		assert.Empty(t, output.Spec["createdOn"])
-		assert.Empty(t, output.Spec["updatedOn"])
+		for _, field := range []string{"createdOn", "updatedOn"} {
+			assert.IsType(t, "", output.Spec[field], field)
+			assert.Empty(t, output.Spec[field], field)
+		}
 	})
 
 	t.Run("a description carrying yaml syntax stays one string", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("the mapping prints the description unquoted: a colon or a leading bracket fails the render, a # truncates it")
 
 		for _, description := range []string{"Payments: the service", "[draft] tool", "Fast # really"} {
 			repository := decodeObject(t, testRepositoryJSON)
@@ -384,7 +384,6 @@ func TestPipelinesMapping(t *testing.T) {
 
 	t.Run("a pipeline of a pull request or a commit has no target ref", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("the mapping reads target.ref_name, which only branch and tag targets carry")
 
 		for _, target := range []map[string]any{
 			{"type": "pipeline_pullrequest_target", "source": "feature/new-thing", "destination": "main"},
@@ -395,6 +394,7 @@ func TestPipelinesMapping(t *testing.T) {
 
 			output, _, err := m.ApplyTemplates(syncPipeline(t, pipeline).Values, mapper.ParentItemInfo{})
 			require.NoError(t, err)
+			assert.IsType(t, "", output.Spec["targetRef"])
 			assert.Empty(t, output.Spec["targetRef"])
 		}
 	})
