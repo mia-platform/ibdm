@@ -53,6 +53,7 @@ const (
 	msgURLHost          = "must include a host"
 	msgURLUser          = "must not include user information"
 	msgURLQuery         = "must not include a query or a fragment"
+	msgURLIsAPIRoot     = "must be the root URL of the instance, not of its REST API"
 	msgPositiveDuration = "must be a positive duration"
 )
 
@@ -101,6 +102,8 @@ func (c Config) Validate(_ settings.Mode) error {
 		errs = append(errs, fieldError(settings.ErrMissingSetting, urlPath, msgRequired))
 	} else if message := urlProblem(rawURL); message != "" {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, urlPath, message))
+	} else if isAPIPath(rawURL) {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, urlPath, msgURLIsAPIRoot))
 	}
 	if c.Connection.Secrets.TokenName.Read() == "" {
 		errs = append(errs, fieldError(settings.ErrMissingSetting, tokenNamePath, msgRequired))
@@ -208,6 +211,19 @@ func urlProblem(rawURL string) string {
 		return msgInvalidURL
 	}
 	return ""
+}
+
+// isAPIPath reports whether rawURL, a valid URL, points at the REST API rather than at the root of
+// the instance: its path, compared case-insensitively, ends in the REST API path or goes below it.
+// The REST API path is appended to the root of the instance, so taking one for the other would send
+// every request to a path that does not exist.
+func isAPIPath(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	contextPath := strings.ToLower(strings.TrimRight(parsed.Path, "/"))
+	return strings.HasSuffix(contextPath, apiBasePath) || strings.Contains(contextPath, apiBasePath+"/")
 }
 
 // instanceHost returns the host of the instance at parsed: its host with the port, if any,

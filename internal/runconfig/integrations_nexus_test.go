@@ -143,6 +143,13 @@ func TestLoadNexusDocumentErrors(t *testing.T) {
 				{Path: "/source/connection/parameters/url", Message: "must not include user information"},
 			},
 		},
+		"url of the rest api": {
+			document: nexusDocument(nexusConnection(`{"url": "https://nexus.example.com/nexus/service/rest/"}`, literalToken), ""),
+			mode:     settings.ModeSync,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/parameters/url", Message: "must be the root URL of the instance, not of its REST API"},
+			},
+		},
 		"empty token name": {
 			document: nexusDocument(nexusConnection(`{"url": "https://nexus.example.com"}`, `{"token-name": "", "token-passcode": "`+testTokenValue+`"}`), ""),
 			mode:     settings.ModeSync,
