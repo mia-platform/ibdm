@@ -185,7 +185,6 @@ func TestCustomResourcesMapping(t *testing.T) {
 		name      string
 		owner     any
 		spec      map[string]any
-		skip      string
 	}{
 		"custom resource with every field": {
 			project:   mappingProject,
@@ -237,16 +236,12 @@ func TestCustomResourcesMapping(t *testing.T) {
 				"sourceMarketplaceItem": map[string]any{},
 				"configuration":         map[string]any{},
 			},
-			skip: "the empty default of resourceKind and resourceApiVersion is not quoted, so they render as null",
 		},
 	}
 
 	for name, test := range testCases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if test.skip != "" {
-				t.Skip(test.skip)
-			}
 
 			data, ok := configurationItems(t, test.project)[customResourceResource+"/"+test.name]
 			require.True(t, ok)
