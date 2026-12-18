@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -49,13 +50,14 @@ var issueTypes = map[string]source.MappingExtras{issueType: {}}
 func TestGetWebhookRequiresASecret(t *testing.T) {
 	t.Parallel()
 
-	s := &Source{webhookConfig: webhookConfig{WebhookPath: "/sonarqube/webhook"}}
+	s := &Source{webhook: webhookSettings{WebhookPath: "/sonarqube/webhook"}}
 	_, err := s.GetWebhook(t.Context(), issueTypes, nil)
 	require.ErrorIs(t, err, ErrSonarQubeSource)
-	require.ErrorIs(t, err, ErrMissingEnvVariable)
-	assert.Contains(t, err.Error(), "SONARQUBE_WEBHOOK_SECRET")
+	require.ErrorIs(t, err, settings.ErrMissingSetting)
+	assert.EqualError(t, err, "sonarqube source: missing setting: /source/webhook/secret: required in run mode unless allowUnsigned is true",
+		"a source built from a document names the field")
 
-	s.webhookConfig.AllowUnsigned = true
+	s.webhook.AllowUnsigned = true
 	webhook, err := s.GetWebhook(t.Context(), issueTypes, nil)
 	require.NoError(t, err)
 	assert.Equal(t, http.MethodPost, webhook.Method)
@@ -118,7 +120,7 @@ func TestWebhookHandlerSignature(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &Source{webhookConfig: webhookConfig{WebhookSecret: tc.secret, AllowUnsigned: tc.unsigned}}
+			s := &Source{webhook: webhookSettings{WebhookSecret: tc.secret, AllowUnsigned: tc.unsigned}}
 			webhook, err := s.GetWebhook(t.Context(), issueTypes, nil)
 			require.NoError(t, err)
 
@@ -135,7 +137,7 @@ func TestWebhookHandlerSignature(t *testing.T) {
 func TestWebhookHandlerRejectsABodyThatIsNotAPayload(t *testing.T) {
 	t.Parallel()
 
-	s := &Source{webhookConfig: webhookConfig{WebhookSecret: testSecret}}
+	s := &Source{webhook: webhookSettings{WebhookSecret: testSecret}}
 	webhook, err := s.GetWebhook(t.Context(), issueTypes, nil)
 	require.NoError(t, err)
 
@@ -192,7 +194,7 @@ func TestWebhookHandlerEmitsTheIssuesOfTheAnalysis(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	s.config.PublicURL = "https://public.sonar.example.com"
+	s.api.PublicURL = "https://public.sonar.example.com"
 
 	results := make(chan source.Data, 2)
 	webhook, err := s.GetWebhook(t.Context(), issueTypes, results)

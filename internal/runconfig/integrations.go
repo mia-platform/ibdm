@@ -12,6 +12,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/source/gitlab"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
 	"github.com/mia-platform/ibdm/internal/source/nexus"
+	"github.com/mia-platform/ibdm/internal/source/sonarqube"
 	"github.com/mia-platform/ibdm/internal/source/sysdig"
 )
 
@@ -55,6 +56,15 @@ func builtinIntegrations() []Integration {
 			Schema:       nexus.ConfigSchema,
 		}, nexus.DefaultConfig, nexus.Config.Validate, func(_ context.Context, cfg nexus.Config) (*nexus.Source, error) {
 			return nexus.NewSource(cfg)
+		}),
+		withTypedConfig(Integration{
+			Name:         "sonarqube",
+			Description:  "SonarQube integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       sonarqube.ConfigSchema,
+		}, sonarqube.DefaultConfig, sonarqube.Config.Validate, func(_ context.Context, cfg sonarqube.Config) (*sonarqube.Source, error) {
+			return sonarqube.NewSource(cfg)
 		}),
 		withTypedConfig(Integration{
 			Name:         "sysdig",

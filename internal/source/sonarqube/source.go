@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -37,41 +38,32 @@ var _ source.WebhookSource = &Source{}
 // SonarQube. It reads the issues of an analysis from the SonarQube Web API and
 // pushes one [source.Data] per issue through the IBDM pipeline.
 type Source struct {
-	config        config
-	webhookConfig webhookConfig
-	scm           scmSettings
-	client        *client
+	api     apiSettings
+	webhook webhookSettings
+	scm     scmSettings
+	client  *client
 
 	syncLock sync.Mutex
 }
 
-// NewSource constructs a [Source] by reading its configuration from environment
-// variables. It returns [ErrSonarQubeSource] if the configuration is invalid.
-func NewSource() (*Source, error) {
-	cfg, err := loadConfigFromEnv()
-	if err != nil {
-		return nil, handleErr(err)
+// NewSource constructs a [Source] from cfg, which it validates first (see [Config.Validate]).
+// The secrets of cfg must be resolved. It returns [ErrSonarQubeSource] if the configuration is
+// invalid.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrSonarQubeSource, err)
 	}
+	return newSource(cfg.resolve()), nil
+}
 
-	whCfg, err := loadWebhookConfigFromEnv()
-	if err != nil {
-		return nil, handleErr(err)
-	}
-
-	scmProvider, err := parseProvider(cfg.SCMProvider)
-	if err != nil {
-		return nil, handleErr(err)
-	}
-
+// newSource constructs a Source from validated settings.
+func newSource(cfg sourceSettings) *Source {
 	return &Source{
-		config:        cfg,
-		webhookConfig: whCfg,
-		scm: scmSettings{
-			provider:    scmProvider,
-			urlTemplate: cfg.SCMURLTemplate,
-		},
-		client: newClient(cfg),
-	}, nil
+		api:     cfg.API,
+		webhook: cfg.Webhook,
+		scm:     cfg.SCM,
+		client:  newClient(cfg.API),
+	}
 }
 
 // resolveSCMTarget works out where the analysed code lives, once per analysis.
@@ -177,8 +169,8 @@ func mapsAny(types map[string]source.MappingExtras) bool {
 // publicURL returns the address a person opens SonarQube at: the configured
 // public URL, else fallback.
 func (s *Source) publicURL(fallback string) string {
-	if s.config.PublicURL != "" {
-		return s.config.PublicURL
+	if s.api.PublicURL != "" {
+		return s.api.PublicURL
 	}
 	return strings.TrimRight(fallback, "/")
 }

@@ -65,8 +65,8 @@ type client struct {
 	httpClient *http.Client
 }
 
-// newClient builds a client from the source configuration.
-func newClient(cfg config) *client {
+// newClient builds a client from the settings of the Web API.
+func newClient(cfg apiSettings) *client {
 	return &client{
 		baseURL:       cfg.URL,
 		token:         cfg.Token,

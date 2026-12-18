@@ -29,23 +29,22 @@ const (
 // ten seconds, and reading a large project takes longer. Every delivery is a
 // run; a successful one also produces the issues of the analysed ref.
 //
-// A secret is required unless SONARQUBE_WEBHOOK_ALLOW_UNSIGNED is set: the
-// route carries no other authentication, since SonarQube holds no token the
-// platform issues. With a secret configured every delivery is verified,
-// whatever the value of SONARQUBE_WEBHOOK_ALLOW_UNSIGNED.
+// A secret is required unless unsigned deliveries are allowed: the route
+// carries no other authentication, since SonarQube holds no token the platform
+// issues. With a secret configured every delivery is verified, whether or not
+// unsigned deliveries are allowed.
 func (s *Source) GetWebhook(_ context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
-	if s.webhookConfig.WebhookSecret == "" && !s.webhookConfig.AllowUnsigned {
-		return source.Webhook{}, fmt.Errorf("%w: %w: %s (or set SONARQUBE_WEBHOOK_ALLOW_UNSIGNED=true to accept unauthenticated deliveries)",
-			ErrSonarQubeSource, ErrMissingEnvVariable, "SONARQUBE_WEBHOOK_SECRET")
+	if s.webhook.WebhookSecret == "" && !s.webhook.AllowUnsigned {
+		return source.Webhook{}, fmt.Errorf("%w: %w", ErrSonarQubeSource, s.webhook.missingSecretError())
 	}
 
 	return source.Webhook{
 		Method: http.MethodPost,
-		Path:   s.webhookConfig.WebhookPath,
+		Path:   s.webhook.WebhookPath,
 		Handler: func(ctx context.Context, headers http.Header, body []byte) error {
 			log := logger.FromContext(ctx).WithName(loggerName)
 
-			if secret := s.webhookConfig.WebhookSecret; secret != "" {
+			if secret := s.webhook.WebhookSecret; secret != "" {
 				if !verifySignature(body, headers.Get(sonarSignatureHeader), secret) {
 					err := fmt.Errorf("%w: missing or invalid %s header", ErrSonarQubeSource, sonarSignatureHeader)
 					log.Error("webhook request with missing or invalid signature", "error", err.Error())
@@ -72,7 +71,7 @@ func (s *Source) GetWebhook(_ context.Context, typesToStream map[string]source.M
 				log.Debug("ignoring an analysis that did not succeed", "project", payload.Project.Key, "status", payload.Status)
 				return nil
 			}
-			if payload.ServerURL != "" && strings.TrimRight(payload.ServerURL, "/") != s.config.URL {
+			if payload.ServerURL != "" && strings.TrimRight(payload.ServerURL, "/") != s.api.URL {
 				log.Debug("the delivery names another server URL; reading from SONARQUBE_URL", "serverUrl", payload.ServerURL, "project", payload.Project.Key)
 			}
 

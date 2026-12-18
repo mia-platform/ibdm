@@ -50,7 +50,8 @@ var (
 	azureDevOpsTemplates = scmTemplates{file: "{repo}?path=/{path}&version=GC{ref}", line: "&line={line}"}
 )
 
-// parseProvider parses SONARQUBE_SCM_PROVIDER. An unknown value is an error
+// parseProvider parses the name of an SCM provider, forgiving case, surrounding
+// spaces, underscores for dashes and a few aliases. An unknown value is an error
 // rather than a silent fallback: a link built for the wrong forge 404s on
 // every finding.
 func parseProvider(raw string) (provider, error) {
