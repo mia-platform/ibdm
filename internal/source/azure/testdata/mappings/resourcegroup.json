@@ -1,0 +1,9 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/My-RG",
+  "name": "My-RG",
+  "type": "microsoft.resources/subscriptions/resourcegroups",
+  "location": "WestEurope",
+  "subscriptionId": "00000000-0000-0000-0000-000000000001",
+  "properties": {"provisioningState": "Succeeded"},
+  "tags": {"team": "my-team"}
+}

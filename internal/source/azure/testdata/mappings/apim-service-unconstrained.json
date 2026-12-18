@@ -1,0 +1,31 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.ApiManagement/service/my-unconstrained-apim",
+  "name": "my-unconstrained-apim",
+  "type": "microsoft.apimanagement/service",
+  "location": "westeurope",
+  "properties": {
+    "apiVersionConstraint": {},
+    "certificates": [{"storeName": "Root", "encodedCertificate": null}],
+    "configurationApi": {"legacyApi": "Disabled"},
+    "createdAtUtc": "2025-01-10T09:00:00.1234567Z",
+    "customProperties": {"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls10": "False"},
+    "dataApiUrl": "https://my-apim.data.azure-api.net",
+    "developerPortalStatus": "Enabled",
+    "developerPortalUrl": "https://my-apim.developer.azure-api.net",
+    "disableGateway": false,
+    "gatewayRegionalUrl": "https://my-apim-westeurope-01.regional.azure-api.net",
+    "gatewayUrl": "https://my-apim.azure-api.net",
+    "legacyPortalStatus": "Disabled",
+    "managementApiUrl": "https://my-apim.management.azure-api.net",
+    "notificationSenderEmail": "apimgmt-noreply@example.com",
+    "platformVersion": "stv2",
+    "portalUrl": "https://my-apim.portal.azure-api.net",
+    "provisioningState": "Succeeded",
+    "publicIPAddresses": ["203.0.113.30"],
+    "publicNetworkAccess": "Enabled",
+    "publisherEmail": "my-team@example.com",
+    "publisherName": "My Team",
+    "scmUrl": "https://my-apim.scm.azure-api.net"
+  },
+  "tags": {"team": "my-team"}
+}

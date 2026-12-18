@@ -1,0 +1,9 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000003",
+  "name": "My Other Subscription",
+  "type": "microsoft.resources/subscriptions",
+  "tenantId": "00000000-0000-0000-0000-000000000002",
+  "subscriptionId": "00000000-0000-0000-0000-000000000003",
+  "properties": {"state": "Disabled"},
+  "tags": null
+}

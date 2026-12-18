@@ -1,0 +1,15 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Web/sites/my-site",
+  "name": "my-site",
+  "type": "microsoft.web/sites",
+  "kind": "app,linux",
+  "location": "West Europe",
+  "properties": {
+    "state": "Running",
+    "enabled": true,
+    "availabilityState": "Normal",
+    "defaultHostName": "my-site.azurewebsites.net",
+    "serverFarmId": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Web/serverfarms/my-plan"
+  },
+  "tags": {"team": "my-team"}
+}

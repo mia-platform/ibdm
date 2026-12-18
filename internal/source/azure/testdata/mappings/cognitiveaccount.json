@@ -1,0 +1,9 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.CognitiveServices/accounts/my-openai",
+  "name": "my-openai",
+  "type": "microsoft.cognitiveservices/accounts",
+  "kind": "OpenAI",
+  "location": "SwedenCentral",
+  "properties": {"provisioningState": "Succeeded", "endpoint": "https://my-openai.openai.azure.com/"},
+  "tags": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Network/virtualNetworks/my-dual-stack-network",
+  "name": "my-dual-stack-network",
+  "type": "microsoft.network/virtualnetworks",
+  "location": "westeurope",
+  "properties": {
+    "provisioningState": "Succeeded",
+    "addressSpace": {"addressPrefixes": ["10.2.0.0/16", "fd00:2::/48"]},
+    "subnets": [
+      {"name": "my-dual-stack-subnet", "properties": {"addressPrefixes": ["10.2.1.0/24", "fd00:2:0:1::/64"], "provisioningState": "Succeeded"}}
+    ]
+  }
+}

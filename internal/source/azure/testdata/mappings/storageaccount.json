@@ -1,0 +1,17 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Storage/storageAccounts/storage001",
+  "name": "storage001",
+  "type": "microsoft.storage/storageaccounts",
+  "location": "westeurope",
+  "properties": {
+    "provisioningState": "Succeeded",
+    "allowBlobPublicAccess": true,
+    "publicNetworkAccess": "Enabled",
+    "isHnsEnabled": true,
+    "primaryLocation": "westeurope",
+    "statusOfPrimary": "Available",
+    "secondaryLocation": "northeurope",
+    "statusOfSecondary": "Available"
+  },
+  "tags": {"team": "my-team"}
+}

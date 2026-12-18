@@ -1,0 +1,15 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Compute/virtualMachines/my-vm",
+  "name": "my-vm",
+  "type": "microsoft.compute/virtualmachines",
+  "location": "WestEurope",
+  "properties": {
+    "provisioningState": "Succeeded",
+    "hardwareProfile": {"vmSize": "Standard_D2s_v5"},
+    "storageProfile": {
+      "osDisk": {"osType": "Linux", "name": "my-vm-os-disk"},
+      "imageReference": {"publisher": "Canonical", "offer": "ubuntu-24_04-lts", "sku": "server", "version": "latest"}
+    }
+  },
+  "tags": {"team": "my-team"}
+}

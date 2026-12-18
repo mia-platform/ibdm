@@ -1,0 +1,19 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.ContainerRegistry/registries/registry002",
+  "name": "registry002",
+  "type": "microsoft.containerregistry/registries",
+  "location": "westeurope",
+  "properties": {
+    "adminUserEnabled": true,
+    "anonymousPullEnabled": false,
+    "creationDate": "2020-01-01T00:00:00Z",
+    "dataEndpointEnabled": false,
+    "dataEndpointHostNames": [],
+    "loginServer": "registry002.azurecr.io",
+    "networkRuleBypassAllowedForTasks": false,
+    "networkRuleBypassOptions": "AzureServices",
+    "provisioningState": "Succeeded",
+    "publicNetworkAccess": "Disabled",
+    "zoneRedundancy": "Disabled"
+  }
+}
