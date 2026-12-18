@@ -11,7 +11,7 @@ mappings:
   identifier: |-
     {{ $id := get "id" .  "" -}}
     {{- if not $id -}}
-      {{- $id = get "repositoryId" . -}}
+      {{- $id = get "repositoryId" . "" -}}
     {{- end -}}
     {{- printf "%s-%s" .project.id $id | sha256sum }}
   metadata:

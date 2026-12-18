@@ -232,7 +232,6 @@ func TestGitRepositoriesMapping(t *testing.T) {
 
 	t.Run("a git.repo.deleted event deletes the synced item", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("the identifier calls get with two arguments instead of three, so the repositoryId fallback fails")
 
 		data := dispatchOne(t, mapping, "git.repo.deleted", decodeObject(t, testRepositoryDeletedResourceJSON))
 		require.Equal(t, source.DataOperationDelete, data.Operation)
