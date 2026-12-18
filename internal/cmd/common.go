@@ -139,7 +139,7 @@ func sourceFromIntegrationName(integrationName string) (any, error) {
 	case githubSource:
 		return github.NewSourceFromEnv()
 	case consoleSource:
-		return console.NewSource()
+		return console.NewSourceFromEnv()
 	case gitlabSource:
 		return gitlab.NewSourceFromEnv()
 	case jenkinsSource:

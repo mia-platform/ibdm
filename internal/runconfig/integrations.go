@@ -10,6 +10,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/settings"
 	azuredevops "github.com/mia-platform/ibdm/internal/source/azure-devops"
 	"github.com/mia-platform/ibdm/internal/source/bitbucket"
+	"github.com/mia-platform/ibdm/internal/source/console"
 	"github.com/mia-platform/ibdm/internal/source/github"
 	"github.com/mia-platform/ibdm/internal/source/gitlab"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
@@ -41,6 +42,15 @@ func builtinIntegrations() []Integration {
 			Schema:       bitbucket.ConfigSchema,
 		}, bitbucket.DefaultConfig, bitbucket.Config.Validate, func(_ context.Context, cfg bitbucket.Config) (*bitbucket.Source, error) {
 			return bitbucket.NewSource(cfg)
+		}),
+		withTypedConfig(Integration{
+			Name:         "console",
+			Description:  "Mia Platform Console integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       console.ConfigSchema,
+		}, console.DefaultConfig, console.Config.Validate, func(_ context.Context, cfg console.Config) (*console.Source, error) {
+			return console.NewSource(cfg)
 		}),
 		withTypedConfig(Integration{
 			Name:         "github",

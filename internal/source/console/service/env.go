@@ -18,16 +18,33 @@ var (
 	errMissingClientSecret = errors.New("CONSOLE_CLIENT_SECRET is required when CONSOLE_CLIENT_ID is set")
 )
 
-// config holds the environment-driven Console settings.
-type config struct {
+// envConfig holds the Console API settings read from the environment.
+type envConfig struct {
 	ConsoleEndpoint string `env:"CONSOLE_ENDPOINT,required"`
 	ClientID        string `env:"CONSOLE_CLIENT_ID"`
 	ClientSecret    string `env:"CONSOLE_CLIENT_SECRET"`
 	AuthEndpoint    string `env:"CONSOLE_AUTH_ENDPOINT"`
 }
 
-func loadConfigFromEnv() (*config, error) {
-	config, err := env.ParseAs[config]()
+// SettingsFromEnv parses the CONSOLE_ENDPOINT, CONSOLE_AUTH_ENDPOINT, CONSOLE_CLIENT_ID and
+// CONSOLE_CLIENT_SECRET environment variables, validates them and returns the settings of a
+// ConsoleService. The client credentials are used when both variables are set; setting only one
+// of them is an error. The returned error is a *ConsoleError.
+func SettingsFromEnv() (Settings, error) {
+	vars, err := loadConfigFromEnv()
+	if err != nil {
+		return Settings{}, handleError(err)
+	}
+	return Settings{
+		Endpoint:     vars.ConsoleEndpoint,
+		AuthEndpoint: vars.AuthEndpoint,
+		ClientID:     vars.ClientID,
+		ClientSecret: vars.ClientSecret,
+	}, nil
+}
+
+func loadConfigFromEnv() (*envConfig, error) {
+	config, err := env.ParseAs[envConfig]()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errParsingConfig, err)
 	}
@@ -37,7 +54,7 @@ func loadConfigFromEnv() (*config, error) {
 	return &config, nil
 }
 
-func (c *config) validate() error {
+func (c *envConfig) validate() error {
 	if c.ConsoleEndpoint == "" {
 		return errors.New("CONSOLE_ENDPOINT is required")
 	}
@@ -57,7 +74,7 @@ func (c *config) validate() error {
 	}
 
 	if len(c.AuthEndpoint) == 0 {
-		c.AuthEndpoint = c.ConsoleEndpoint + "/m2m/oauth/token"
+		c.AuthEndpoint = DefaultAuthEndpoint(c.ConsoleEndpoint)
 	} else {
 		_, err := url.Parse(c.AuthEndpoint)
 		if err != nil {

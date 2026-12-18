@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:console",
+  "title": "Mia-Platform Console source",
+  "description": "The projects, revisions, services, custom resources and clusters of a Mia-Platform Console, read through the Console API, and the events the Console delivers through a webhook.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "console"
+    },
+    "connection": {
+      "description": "The Console API and the credentials ibdm reads it with, both in sync mode and in run mode, where the webhook reads the Console API to complete the configuration events. Each authentication method takes its own parameters and secrets.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: client-credentials requests access tokens from auth-endpoint with the client-id parameter and the client-secret secret; none sends the requests without authentication.",
+          "enum": [
+            "client-credentials",
+            "none"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "description": "The URL of the Console API, including its /api path, such as \"https://console.example.com/api\". Request paths, such as /backend/projects/, are appended to it. For every authentication method.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            },
+            "auth-endpoint": {
+              "description": "The token endpoint of the client credentials flow. When omitted, it is the /m2m/oauth/token path below endpoint. Used by the client-credentials method only.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            },
+            "client-id": {
+              "description": "The client id. Required by the client-credentials method, not allowed by the none method.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "endpoint"
+          ],
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "client-secret": {
+              "description": "The client secret. Required by the client-credentials method, not allowed by the none method.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod",
+        "parameters"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "client-credentials"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "required": [
+                  "client-id"
+                ]
+              },
+              "secrets": {
+                "required": [
+                  "client-secret"
+                ]
+              }
+            },
+            "required": [
+              "secrets"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "client-id": false
+                }
+              },
+              "secrets": {
+                "properties": {
+                  "client-secret": false
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "webhook": {
+      "description": "The webhook the Console calls in run mode.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The path the webhook is served on.",
+          "type": "string",
+          "pattern": "^/",
+          "default": "/console/webhook"
+        },
+        "secret": {
+          "description": "The secret of the webhook, which signs every delivery. Required in run mode.",
+          "$ref": "urn:ibdm:config:v1#/$defs/secret"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "connection"
+  ],
+  "additionalProperties": false
+}

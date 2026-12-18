@@ -46,24 +46,6 @@ func signedHeaders(body []byte, secret, sigPrefix string) http.Header {
 	return h
 }
 
-func TestSource_NewSource(t *testing.T) {
-	t.Run("fails when CONSOLE_WEBHOOK_PATH is missing", func(t *testing.T) {
-		s, err := NewSource()
-		require.Error(t, err)
-		require.Nil(t, s)
-	})
-
-	t.Run("succeeds with valid config", func(t *testing.T) {
-		t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-		t.Setenv("CONSOLE_WEBHOOK_SECRET", "secret")
-		t.Setenv("CONSOLE_ENDPOINT", "http://example.com")
-		s, err := NewSource()
-		require.NoError(t, err)
-		require.NotNil(t, s)
-		require.Equal(t, "/webhook", s.c.config.WebhookPath)
-	})
-}
-
 func TestSource_GetWebhook(t *testing.T) {
 	t.Parallel()
 	t.Run("fails when CONSOLE_WEBHOOK_SECRET is missing", func(t *testing.T) {
@@ -71,10 +53,9 @@ func TestSource_GetWebhook(t *testing.T) {
 		ctx := t.Context()
 
 		s := Source{
-			c: &webhookClient{
-				config: webhookConfig{
-					WebhookPath: "/webhook",
-				},
+			webhook: webhookSettings{
+				WebhookPath:   "/webhook",
+				missingSecret: ErrWebhookSecretMissing,
 			},
 		}
 
@@ -137,11 +118,9 @@ func TestSource_GetWebhook(t *testing.T) {
 			ctx := t.Context()
 
 			s := Source{
-				c: &webhookClient{
-					config: webhookConfig{
-						WebhookPath:   "/webhook",
-						WebhookSecret: "secret",
-					},
+				webhook: webhookSettings{
+					WebhookPath:   "/webhook",
+					WebhookSecret: "secret",
 				},
 			}
 
@@ -444,10 +423,7 @@ func Test_DoChain(t *testing.T) {
 
 			server := httptest.NewServer(test.handler)
 			defer server.Close()
-			t.Setenv("CONSOLE_ENDPOINT", server.URL)
-
-			cs, err := service.NewConsoleService()
-			require.NoError(t, err)
+			cs := service.NewConsoleService(service.Settings{Endpoint: server.URL})
 			src := Source{cs: cs}
 
 			ch := make(chan source.Data, len(test.expectedData)+1)
@@ -459,7 +435,7 @@ func Test_DoChain(t *testing.T) {
 				"other_resource": {},
 			}
 
-			err = src.handleEvent(ctx, test.event, typesToStream, ch)
+			err := src.handleEvent(ctx, test.event, typesToStream, ch)
 			if test.expectedError != nil {
 				require.ErrorIs(t, err, test.expectedError)
 				return
@@ -582,10 +558,7 @@ func TestSource_StartSyncProcess(t *testing.T) {
 
 		server := httptest.NewServer(http.HandlerFunc(handler))
 		defer server.Close()
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-		t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-		s, err := NewSource()
+		s, err := NewSource(noneConfig(t, server.URL))
 		require.NoError(t, err)
 
 		typesToSync := map[string]source.MappingExtras{
@@ -646,10 +619,7 @@ func TestSource_StartSyncProcess(t *testing.T) {
 
 			server := httptest.NewServer(tc.handler)
 			defer server.Close()
-			t.Setenv("CONSOLE_ENDPOINT", server.URL)
-			t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-			s, err := NewSource()
+			s, err := NewSource(noneConfig(t, server.URL))
 			require.NoError(t, err)
 
 			data, err := syncItems(ctx, t, s, tc.typesToSync)
@@ -721,10 +691,7 @@ func TestSource_StartSyncProcess_clusters(t *testing.T) {
 		)
 		server := httptest.NewServer(handler)
 		defer server.Close()
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-		t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-		s, err := NewSource()
+		s, err := NewSource(noneConfig(t, server.URL))
 		require.NoError(t, err)
 
 		typesToSync := map[string]source.MappingExtras{
@@ -763,10 +730,7 @@ func TestSource_StartSyncProcess_clusters(t *testing.T) {
 		)
 		server := httptest.NewServer(handler)
 		defer server.Close()
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-		t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-		s, err := NewSource()
+		s, err := NewSource(noneConfig(t, server.URL))
 		require.NoError(t, err)
 
 		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{clusterResource: {}})
@@ -783,10 +747,7 @@ func TestSource_StartSyncProcess_clusters(t *testing.T) {
 		)
 		server := httptest.NewServer(handler)
 		defer server.Close()
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-		t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-		s, err := NewSource()
+		s, err := NewSource(noneConfig(t, server.URL))
 		require.NoError(t, err)
 
 		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{clusterResource: {}})
@@ -821,10 +782,7 @@ func TestSource_StartSyncProcess_clusters(t *testing.T) {
 
 			server := httptest.NewServer(tc.handler)
 			defer server.Close()
-			t.Setenv("CONSOLE_ENDPOINT", server.URL)
-			t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-			s, err := NewSource()
+			s, err := NewSource(noneConfig(t, server.URL))
 			require.NoError(t, err)
 
 			data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{clusterResource: {}})
@@ -1049,10 +1007,7 @@ func TestSource_StartSyncProcess_customResources(t *testing.T) {
 
 		server := httptest.NewServer(http.HandlerFunc(handler))
 		defer server.Close()
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-		t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-		s, err := NewSource()
+		s, err := NewSource(noneConfig(t, server.URL))
 		require.NoError(t, err)
 
 		typesToSync := map[string]source.MappingExtras{
@@ -1093,10 +1048,7 @@ func TestSource_StartSyncProcess_customResources(t *testing.T) {
 
 		server := httptest.NewServer(http.HandlerFunc(handler))
 		defer server.Close()
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-		t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-		s, err := NewSource()
+		s, err := NewSource(noneConfig(t, server.URL))
 		require.NoError(t, err)
 
 		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{customResourceResource: {}})
@@ -1148,10 +1100,7 @@ func TestSource_configurationEventChain_customResource(t *testing.T) {
 
 		server := httptest.NewServer(http.HandlerFunc(handler))
 		defer server.Close()
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-
-		cs, err := service.NewConsoleService()
-		require.NoError(t, err)
+		cs := service.NewConsoleService(service.Settings{Endpoint: server.URL})
 		src := Source{cs: cs}
 
 		ev := event{
@@ -1168,7 +1117,7 @@ func TestSource_configurationEventChain_customResource(t *testing.T) {
 			customResourceResource: {},
 		}
 
-		err = src.handleEvent(ctx, ev, typesToStream, ch)
+		err := src.handleEvent(ctx, ev, typesToStream, ch)
 		require.NoError(t, err)
 		close(ch)
 
@@ -1212,18 +1161,13 @@ func TestSource_configurationEventChain_customResource(t *testing.T) {
 
 		server := httptest.NewServer(http.HandlerFunc(handler))
 		defer server.Close()
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-
-		cs, err := service.NewConsoleService()
-		require.NoError(t, err)
+		cs := service.NewConsoleService(service.Settings{Endpoint: server.URL})
 
 		s := Source{
 			cs: cs,
-			c: &webhookClient{
-				config: webhookConfig{
-					WebhookPath:   "/webhook",
-					WebhookSecret: "secret",
-				},
+			webhook: webhookSettings{
+				WebhookPath:   "/webhook",
+				WebhookSecret: "secret",
 			},
 		}
 
@@ -1314,10 +1258,7 @@ func TestSource_StartSyncProcess_customResourceNilDefaultBranch(t *testing.T) {
 
 		server := httptest.NewServer(http.HandlerFunc(handler))
 		defer server.Close()
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-		t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-		s, err := NewSource()
+		s, err := NewSource(noneConfig(t, server.URL))
 		require.NoError(t, err)
 
 		data, err := syncItems(ctx, t, s, map[string]source.MappingExtras{customResourceResource: {}})
@@ -1353,10 +1294,7 @@ func newSyncTestSource(t *testing.T, handler http.Handler) *Source {
 
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	t.Setenv("CONSOLE_ENDPOINT", server.URL)
-	t.Setenv("CONSOLE_WEBHOOK_PATH", "/webhook")
-
-	s, err := NewSource()
+	s, err := NewSource(noneConfig(t, server.URL))
 	require.NoError(t, err)
 	return s
 }
@@ -1783,10 +1721,7 @@ func TestSource_handleEvent_malformedData(t *testing.T) {
 		t.Helper()
 		server := httptest.NewServer(handler)
 		t.Cleanup(server.Close)
-		t.Setenv("CONSOLE_ENDPOINT", server.URL)
-
-		cs, err := service.NewConsoleService()
-		require.NoError(t, err)
+		cs := service.NewConsoleService(service.Settings{Endpoint: server.URL})
 		return &Source{cs: cs}
 	}
 
