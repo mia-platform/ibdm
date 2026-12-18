@@ -14,6 +14,7 @@ import (
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 
 	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
@@ -42,13 +43,21 @@ type Source struct {
 }
 
 // NewSource constructs a Source from cfg, which it validates first (see Config.Validate), and
-// builds the Kubernetes clients. The secrets of cfg must be resolved. It returns ErrK8sSource if the
-// configuration is invalid or the clients cannot be created.
+// builds the Kubernetes clients. The secrets of cfg must be resolved. With AuthMethodInCluster, the
+// client configuration is read from the pod ibdm runs in. It returns ErrK8sSource if the
+// configuration is invalid, the in-cluster configuration cannot be read or the clients cannot be
+// created.
 func NewSource(cfg Config) (*Source, error) {
+	return newSourceFromConfig(cfg, rest.InClusterConfig)
+}
+
+// newSourceFromConfig is NewSource with the function that reads the in-cluster configuration, so
+// that tests can replace it.
+func newSourceFromConfig(cfg Config, inClusterConfig inClusterConfigFunc) (*Source, error) {
 	if err := cfg.Validate(settings.ModeNone); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrK8sSource, err)
 	}
-	resolved, err := cfg.resolve()
+	resolved, err := cfg.resolve(inClusterConfig)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrK8sSource, err)
 	}

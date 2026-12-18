@@ -41,7 +41,7 @@ const (
 const (
 	msgRequired           = "required"
 	msgNotAllowed         = "not allowed"
-	msgUnknownMethod      = "must be one of " + AuthMethodServiceAccountToken + " or " + AuthMethodKubeconfig
+	msgUnknownMethod      = "must be one of " + AuthMethodServiceAccountToken + ", " + AuthMethodKubeconfig + " or " + AuthMethodInCluster
 	msgInvalidURL         = "not a valid URL"
 	msgURLScheme          = "must use the http or https scheme"
 	msgURLHost            = "must include a host"
@@ -56,6 +56,10 @@ const (
 	msgUnknownCurrent     = "current context not found"
 	msgUnusableContext    = "not usable with the selected context"
 )
+
+// msgInClusterUnavailable is the message of the error returned when the in-cluster configuration
+// cannot be read.
+const msgInClusterUnavailable = "in-cluster configuration not available"
 
 // Config is the configuration of the Kubernetes source: the fields of the source block of the
 // configuration document other than its type.
@@ -72,7 +76,7 @@ func DefaultConfig() Config {
 
 // Validate checks that the configuration has every field the source needs and that the API
 // server, the certificate authority and the kubeconfig are usable. The parameters and secrets of
-// the connection are checked for its authentication method only, and those of the other method
+// the connection are checked for its authentication method only, and those of the other methods
 // are rejected. Every rule applies in every mode, as a sync and the watches of run mode read the
 // same cluster, so mode is not used. It reads the secrets, so they must be resolved first. Every
 // error matches settings.ErrMissingSetting or settings.ErrInvalidSetting and carries a
@@ -84,6 +88,8 @@ func (c Config) Validate(_ settings.Mode) error {
 		errs = c.validateServiceAccountToken()
 	case AuthMethodKubeconfig:
 		errs = c.validateKubeconfig()
+	case AuthMethodInCluster:
+		errs = c.validateInCluster()
 	default:
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, authMethodPath, msgUnknownMethod))
 	}
@@ -148,18 +154,60 @@ func (c Config) validateKubeconfig() []error {
 	return errs
 }
 
+// validateInCluster rejects the parameters and secrets of the other methods: AuthMethodInCluster
+// takes the API server and the credentials from the pod ibdm runs in.
+func (c Config) validateInCluster() []error {
+	var errs []error
+	parameters := c.Connection.Parameters
+	secrets := c.Connection.Secrets
+
+	if parameters.APIServer != "" {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, apiServerPath, msgNotAllowed))
+	}
+	if parameters.CACert != "" {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, caCertPath, msgNotAllowed))
+	}
+	if parameters.InsecureSkipVerify {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, insecureSkipVerifyPath, msgNotAllowed))
+	}
+	if parameters.Context != "" {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, contextPath, msgNotAllowed))
+	}
+	if !secrets.BearerToken.IsZero() {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, bearerTokenPath, msgNotAllowed))
+	}
+	if !secrets.Kubeconfig.IsZero() {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, kubeconfigPath, msgNotAllowed))
+	}
+	return errs
+}
+
+// inClusterConfigFunc returns the client configuration of the cluster the process runs in, as
+// rest.InClusterConfig does.
+type inClusterConfigFunc func() (*rest.Config, error)
+
 // resolve returns the settings the source works with: the client configuration of the
-// authentication method, with the API server as written, and the configured cluster name. The
-// configuration must be valid and its secrets resolved.
-func (c Config) resolve() (sourceSettings, error) {
+// authentication method, with the API server as written, and the configured cluster name.
+// inClusterConfig gives the client configuration of AuthMethodInCluster and is called for that
+// method only. The configuration must be valid and its secrets resolved.
+func (c Config) resolve(inClusterConfig inClusterConfigFunc) (sourceSettings, error) {
 	parameters := c.Connection.Parameters
 	resolved := sourceSettings{clusterName: parameters.ClusterName}
 
-	if c.Connection.AuthMethod == AuthMethodKubeconfig {
+	switch c.Connection.AuthMethod {
+	case AuthMethodKubeconfig:
 		restConfig, err := kubeconfigRestConfig(c.Connection.Secrets.Kubeconfig.Read(), parameters.Context)
 		if err != nil {
 			return sourceSettings{}, err
 		}
+		resolved.restConfig = restConfig
+		return resolved, nil
+	case AuthMethodInCluster:
+		restConfig, err := inClusterConfig()
+		if err != nil {
+			return sourceSettings{}, inClusterError{cause: err}
+		}
+		restConfig.Timeout = requestTimeout
 		resolved.restConfig = restConfig
 		return resolved, nil
 	}
@@ -255,6 +303,23 @@ func urlProblem(rawURL string) string {
 		return msgURLQuery
 	}
 	return ""
+}
+
+// inClusterError reports that the in-cluster configuration cannot be read, as when ibdm does not
+// run in a pod. Its message is fixed, as the message of the cause names environment variables and
+// files of the pod; the cause stays reachable through errors.Is and errors.As.
+type inClusterError struct {
+	cause error
+}
+
+// Error returns the fixed message of the error.
+func (inClusterError) Error() string {
+	return msgInClusterUnavailable
+}
+
+// Unwrap returns the error returned by the in-cluster configuration.
+func (e inClusterError) Unwrap() error {
+	return e.cause
 }
 
 // fieldError returns an error matching sentinel about the field at path.

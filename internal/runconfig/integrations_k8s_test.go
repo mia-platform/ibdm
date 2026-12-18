@@ -181,6 +181,48 @@ func TestLoadK8sDocumentDefaults(t *testing.T) {
 	}
 }
 
+// TestLoadK8sDocumentInCluster checks the documents of the in-cluster method, which need neither
+// parameters nor secrets. The source is not built: it reads the pod the test would run in.
+func TestLoadK8sDocumentInCluster(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		connection          string
+		expectedClusterName string
+	}{
+		"method only": {
+			connection: `{"authMethod": "in-cluster"}`,
+		},
+		"empty parameters and secrets": {
+			connection: k8sConnection("in-cluster", `{}`, `{}`),
+		},
+		"cluster name": {
+			connection:          `{"authMethod": "in-cluster", "parameters": {"cluster-name": "my-cluster"}}`,
+			expectedClusterName: "my-cluster",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, mode := range []settings.Mode{settings.ModeNone, settings.ModeSync, settings.ModeRun} {
+				loaded, err := Load(strings.NewReader(k8sDocument(tc.connection)), LoadOptions{Mode: mode})
+				require.NoError(t, err, "mode %q", mode)
+				assert.Equal(t, "k8s", loaded.Integration.Name)
+				assert.Empty(t, loaded.Warnings)
+
+				cfg, ok := loaded.Source.(*k8s.Config)
+				require.True(t, ok, "the source block decodes into the configuration of the integration")
+				assert.Equal(t, k8s.AuthMethodInCluster, cfg.Connection.AuthMethod)
+				assert.Equal(t, k8s.ConnectionParameters{ClusterName: tc.expectedClusterName}, cfg.Connection.Parameters)
+				assert.True(t, cfg.Connection.Secrets.BearerToken.IsZero())
+				assert.True(t, cfg.Connection.Secrets.Kubeconfig.IsZero())
+			}
+		})
+	}
+}
+
 func TestLoadK8sDocumentErrors(t *testing.T) {
 	t.Parallel()
 
@@ -197,7 +239,7 @@ func TestLoadK8sDocumentErrors(t *testing.T) {
 		"unknown method": {
 			document: k8sDocument(k8sConnection("token", `{"api-server": "https://k8s.example.com"}`, `{"token": `+literalToken+`}`)),
 			expectedViolations: []settings.FieldError{
-				{Path: "/source/connection/authMethod", Message: "value must be one of 'service-account-token', 'kubeconfig'"},
+				{Path: "/source/connection/authMethod", Message: "value must be one of 'service-account-token', 'kubeconfig', 'in-cluster'"},
 				{Path: "/source/connection/secrets/token", Message: "unknown field"},
 			},
 		},
@@ -238,6 +280,31 @@ func TestLoadK8sDocumentErrors(t *testing.T) {
 				{Path: "/source/connection/parameters/ca-cert", Message: "not allowed"},
 				{Path: "/source/connection/parameters/insecure-skip-verify", Message: "not allowed"},
 				{Path: "/source/connection/secrets/bearer-token", Message: "not allowed"},
+			},
+		},
+		"kubeconfig without secrets": {
+			document: k8sDocument(`{"authMethod": "kubeconfig"}`),
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/secrets", Message: "required"},
+			},
+		},
+		"in-cluster with the fields of the other methods": {
+			document: k8sDocument(k8sConnection("in-cluster",
+				`{"api-server": "https://k8s.example.com", "ca-cert": `+k8sJSON(t, caCert)+`, "insecure-skip-verify": false, "context": "my-context"}`,
+				`{"bearer-token": `+literalToken+`, "kubeconfig": `+k8sJSON(t, k8sKubeconfig(k8sTokenUser))+`}`)),
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/parameters/api-server", Message: "not allowed"},
+				{Path: "/source/connection/parameters/ca-cert", Message: "not allowed"},
+				{Path: "/source/connection/parameters/context", Message: "not allowed"},
+				{Path: "/source/connection/parameters/insecure-skip-verify", Message: "not allowed"},
+				{Path: "/source/connection/secrets/bearer-token", Message: "not allowed"},
+				{Path: "/source/connection/secrets/kubeconfig", Message: "not allowed"},
+			},
+		},
+		"in-cluster with an empty cluster name": {
+			document: k8sDocument(`{"authMethod": "in-cluster", "parameters": {"cluster-name": ""}}`),
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/parameters/cluster-name", Message: "must not be empty"},
 			},
 		},
 		"kubeconfig without its kubeconfig": {

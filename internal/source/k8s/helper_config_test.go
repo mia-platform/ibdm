@@ -12,11 +12,14 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/mia-platform/secret-go/secret"
 	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/rest"
 
 	"github.com/mia-platform/ibdm/internal/settings"
 )
@@ -170,4 +173,36 @@ func kubeconfigConfig(t *testing.T, content, contextName string) Config {
 	cfg.Connection.Parameters.Context = contextName
 	cfg.Connection.Secrets.Kubeconfig = secretRef(t, content)
 	return cfg
+}
+
+// inClusterMethodConfig returns a configuration of the in-cluster method.
+func inClusterMethodConfig() Config {
+	cfg := DefaultConfig()
+	cfg.Connection.AuthMethod = AuthMethodInCluster
+	return cfg
+}
+
+// inClusterUnavailable reads the in-cluster configuration as a process that does not run in a pod.
+func inClusterUnavailable() (*rest.Config, error) {
+	return nil, rest.ErrNotInCluster
+}
+
+// inClusterAt returns a function that reads the in-cluster configuration of a pod whose API server
+// is at host, with the test token and a certificate authority generated for the test written to a
+// temporary directory, as Kubernetes mounts them into a pod.
+func inClusterAt(t *testing.T, host string) inClusterConfigFunc {
+	t.Helper()
+
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "token")
+	caFile := filepath.Join(dir, "ca.crt")
+	require.NoError(t, os.WriteFile(tokenFile, []byte(testBearerToken), 0o600))
+	require.NoError(t, os.WriteFile(caFile, []byte(testCACert(t)), 0o600))
+	return func() (*rest.Config, error) {
+		return &rest.Config{
+			Host:            host,
+			BearerTokenFile: tokenFile,
+			TLSClientConfig: rest.TLSClientConfig{CAFile: caFile},
+		}, nil
+	}
 }

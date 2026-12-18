@@ -91,7 +91,7 @@ func TestConfigFromDocument(t *testing.T) {
 				require.NoError(t, cfg.Validate(mode), "mode %q", mode)
 			}
 
-			resolved, err := cfg.resolve()
+			resolved, err := cfg.resolve(inClusterUnavailable)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expectedClusterName, resolved.clusterName)
 			restConfig := resolved.restConfig
@@ -134,10 +134,10 @@ contexts:
 			cfg: func(t *testing.T) Config {
 				t.Helper()
 				cfg := tokenConfig(t, "https://k8s.example.com")
-				cfg.Connection.AuthMethod = "in-cluster"
+				cfg.Connection.AuthMethod = "token"
 				return cfg
 			},
-			expectedErrors: []settings.FieldError{{Path: "/source/connection/authMethod", Message: "must be one of service-account-token or kubeconfig"}},
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/authMethod", Message: "must be one of service-account-token, kubeconfig or in-cluster"}},
 		},
 		"service-account-token without api server and token": {
 			cfg: func(t *testing.T) Config {
@@ -407,7 +407,7 @@ func TestDocumentMatchesEnv(t *testing.T) {
 
 			fromEnv, err := settingsFromEnv()
 			require.NoError(t, err)
-			fromDocument, err := tc.document.resolve()
+			fromDocument, err := tc.document.resolve(inClusterUnavailable)
 			require.NoError(t, err)
 
 			assert.Equal(t, fromEnv.clusterName, fromDocument.clusterName)

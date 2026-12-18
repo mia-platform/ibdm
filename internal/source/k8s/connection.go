@@ -17,6 +17,11 @@ const (
 	// as content. Users that run a command (exec) or an authentication plugin (auth-provider) are
 	// refused.
 	AuthMethodKubeconfig = "kubeconfig"
+	// AuthMethodInCluster reads the cluster ibdm runs in, as the ServiceAccount of its pod: the API
+	// server address comes from the environment Kubernetes sets in every pod, and the token and the
+	// certificate authority from the files Kubernetes mounts into it. It takes no parameters other
+	// than cluster-name, and no secrets.
+	AuthMethodInCluster = "in-cluster"
 )
 
 // Connection is where the cluster is and who ibdm reads it as, in the shape of a connection of a
@@ -25,8 +30,8 @@ const (
 type Connection struct {
 	settings.ConnectionMetadata
 
-	// AuthMethod is the authentication method: AuthMethodServiceAccountToken or
-	// AuthMethodKubeconfig.
+	// AuthMethod is the authentication method: AuthMethodServiceAccountToken,
+	// AuthMethodKubeconfig or AuthMethodInCluster.
 	AuthMethod string `json:"authMethod"`
 	// Parameters are the settings of the connection that are not secret.
 	Parameters ConnectionParameters `json:"parameters"`
@@ -54,8 +59,8 @@ type ConnectionParameters struct {
 	Context string `json:"context,omitempty"`
 }
 
-// ConnectionSecrets are the credentials of the connection. Each authentication method takes
-// exactly one of them.
+// ConnectionSecrets are the credentials of the connection. AuthMethodServiceAccountToken and
+// AuthMethodKubeconfig take exactly one of them, AuthMethodInCluster none.
 type ConnectionSecrets struct {
 	// BearerToken is the token of the ServiceAccount. Only for AuthMethodServiceAccountToken, which
 	// requires it.
