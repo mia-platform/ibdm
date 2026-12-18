@@ -5,6 +5,11 @@ package runconfig
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -35,6 +40,17 @@ func secretFile(t *testing.T, name, value string) string {
 	path := filepath.Join(t.TempDir(), name)
 	require.NoError(t, os.WriteFile(path, []byte(value+"\n"), 0o600))
 	return path
+}
+
+// privateKeyPEM returns a PEM private key generated for the test.
+func privateKeyPEM(t *testing.T) string {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 }
 
 // fileSecret returns the JSON of a file secret reference to path.
@@ -101,7 +117,8 @@ func TestLoadEveryBlock(t *testing.T) {
 	t.Parallel()
 
 	tokenPath := secretFile(t, "token", testTokenValue)
-	keyPath := secretFile(t, "private-key.pem", testKeyValue)
+	privateKey := privateKeyPEM(t)
+	keyPath := secretFile(t, "private-key.pem", privateKey)
 	document := `{
 	  "$schema": "https://example.com/ibdm.schema.json",
 	  "version": 1,
@@ -140,7 +157,7 @@ func TestLoadEveryBlock(t *testing.T) {
 	assert.Equal(t, "https://catalog.example.com", destination.Endpoint)
 	assert.Equal(t, catalog.AuthMethodPrivateKeyJWT, destination.Auth.Method)
 	assert.Equal(t, "my-client", destination.Auth.ClientID)
-	assert.Equal(t, testKeyValue, destination.Auth.PrivateKey.Read())
+	assert.Equal(t, privateKey, destination.Auth.PrivateKey.Read())
 	assert.Equal(t, "my-key", destination.Auth.KeyID)
 	assert.Equal(t, "https://auth.example.com/token", destination.Auth.TokenEndpoint)
 	assert.Equal(t, "catalog", destination.Auth.Scope)
@@ -238,6 +255,7 @@ func TestLoadDocumentErrors(t *testing.T) {
 	missingToken := filepath.Join(directory, "missing-token")
 	missingKey := filepath.Join(directory, "missing-key")
 	privateKeyDestination := `"destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "auth": {"method": "privateKeyJwt", "clientId": "my-client", "privateKey": ` + fileSecret(missingKey) + `}}`
+	keyPath := secretFile(t, "private-key.pem", privateKeyPEM(t))
 
 	testCases := map[string]struct {
 		document           string
@@ -276,9 +294,16 @@ func TestLoadDocumentErrors(t *testing.T) {
 		},
 		"private key JWT without issuer": {
 			document: strings.Replace(exampleDocument(`"`+testTokenValue+`"`, "", ""), `"destination": {"type": "stdout"}`,
-				`"destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "auth": {"method": "privateKeyJwt", "clientId": "my-client", "privateKey": "`+testKeyValue+`"}}`, 1),
+				`"destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "auth": {"method": "privateKeyJwt", "clientId": "my-client", "privateKey": `+fileSecret(keyPath)+`}}`, 1),
 			expectedViolations: []settings.FieldError{
 				{Path: "/destination/auth", Message: "privateKeyJwt needs one of issuer, issuerMetadata or tokenEndpoint"},
+			},
+		},
+		"private key that is not PEM": {
+			document: strings.Replace(exampleDocument(`"`+testTokenValue+`"`, "", ""), `"destination": {"type": "stdout"}`,
+				`"destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "auth": {"method": "privateKeyJwt", "clientId": "my-client", "issuer": "https://auth.example.com", "privateKey": "`+testKeyValue+`"}}`, 1),
+			expectedViolations: []settings.FieldError{
+				{Path: "/destination/auth/privateKey", Message: "must hold a PEM private key"},
 			},
 		},
 	}
@@ -324,7 +349,7 @@ func TestLoadSchemaOnly(t *testing.T) {
 func TestLoadWarnsAboutLiteralSecretsInRunMode(t *testing.T) {
 	t.Parallel()
 
-	keyPath := secretFile(t, "private-key.pem", testKeyValue)
+	keyPath := secretFile(t, "private-key.pem", privateKeyPEM(t))
 	document := strings.Replace(
 		exampleDocument(`"`+testTokenValue+`"`, `"webhook": {"secret": "`+testWebhookValue+`"}`, ""),
 		`"destination": {"type": "stdout"}`,

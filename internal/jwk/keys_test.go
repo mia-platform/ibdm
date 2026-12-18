@@ -7,9 +7,12 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"math/big"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -34,6 +37,30 @@ func MockRSAPEM(tb testing.TB) string {
 	}
 
 	return string(pemBytes)
+}
+
+// publicPEMs returns a fictional public key and a self-signed certificate, PEM-encoded.
+func publicPEMs(t *testing.T) (publicKey, certificate []byte) {
+	t.Helper()
+
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	publicDER, err := x509.MarshalPKIXPublicKey(&privateKey.PublicKey)
+	require.NoError(t, err)
+
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "my-client.example.com"},
+		NotBefore:    now,
+		NotAfter:     now.Add(time.Hour),
+	}
+	certificateDER, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	require.NoError(t, err)
+
+	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: publicDER}),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificateDER})
 }
 
 func TestLoadKeys(t *testing.T) {
@@ -101,5 +128,17 @@ func TestLoadKeys(t *testing.T) {
 
 		_, err := LoadKeys([]byte("not a valid pem"), "")
 		require.ErrorContains(t, err, "cannot parse private key PEM")
+	})
+
+	t.Run("public key and certificate return error", func(t *testing.T) {
+		t.Parallel()
+
+		publicKey, certificate := publicPEMs(t)
+
+		_, err := LoadKeys(publicKey, "")
+		require.ErrorIs(t, err, ErrNotPrivateKey)
+
+		_, err = LoadKeys(certificate, "")
+		require.ErrorIs(t, err, ErrNotPrivateKey)
 	})
 }

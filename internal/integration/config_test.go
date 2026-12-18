@@ -23,7 +23,21 @@ const (
 	upgradePageURL = "https://github.com/mia-platform/ibdm/blob/main/docs/how-to/005_upgrading-to-v0.21.0.md"
 
 	validLine = "the configuration document is valid\n"
+
+	// notPEMKeyStderr is the error of a privateKeyJwt destination whose private key is not PEM.
+	notPEMKeyStderr = "invalid configuration: invalid setting: /destination/auth/privateKey: must hold a PEM private key\n"
 )
+
+// withNotPEMPrivateKey makes the destination of doc authenticate with privateKeyJwt and a private
+// key that is not PEM.
+func withNotPEMPrivateKey(doc *configDocument) {
+	doc.Destination["auth"] = map[string]any{
+		"method":     "privateKeyJwt",
+		"clientId":   "my-client",
+		"issuer":     "https://auth.example.com",
+		"privateKey": doc.envSecret("CATALOG_PRIVATE_KEY", "my-private-key-value"),
+	}
+}
 
 // TestMissingDocument covers run, sync and config validate without --config and without a file at
 // the default path: one message saying where ibdm looked and how to give it a document.
@@ -86,6 +100,11 @@ func TestInvalidDocuments(t *testing.T) {
 			},
 			expectedStderr: "invalid configuration: missing setting: /source/webhook/secret: required in run mode\n",
 		},
+		"a private key that is not PEM": {
+			command:        "sync",
+			configure:      withNotPEMPrivateKey,
+			expectedStderr: notPEMKeyStderr,
+		},
 	}
 
 	for name, test := range testCases {
@@ -143,6 +162,12 @@ func TestConfigValidate(t *testing.T) {
 			expectedExitCode: 1,
 			expectedStderr: "invalid configuration: /source/connection/secrets/token: variable not set; " +
 				"/source/webhook/secret: variable not set\n",
+		},
+		"in sync mode a private key that is not PEM is an error": {
+			configure:        withNotPEMPrivateKey,
+			args:             []string{"--mode", "sync"},
+			expectedExitCode: 1,
+			expectedStderr:   notPEMKeyStderr,
 		},
 		"run mode on jenkins is an error": {
 			jenkins:          true,

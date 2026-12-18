@@ -39,9 +39,19 @@ func TestDefaultConfig(t *testing.T) {
 func TestConfigValidate(t *testing.T) {
 	t.Parallel()
 
+	rsaKey := generateTestRSAKey(t)
+	privateJWK, err := json.Marshal(newTestPrivateKeyFor(t, rsaKey).PrivateKey)
+	require.NoError(t, err)
+
 	clientSecret := testSecret(t, "my-client-secret")
-	privateKey := testSecret(t, "fictional-private-key")
+	privateKey := testSecret(t, encodePKCS8PEM(t, rsaKey))
 	emptySecret := testSecret(t, "")
+	notPrivateKeys := map[string]string{
+		"is not PEM":        "fictional-private-key",
+		"is a public key":   encodePublicKeyPEM(t, rsaKey),
+		"is a certificate":  encodeCertificatePEM(t, rsaKey),
+		"is a JWK, not PEM": string(privateJWK),
+	}
 
 	testCases := map[string]struct {
 		config         Config
@@ -122,6 +132,19 @@ func TestConfigValidate(t *testing.T) {
 		},
 	}
 
+	for name, content := range notPrivateKeys {
+		testCases["private-key JWT whose private key "+name] = struct {
+			config         Config
+			expectedErrors []settings.FieldError
+		}{
+			config: Config{Endpoint: testEndpoint, Auth: Auth{
+				Method: AuthMethodPrivateKeyJWT, ClientID: "my-client", PrivateKey: testSecret(t, content), KeyID: "my-key",
+				Issuer: "https://issuer.example.com",
+			}},
+			expectedErrors: []settings.FieldError{{Path: "/destination/auth/privateKey", Message: "must hold a PEM private key"}},
+		}
+	}
+
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -135,6 +158,8 @@ func TestConfigValidate(t *testing.T) {
 			assert.Equal(t, tc.expectedErrors, settings.FieldErrors(err))
 			assert.NotContains(t, err.Error(), "my-client-secret", "errors never contain a secret")
 			assert.NotContains(t, err.Error(), "fictional-private-key", "errors never contain a secret")
+			assert.NotContains(t, err.Error(), "PRIVATE KEY", "errors never contain a secret")
+			assert.NotContains(t, err.Error(), "PEM data", "errors never contain the text of the key parser")
 		})
 	}
 }
@@ -227,7 +252,11 @@ func TestNewDestinationFromConfig(t *testing.T) {
 			Method: AuthMethodPrivateKeyJWT, ClientID: "my-client", PrivateKey: testSecret(t, "not a valid pem"), Issuer: "https://issuer.example.com",
 		}}
 		dest, err := NewDestination(cfg)
-		require.ErrorContains(t, err, "cannot parse private key PEM")
+		var catalogErr *CatalogError
+		require.ErrorAs(t, err, &catalogErr)
+		require.ErrorIs(t, err, settings.ErrInvalidSetting)
+		assert.Equal(t, []settings.FieldError{{Path: "/destination/auth/privateKey", Message: "must hold a PEM private key"}}, settings.FieldErrors(err))
+		assert.NotContains(t, err.Error(), "not a valid pem")
 		assert.Nil(t, dest)
 	})
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/mia-platform/secret-go/secret"
 
+	"github.com/mia-platform/ibdm/internal/jwk"
 	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/tokensource/oauth2source"
 	"github.com/mia-platform/ibdm/internal/urlpath"
@@ -52,6 +53,7 @@ const (
 	msgNotUsedBy      = "not used by "
 	msgIssuerRequired = AuthMethodPrivateKeyJWT + " needs one of issuer, issuerMetadata or tokenEndpoint"
 	msgDotSegment     = "must not contain . or .. segments"
+	msgNotPrivateKey  = "must hold a PEM private key"
 )
 
 // Config is the configuration of the Catalog destination: the fields of the destination block of
@@ -103,8 +105,9 @@ func DefaultConfig() Config {
 }
 
 // Validate checks that the configuration has the fields its authentication method needs, and none
-// of the credentials of another method, and that its URLs parse. It reads the secrets, so they must
-// be resolved first. Every error matches settings.ErrMissingSetting or settings.ErrInvalidSetting
+// of the credentials of another method, that its URLs parse and that the private key of
+// AuthMethodPrivateKeyJWT is a PEM private key. It reads the secrets, so they must be resolved
+// first. Every error matches settings.ErrMissingSetting or settings.ErrInvalidSetting
 // and carries a settings.FieldError naming the field.
 func (c Config) Validate() error {
 	errs := []error{validateURL(endpointPath, c.Endpoint, true)}
@@ -134,7 +137,7 @@ func (a Auth) validate() []error {
 	case AuthMethodPrivateKeyJWT:
 		errs := []error{
 			requiredBy(clientIDPath, a.ClientID == "", a.Method),
-			requiredBy(privateKeyPath, a.PrivateKey.Read() == "", a.Method),
+			a.validatePrivateKey(),
 			notUsedBy(clientSecretPath, !a.ClientSecret.IsZero(), a.Method),
 		}
 		if a.Issuer == "" && a.IssuerMetadata == "" && a.TokenEndpoint == "" {
@@ -147,6 +150,19 @@ func (a Auth) validate() []error {
 	default:
 		return []error{fieldError(settings.ErrInvalidSetting, methodPath, msgUnknownMethod)}
 	}
+}
+
+// validatePrivateKey checks that the private key is set and that NewDestination can load it. The
+// error of the parser is replaced by a fixed message: it may quote the key.
+func (a Auth) validatePrivateKey() error {
+	key := a.PrivateKey.Read()
+	if key == "" {
+		return requiredBy(privateKeyPath, true, a.Method)
+	}
+	if _, err := jwk.LoadKeys([]byte(key), a.KeyID); err != nil {
+		return fieldError(settings.ErrInvalidSetting, privateKeyPath, msgNotPrivateKey)
+	}
+	return nil
 }
 
 // validateURL checks that value is a URL; an empty value is accepted unless required.
