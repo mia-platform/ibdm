@@ -151,7 +151,7 @@ func sourceFromIntegrationName(integrationName string) (any, error) {
 	case sonarqubeSource:
 		return sonarqube.NewSource()
 	case sysdigSource:
-		return sysdig.NewSource()
+		return sysdig.NewSourceFromEnv()
 	}
 	return nil, nil
 }

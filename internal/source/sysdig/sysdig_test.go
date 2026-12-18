@@ -20,61 +20,65 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
 func TestNewSource(t *testing.T) {
-	tests := map[string]struct {
-		envVars   map[string]string
-		expectErr bool
-	}{
-		"valid configuration": {
-			envVars: map[string]string{
-				"SYSDIG_URL":       "https://secure.sysdig.com",
-				"SYSDIG_API_TOKEN": "test-token",
-			},
-		},
-		"valid configuration with webhook envs": {
-			envVars: map[string]string{
-				"SYSDIG_URL":          "https://secure.sysdig.com",
-				"SYSDIG_API_TOKEN":    "test-token",
-				"SYSDIG_BASE_URL":     "https://eu1.app.sysdig.com",
-				"SYSDIG_BEARER_TOKEN": "test-bearer-token",
-				"SYSDIG_WEBHOOK_URL":  "/custom/webhook",
-			},
-		},
-		"missing URL": {
-			envVars: map[string]string{
-				"SYSDIG_API_TOKEN": "test-token",
-			},
-			expectErr: true,
-		},
-		"missing token": {
-			envVars: map[string]string{
-				"SYSDIG_URL": "https://secure.sysdig.com",
-			},
-			expectErr: true,
-		},
-	}
+	t.Parallel()
 
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			for k, v := range tc.envVars {
-				t.Setenv(k, v)
-			}
+	t.Run("valid configuration", func(t *testing.T) {
+		t.Parallel()
 
-			src, err := NewSource()
-			if tc.expectErr {
-				assert.Error(t, err)
-				assert.ErrorIs(t, err, ErrSysdigSource)
-				assert.Nil(t, src)
-				return
-			}
-			require.NoError(t, err)
-			assert.NotNil(t, src)
-			assert.Equal(t, knownTypes, src.queries, "the sync reads every supported data type")
-		})
-	}
+		cfg := testConfig(t)
+		cfg.Connection.Parameters.VulnerabilityURL = testVulnerabilityURL
+		cfg.Connection.Secrets.VulnerabilityToken = testSecret(t, testVulnerabilityToken)
+		cfg.HTTPTimeout = settings.Duration(15 * time.Second)
+		cfg.PageSize = 500
+		cfg.Webhook.Path = "/hooks/sysdig"
+
+		src, err := NewSource(cfg)
+		require.NoError(t, err)
+		require.NotNil(t, src)
+		assert.Equal(t, knownTypes, src.queries, "the sync reads every supported data type")
+		assert.Equal(t, apiSettings{URL: testURL, APIToken: testAPIToken, HTTPTimeout: 15 * time.Second, PageSize: 500}, src.api)
+		assert.Equal(t, 15*time.Second, src.client.Timeout)
+		assert.Equal(t, testVulnerabilityURL, src.vulnClient.baseURL)
+		assert.Equal(t, testVulnerabilityToken, src.vulnClient.bearerToken)
+		assert.Equal(t, 15*time.Second, src.vulnClient.httpClient.Timeout)
+
+		webhook, err := src.GetWebhook(t.Context(), nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "/hooks/sysdig", webhook.Path)
+	})
+
+	t.Run("vulnerability api falls back to url and api-token", func(t *testing.T) {
+		t.Parallel()
+
+		src, err := NewSource(testConfig(t))
+		require.NoError(t, err)
+		assert.Equal(t, testURL, src.vulnClient.baseURL)
+		assert.Equal(t, testAPIToken, src.vulnClient.bearerToken)
+
+		webhook, err := src.GetWebhook(t.Context(), nil, nil)
+		require.NoError(t, err, "the webhook needs nothing more than the sync")
+		assert.Equal(t, "/sysdig/webhook", webhook.Path)
+	})
+
+	t.Run("invalid configuration", func(t *testing.T) {
+		t.Parallel()
+
+		src, err := NewSource(DefaultConfig())
+		require.ErrorIs(t, err, ErrSysdigSource)
+		require.ErrorIs(t, err, settings.ErrInvalidSetting)
+		require.ErrorIs(t, err, settings.ErrMissingSetting)
+		assert.Equal(t, []settings.FieldError{
+			{Path: "/source/connection/authMethod", Message: "must be api-token"},
+			{Path: "/source/connection/parameters/url", Message: "required"},
+			{Path: "/source/connection/secrets/api-token", Message: "required"},
+		}, settings.FieldErrors(err))
+		assert.Nil(t, src)
+	})
 }
 
 // TestStartSyncProcess replaces the package-level timeSource, so neither it nor
@@ -191,7 +195,7 @@ func TestStartSyncProcess(t *testing.T) {
 			t.Cleanup(server.Close)
 
 			src := &Source{
-				config: config{
+				api: apiSettings{
 					URL:         server.URL,
 					APIToken:    "test-token",
 					HTTPTimeout: 10 * time.Second,
@@ -230,7 +234,7 @@ func TestStartSyncProcessContextCancellation(t *testing.T) {
 	cancel()
 
 	src := &Source{
-		config: config{
+		api: apiSettings{
 			URL:         "http://localhost",
 			APIToken:    "test-token",
 			HTTPTimeout: 10 * time.Second,
@@ -265,7 +269,7 @@ func TestStartSyncProcessConcurrencyGuard(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	src := &Source{
-		config: config{
+		api: apiSettings{
 			URL:         server.URL,
 			APIToken:    "test-token",
 			HTTPTimeout: 10 * time.Second,
@@ -313,7 +317,7 @@ func TestStartSyncProcessAPIError(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	src := &Source{
-		config: config{
+		api: apiSettings{
 			URL:         server.URL,
 			APIToken:    "test-token",
 			HTTPTimeout: 10 * time.Second,
@@ -386,7 +390,7 @@ func newTestSyncSource(t *testing.T, handler http.Handler) *Source {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	return &Source{
-		config: config{
+		api: apiSettings{
 			URL:         server.URL,
 			APIToken:    "test-token",
 			HTTPTimeout: 10 * time.Second,
@@ -518,7 +522,7 @@ func TestStartSyncProcessStopsWhenNobodyReads(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	src := &Source{
-		config: config{
+		api: apiSettings{
 			URL:         server.URL,
 			APIToken:    "test-token",
 			HTTPTimeout: 10 * time.Second,
