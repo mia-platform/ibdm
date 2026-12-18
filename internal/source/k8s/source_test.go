@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,15 +28,36 @@ import (
 func TestHandleErr(t *testing.T) {
 	t.Parallel()
 
-	someErr := errors.New("boom")
+	errBoom := errors.New("boom")
 
-	require.NoError(t, handleErr(nil))
-	require.NoError(t, handleErr(context.Canceled))
-	require.NoError(t, handleErr(context.DeadlineExceeded))
+	testCases := map[string]struct {
+		err      error
+		expected error
+	}{
+		"nil":                        {err: nil},
+		"canceled":                   {err: context.Canceled},
+		"wrapped canceled":           {err: fmt.Errorf("listing pods: %w", context.Canceled)},
+		"joined cancellations":       {err: errors.Join(context.Canceled, fmt.Errorf("sending: %w", context.Canceled))},
+		"deadline exceeded":          {err: context.DeadlineExceeded, expected: context.DeadlineExceeded},
+		"wrapped deadline exceeded":  {err: fmt.Errorf("%w: listing pods: %w", ErrRetrievingAssets, context.DeadlineExceeded), expected: context.DeadlineExceeded},
+		"joined deadline and cancel": {err: errors.Join(context.DeadlineExceeded, context.Canceled), expected: context.DeadlineExceeded},
+		"joined failure and cancel":  {err: errors.Join(errBoom, context.Canceled), expected: errBoom},
+		"other":                      {err: errBoom, expected: errBoom},
+	}
 
-	err := handleErr(someErr)
-	require.ErrorIs(t, err, ErrK8sSource)
-	require.ErrorIs(t, err, someErr)
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := handleErr(tc.err)
+			if tc.expected == nil {
+				assert.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, ErrK8sSource)
+			assert.ErrorIs(t, err, tc.expected)
+		})
+	}
 }
 
 func TestResolveClusterName(t *testing.T) {

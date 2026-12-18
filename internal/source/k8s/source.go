@@ -85,18 +85,35 @@ func newSource(cfg sourceSettings) (*Source, error) {
 	}, nil
 }
 
-// handleErr converts errors leaving the package boundary: context cancellation
-// is a normal shutdown and everything else is wrapped with ErrK8sSource.
+// handleErr converts errors leaving the package boundary: a context cancellation
+// is a normal shutdown and returns nil, everything else is wrapped with ErrK8sSource.
+// A deadline error is returned: every request to the API server is bounded by
+// requestTimeout, and a request that hits it reports a deadline, which is a failure.
+// A joined error is returned when any of its members is a real failure, so a
+// cancellation never masks the failures of the other types.
 func handleErr(err error) error {
-	if err == nil {
-		return nil
-	}
-
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || isCanceled(err) {
 		return nil
 	}
 
 	return fmt.Errorf("%w: %w", ErrK8sSource, err)
+}
+
+// isCanceled reports whether err is a context cancellation and nothing else: an error wrapping
+// several errors is a cancellation only when every wrapped error is one.
+func isCanceled(err error) bool {
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		members := joined.Unwrap()
+		for _, member := range members {
+			if !isCanceled(member) {
+				return false
+			}
+		}
+		return len(members) > 0
+	}
+
+	return errors.Is(err, context.Canceled)
 }
 
 const (
