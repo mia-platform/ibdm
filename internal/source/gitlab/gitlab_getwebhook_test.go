@@ -18,15 +18,16 @@ import (
 
 func TestGetWebhook_MissingToken(t *testing.T) {
 	s := &Source{
-		webhookConfig: webhookConfig{WebhookPath: "/gitlab/webhook", WebhookToken: ""},
+		webhook: webhookSettings{WebhookPath: "/gitlab/webhook", WebhookToken: ""},
 	}
 	_, err := s.GetWebhook(t.Context(), map[string]source.MappingExtras{pipelineResource: nil}, make(chan source.Data))
 	require.ErrorIs(t, err, ErrWebhookTokenMissing)
+	assert.EqualError(t, err, "webhook token not configured: missing setting: /source/webhook/token: required in run mode")
 }
 
 func TestGetWebhook_ReturnsCorrectPathAndMethod(t *testing.T) {
 	s := &Source{
-		webhookConfig: webhookConfig{WebhookPath: "/hooks/gitlab", WebhookToken: "secret"},
+		webhook: webhookSettings{WebhookPath: "/hooks/gitlab", WebhookToken: "secret"},
 	}
 
 	webhook, err := s.GetWebhook(t.Context(), map[string]source.MappingExtras{pipelineResource: nil}, make(chan source.Data, 1))
@@ -134,7 +135,7 @@ func TestWebhookHandler(t *testing.T) {
 
 			s := &Source{
 				c: newTestGitLabClient(t, srv),
-				webhookConfig: webhookConfig{
+				webhook: webhookSettings{
 					WebhookPath:  "/gitlab/webhook",
 					WebhookToken: tc.token,
 				},

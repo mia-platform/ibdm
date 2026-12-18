@@ -14,6 +14,7 @@ import (
 
 	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source/github"
+	"github.com/mia-platform/ibdm/internal/source/gitlab"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
 )
 
@@ -232,6 +233,129 @@ func TestLoadGitHubDocumentErrors(t *testing.T) {
 			document:           githubDocument(githubConnection(`{}`, literalToken), ""),
 			mode:               settings.ModeRun,
 			expectedViolations: []settings.FieldError{{Path: "/source/webhook/secret", Message: "required in run mode"}},
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := Load(strings.NewReader(tc.document), LoadOptions{Mode: tc.mode})
+			require.ErrorIs(t, err, settings.ErrInvalidConfiguration)
+			assert.Equal(t, tc.expectedViolations, settings.FieldErrors(err))
+			assert.NotContains(t, err.Error(), testTokenValue, "errors never contain a secret")
+			assert.NotContains(t, err.Error(), testWebhookValue, "errors never contain a secret")
+		})
+	}
+}
+
+// gitlabDocument returns a document of the gitlab integration with connection as its connection
+// block and extra fields added to the source block.
+func gitlabDocument(connection, sourceExtra string) string {
+	if sourceExtra != "" {
+		sourceExtra = ", " + sourceExtra
+	}
+	return `{
+  "version": 1,
+  "source": {"type": "gitlab", "connection": ` + connection + sourceExtra + `},
+  "destination": {"type": "stdout"}
+}`
+}
+
+// gitlabConnection returns a gitlab connection block with the parameters parameters and the token
+// token.
+func gitlabConnection(parameters, token string) string {
+	return `{"authMethod": "pat", "parameters": ` + parameters + `, "secrets": {"token": ` + token + `}}`
+}
+
+func TestLoadGitLabDocument(t *testing.T) {
+	t.Parallel()
+
+	tokenPath := secretFile(t, "token", testTokenValue)
+	webhookPath := secretFile(t, "webhook-token", testWebhookValue)
+	document := gitlabDocument(
+		gitlabConnection(`{"base-url": "https://gitlab.example.com"}`, fileSecret(tokenPath)),
+		`"webhook": {"path": "/webhook/custom", "token": `+fileSecret(webhookPath)+`}`,
+	)
+
+	for _, mode := range []settings.Mode{settings.ModeSync, settings.ModeRun} {
+		loaded, err := Load(strings.NewReader(document), LoadOptions{Mode: mode})
+		require.NoError(t, err, "mode %q", mode)
+		assert.Equal(t, "gitlab", loaded.Integration.Name)
+		assert.Empty(t, loaded.Warnings)
+
+		cfg, ok := loaded.Source.(*gitlab.Config)
+		require.True(t, ok, "the source block decodes into the configuration of the integration")
+		assert.Equal(t, gitlab.AuthMethodPAT, cfg.Connection.AuthMethod)
+		assert.Equal(t, "https://gitlab.example.com", cfg.Connection.Parameters.BaseURL)
+		assert.Equal(t, testTokenValue, cfg.Connection.Secrets.Token.Read())
+		assert.Equal(t, "/webhook/custom", cfg.Webhook.Path)
+		assert.Equal(t, testWebhookValue, cfg.Webhook.Token.Read())
+
+		src, err := loaded.Integration.New(t.Context(), loaded.Source)
+		require.NoError(t, err)
+		assert.IsType(t, &gitlab.Source{}, src)
+	}
+}
+
+func TestLoadGitLabDocumentDefaults(t *testing.T) {
+	t.Parallel()
+
+	document := gitlabDocument(`{"authMethod": "pat", "secrets": {"token": "`+testTokenValue+`"}}`, "")
+
+	loaded, err := Load(strings.NewReader(document), LoadOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []Warning{{Mode: settings.ModeRun, Message: "missing setting: /source/webhook/token: required in run mode"}}, loaded.Warnings,
+		"without a mode, the rules of run mode are warnings")
+
+	cfg, ok := loaded.Source.(*gitlab.Config)
+	require.True(t, ok)
+	assert.Equal(t, "https://gitlab.com", cfg.Connection.Parameters.BaseURL)
+	assert.Equal(t, "/gitlab/webhook", cfg.Webhook.Path)
+	assert.True(t, cfg.Webhook.Token.IsZero())
+}
+
+func TestLoadGitLabDocumentErrors(t *testing.T) {
+	t.Parallel()
+
+	literalToken := `"` + testTokenValue + `"`
+	testCases := map[string]struct {
+		document           string
+		mode               settings.Mode
+		expectedViolations []settings.FieldError
+	}{
+		"schema violations": {
+			document: `{
+  "version": 1,
+  "source": {
+    "type": "gitlab",
+    "connection": {"authMethod": "oauth", "parameters": {"base-url": "gitlab.example.com", "url": "https://gitlab.example.com"}, "secrets": {}},
+    "httpTimeout": "30s",
+    "webhook": {"path": "gitlab/webhook", "secret": "` + testWebhookValue + `"}
+  },
+  "destination": {"type": "stdout"}
+}`,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/authMethod", Message: "value must be 'pat'"},
+				{Path: "/source/connection/parameters/base-url", Message: "must be a valid uri"},
+				{Path: "/source/connection/parameters/url", Message: "unknown field"},
+				{Path: "/source/connection/secrets/token", Message: "required"},
+				{Path: "/source/httpTimeout", Message: "unknown field"},
+				{Path: "/source/webhook/path", Message: "must match the pattern ^/"},
+				{Path: "/source/webhook/secret", Message: "unknown field"},
+			},
+		},
+		"rules of the source": {
+			document: gitlabDocument(gitlabConnection(`{"base-url": "https://someone@gitlab.example.com"}`, literalToken), ""),
+			mode:     settings.ModeSync,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/parameters/base-url", Message: "must not include user information"},
+			},
+		},
+		"run mode without a webhook token": {
+			document:           gitlabDocument(gitlabConnection(`{}`, literalToken), ""),
+			mode:               settings.ModeRun,
+			expectedViolations: []settings.FieldError{{Path: "/source/webhook/token", Message: "required in run mode"}},
 		},
 	}
 

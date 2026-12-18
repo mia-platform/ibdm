@@ -9,6 +9,7 @@ import (
 
 	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source/github"
+	"github.com/mia-platform/ibdm/internal/source/gitlab"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
 )
 
@@ -26,6 +27,15 @@ func builtinIntegrations() []Integration {
 			Schema:       github.ConfigSchema,
 		}, github.DefaultConfig, github.Config.Validate, func(_ context.Context, cfg github.Config) (*github.Source, error) {
 			return github.NewSource(cfg)
+		}),
+		withTypedConfig(Integration{
+			Name:         "gitlab",
+			Description:  "GitLab integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       gitlab.ConfigSchema,
+		}, gitlab.DefaultConfig, gitlab.Config.Validate, func(_ context.Context, cfg gitlab.Config) (*gitlab.Source, error) {
+			return gitlab.NewSource(cfg)
 		}),
 		withTypedConfig(Integration{
 			Name:         "jenkins",

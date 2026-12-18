@@ -16,6 +16,7 @@ import (
 
 	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -23,9 +24,9 @@ import (
 // It can both poll resources via the GitLab REST API and receive real-time pipeline
 // events through a token-authenticated webhook.
 type Source struct {
-	c             *gitLabClient
-	webhookConfig webhookConfig
-	syncLock      sync.Mutex
+	c        *gitLabClient
+	webhook  webhookSettings
+	syncLock sync.Mutex
 }
 
 const (
@@ -50,27 +51,25 @@ var (
 var _ source.SyncableSource = &Source{}
 var _ source.WebhookSource = &Source{}
 
-// NewSource constructs a [Source] by reading its configuration from environment
-// variables. It returns [ErrSourceCreation] if either the API config or the
-// webhook config cannot be loaded.
-func NewSource() (*Source, error) {
-	srcCfg, err := loadSourceConfigFromEnv()
-	if err != nil {
+// NewSource constructs a [Source] from cfg, which it validates first (see [Config.Validate]); the
+// webhook token is checked only when the webhook is requested. The secrets of cfg must be
+// resolved. It returns [ErrSourceCreation] if the configuration is invalid.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrSourceCreation, err)
 	}
+	return newSource(cfg.resolve()), nil
+}
 
-	whCfg, err := loadWebhookConfigFromEnv()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSourceCreation, err)
-	}
-
+// newSource constructs a Source from validated settings.
+func newSource(cfg sourceSettings) *Source {
 	return &Source{
 		c: &gitLabClient{
-			config: srcCfg,
+			config: cfg.API,
 			http:   newHTTPClient(),
 		},
-		webhookConfig: whCfg,
-	}, nil
+		webhook: cfg.Webhook,
+	}
 }
 
 // StartSyncProcess performs a full synchronisation of the requested resource types
@@ -378,20 +377,20 @@ func validWebhookToken(provided, configured string) bool {
 
 // GetWebhook returns a [source.Webhook] that validates incoming GitLab pipeline
 // webhook requests by comparing their token in constant time and dispatches matching
-// events to results asynchronously. It returns [ErrWebhookTokenMissing] when no
-// token is configured.
+// events to results asynchronously. It returns an error matching [ErrWebhookTokenMissing]
+// when no token is configured.
 func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
-	if s.webhookConfig.WebhookToken == "" {
-		return source.Webhook{}, ErrWebhookTokenMissing
+	if s.webhook.WebhookToken == "" {
+		return source.Webhook{}, s.webhook.webhookTokenError()
 	}
 
 	log := logger.FromContext(ctx).WithName(loggerName)
 
 	return source.Webhook{
 		Method: http.MethodPost,
-		Path:   s.webhookConfig.WebhookPath,
+		Path:   s.webhook.WebhookPath,
 		Handler: func(ctx context.Context, headers http.Header, body []byte) error {
-			if !validWebhookToken(headers.Get(gitlabTokenHeader), s.webhookConfig.WebhookToken) {
+			if !validWebhookToken(headers.Get(gitlabTokenHeader), s.webhook.WebhookToken) {
 				log.Error("webhook token validation failed")
 				return ErrSignatureMismatch
 			}

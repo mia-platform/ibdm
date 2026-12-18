@@ -16,7 +16,7 @@ import (
 func newTestGitLabClient(t *testing.T, srv *httptest.Server) *gitLabClient {
 	t.Helper()
 	return &gitLabClient{
-		config: sourceConfig{
+		config: apiSettings{
 			Token:   "test-token",
 			BaseURL: srv.URL,
 		},

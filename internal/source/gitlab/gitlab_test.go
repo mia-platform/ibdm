@@ -9,49 +9,54 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
 func TestNewSource(t *testing.T) {
-	testCases := map[string]struct {
-		setEnv    func(t *testing.T)
-		expectErr error
-	}{
-		"valid configuration": {
-			setEnv: func(t *testing.T) {
-				t.Helper()
-				t.Setenv("GITLAB_TOKEN", "my-token")
-				t.Setenv("GITLAB_BASE_URL", "https://gitlab.com")
-				t.Setenv("GITLAB_WEBHOOK_TOKEN", "webhook-secret")
-			},
-		},
-		"source config error wraps ErrSourceCreation": {
-			setEnv:    func(t *testing.T) { t.Helper() }, // GITLAB_TOKEN and GITLAB_BASE_URL missing
-			expectErr: ErrSourceCreation,
-		},
-		"webhook config error wraps ErrSourceCreation": {
-			setEnv: func(t *testing.T) {
-				t.Helper()
-				t.Setenv("GITLAB_TOKEN", "my-token")
-				t.Setenv("GITLAB_WEBHOOK_PATH", "no-leading-slash")
-			},
-			expectErr: ErrSourceCreation,
-		},
-	}
+	t.Parallel()
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			tc.setEnv(t)
+	t.Run("valid configuration", func(t *testing.T) {
+		t.Parallel()
 
-			src, err := NewSource()
-			if tc.expectErr != nil {
-				require.ErrorIs(t, err, tc.expectErr)
-				assert.Nil(t, src)
-				return
-			}
-			require.NoError(t, err)
-			assert.NotNil(t, src)
-		})
-	}
+		cfg := testConfig(t)
+		cfg.Connection.Parameters.BaseURL = "https://gitlab.example.com"
+		cfg.Webhook = WebhookConfig{Path: "/hooks/gitlab", Token: testSecret(t, testWebhookToken)}
+
+		src, err := NewSource(cfg)
+		require.NoError(t, err)
+		require.NotNil(t, src)
+		assert.Equal(t, apiSettings{Token: testToken, BaseURL: "https://gitlab.example.com"}, src.c.config)
+		assert.Equal(t, defaultTimeout, src.c.http.Timeout)
+		assert.Equal(t, "/hooks/gitlab", src.webhook.WebhookPath)
+		assert.Equal(t, testWebhookToken, src.webhook.WebhookToken)
+	})
+
+	t.Run("webhook token not needed to build", func(t *testing.T) {
+		t.Parallel()
+
+		src, err := NewSource(testConfig(t))
+		require.NoError(t, err)
+
+		_, err = src.GetWebhook(t.Context(), nil, nil)
+		require.ErrorIs(t, err, ErrWebhookTokenMissing)
+		require.ErrorIs(t, err, settings.ErrMissingSetting)
+		assert.Equal(t, []settings.FieldError{{Path: "/source/webhook/token", Message: "required in run mode"}}, settings.FieldErrors(err))
+	})
+
+	t.Run("invalid configuration", func(t *testing.T) {
+		t.Parallel()
+
+		src, err := NewSource(DefaultConfig())
+		require.ErrorIs(t, err, ErrSourceCreation)
+		require.ErrorIs(t, err, settings.ErrInvalidSetting)
+		require.ErrorIs(t, err, settings.ErrMissingSetting)
+		assert.Equal(t, []settings.FieldError{
+			{Path: "/source/connection/authMethod", Message: "must be pat"},
+			{Path: "/source/connection/secrets/token", Message: "required"},
+		}, settings.FieldErrors(err))
+		assert.Nil(t, src)
+	})
 }
 
 func TestUpdatedAtOrNow(t *testing.T) {
