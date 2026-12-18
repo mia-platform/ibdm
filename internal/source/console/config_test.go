@@ -313,6 +313,15 @@ func TestConfigValidate(t *testing.T) {
 		"webhook path without a slash":       {config: modify(clientCredentialsConfig(t), func(cfg *Config) { cfg.Webhook.Path = "console/webhook" }), expectedErrors: fieldErrors("/source/webhook/path", "must start with /")},
 		"client-credentials with metadata":   {config: modify(clientCredentialsConfig(t), func(cfg *Config) { cfg.Connection.Name = "console-my-org" })},
 		"none with an endpoint with a slash": {config: modify(none, func(cfg *Config) { cfg.Connection.Parameters.Endpoint = "https://console.example.com/api/" })},
+		"endpoint of the backend group":      {config: withEndpoint("https://console.example.com/api/backend"), expectedErrors: endpointError("must be the URL of the Console API, not of one of its paths")},
+		"backend group with a slash":         {config: withEndpoint("https://console.example.com/api/backend/"), expectedErrors: endpointError("must be the URL of the Console API, not of one of its paths")},
+		"endpoint of the token endpoint":     {config: withEndpoint("https://console.example.com/api/m2m/oauth/token"), expectedErrors: endpointError("must be the URL of the Console API, not of one of its paths")},
+		"upper-case tenants group endpoint":  {config: withEndpoint("https://console.example.com/API/Tenants"), expectedErrors: endpointError("must be the URL of the Console API, not of one of its paths")},
+		"endpoint of the user group":         {config: withEndpoint("https://console.example.com/api/user"), expectedErrors: endpointError("must be the URL of the Console API, not of one of its paths")},
+		"endpoint with the api path":         {config: withEndpoint("https://console.example.com/api")},
+		"endpoint with a custom prefix":      {config: withEndpoint("https://console.example.com/console/api")},
+		"endpoint with an unknown segment":   {config: withEndpoint("https://console.example.com/api/v1")},
+		"endpoint with a longer segment":     {config: withEndpoint("https://console.example.com/backends")},
 	}
 
 	for name, tc := range testCases {

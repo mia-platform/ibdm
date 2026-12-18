@@ -43,7 +43,7 @@
           "type": "object",
           "properties": {
             "endpoint": {
-              "description": "The URL of the Console API, including its /api path, such as \"https://console.example.com/api\". Request paths, such as /backend/projects/, are appended to it. For every authentication method.",
+              "description": "The URL of the Console API, including its /api path, such as \"https://console.example.com/api\". Request paths, such as /backend/projects/, are appended to it, so it must not go below the root of the API into one of them. For every authentication method.",
               "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
             },
             "auth-endpoint": {

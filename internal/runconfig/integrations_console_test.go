@@ -215,6 +215,13 @@ func TestLoadConsoleDocumentErrors(t *testing.T) {
 				{Path: "/source/connection/parameters/auth-endpoint", Message: "must not include a query or a fragment"},
 			},
 		},
+		"api path as the endpoint": {
+			document: consoleDocument(`{"authMethod": "none", "parameters": {"endpoint": "https://console.example.com/api/backend/"}}`, ""),
+			mode:     settings.ModeSync,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/parameters/endpoint", Message: "must be the URL of the Console API, not of one of its paths"},
+			},
+		},
 		"run mode without a webhook secret": {
 			document: consoleDocument(`{"authMethod": "none", "parameters": {`+endpoint+`}}`, ""),
 			mode:     settings.ModeRun,

@@ -51,7 +51,12 @@ const (
 	msgURLUser          = "must not include user information"
 	msgURLQuery         = "must not include a query or a fragment"
 	msgWebhookRoutePath = "must start with /"
+	msgEndpointAPIPath  = "must be the URL of the Console API, not of one of its paths"
 )
+
+// apiPathSegments are the first segments of the paths the Console API client appends to the
+// endpoint: the groups of its requests and the path of the token endpoint.
+var apiPathSegments = []string{"/backend", "/user", "/tenants", "/m2m"}
 
 // Config is the configuration of the Console source: the fields of the source block of the
 // configuration document other than its type.
@@ -126,6 +131,8 @@ func (c Config) validateConnection() []error {
 		errs = append(errs, fieldError(settings.ErrMissingSetting, endpointPath, msgRequired))
 	} else if message := urlProblem(parameters.Endpoint); message != "" {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, endpointPath, message))
+	} else if isAPIPath(parameters.Endpoint) {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, endpointPath, msgEndpointAPIPath))
 	}
 	if parameters.AuthEndpoint != "" {
 		if message := urlProblem(parameters.AuthEndpoint); message != "" {
@@ -206,6 +213,25 @@ func urlProblem(rawURL string) string {
 		return msgURLQuery
 	}
 	return ""
+}
+
+// isAPIPath reports whether rawURL, a valid URL, points below the root of the Console API rather
+// than at it: its path, without trailing slashes and compared case-insensitively, ends in one of
+// the segments the client appends to the endpoint or goes below one. Only whole segments match, so
+// a custom prefix of the API is accepted. Request paths are appended to the endpoint, so taking one
+// of them for the endpoint would send every request to a path that does not exist.
+func isAPIPath(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	endpointPath := strings.ToLower(strings.TrimRight(parsed.Path, "/"))
+	for _, segment := range apiPathSegments {
+		if strings.HasSuffix(endpointPath, segment) || strings.Contains(endpointPath, segment+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // fieldError returns an error matching sentinel about the field at path.
