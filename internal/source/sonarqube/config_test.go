@@ -151,10 +151,10 @@ func TestConfigFromDocument(t *testing.T) {
 				SCM:     defaultSCM,
 			},
 		},
-		"issue statuses are joined as they are": {
-			document: connectionDocument(`{"url": "https://sonarqube.example.com"}`, `"issueStatuses": ["OPEN", "CONFIRMED", "ACCEPTED", "OPEN"]`),
+		"issue statuses are joined with commas": {
+			document: connectionDocument(`{"url": "https://sonarqube.example.com"}`, `"issueStatuses": ["OPEN", "CONFIRMED", "ACCEPTED", "FALSE_POSITIVE"]`),
 			expectedSettings: sourceSettings{
-				API:     withAPI(func(api *apiSettings) { api.IssueStatuses = "OPEN,CONFIRMED,ACCEPTED,OPEN" }),
+				API:     withAPI(func(api *apiSettings) { api.IssueStatuses = "OPEN,CONFIRMED,ACCEPTED,FALSE_POSITIVE" }),
 				Webhook: defaultWebhook,
 				SCM:     defaultSCM,
 			},

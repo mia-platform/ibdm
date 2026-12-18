@@ -82,13 +82,15 @@
       "default": "30s"
     },
     "issueStatuses": {
-      "description": "The statuses of the issues read, such as \"OPEN\", \"CONFIRMED\" or \"ACCEPTED\": the issueStatuses filter of the Web API.",
+      "description": "The statuses of the issues read, such as \"OPEN\", \"CONFIRMED\" or \"ACCEPTED\": the issueStatuses filter of the Web API. Each status is one upper-case name, listed once.",
       "type": "array",
       "items": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "pattern": "^[A-Z_]+$"
       },
       "minItems": 1,
+      "uniqueItems": true,
       "default": [
         "OPEN",
         "CONFIRMED"

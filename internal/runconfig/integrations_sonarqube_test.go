@@ -180,6 +180,28 @@ func TestLoadSonarQubeDocumentErrors(t *testing.T) {
 				{Path: "/source/webhook/secret", Message: "required in run mode unless allowUnsigned is true"},
 			},
 		},
+		"duplicate issue status": {
+			document: sonarqubeDocument(validConnection, `"issueStatuses": ["OPEN", "CONFIRMED", "OPEN"]`),
+			mode:     settings.ModeSync,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/issueStatuses", Message: "items at 0 and 2 are equal"},
+			},
+		},
+		"lower-case issue status": {
+			document: sonarqubeDocument(validConnection, `"issueStatuses": ["OPEN", "confirmed"]`),
+			mode:     settings.ModeSync,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/issueStatuses/1", Message: "must match the pattern ^[A-Z_]+$"},
+			},
+		},
+		"comma-separated issue statuses": {
+			document: sonarqubeDocument(validConnection, `"issueStatuses": ["OPEN,CONFIRMED", "OPEN, ACCEPTED"]`),
+			mode:     settings.ModeSync,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/issueStatuses/0", Message: "must match the pattern ^[A-Z_]+$"},
+				{Path: "/source/issueStatuses/1", Message: "must match the pattern ^[A-Z_]+$"},
+			},
+		},
 		"empty token": {
 			document: sonarqubeDocument(sonarqubeConnection(`{"url": "https://sonarqube.example.com"}`, `""`), ""),
 			mode:     settings.ModeSync,

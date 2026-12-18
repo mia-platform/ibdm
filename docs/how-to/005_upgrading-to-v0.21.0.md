@@ -473,7 +473,9 @@ Copying every variable into its field gives the same run, except for the changes
 ### SonarQube
 
 - `issueStatuses` and `projectKeys` are arrays; an empty item is rejected, and `issueStatuses` needs
-  at least one.
+  at least one. Each `issueStatuses` item is one status in upper case, such as `OPEN` or
+  `FALSE_POSITIVE`, listed once: a lower-case status, a repeated status, or several statuses joined
+  with commas in one item are rejected.
 - `scm.provider` takes only `auto`, `gitlab`, `github`, `bitbucket`, `bitbucket-server`,
   `azure-devops`, `custom` and `none`: other spellings and aliases of these names are rejected.
 - `url` and `public-url` are rejected when their path is, ends in or goes below `/api`; trailing

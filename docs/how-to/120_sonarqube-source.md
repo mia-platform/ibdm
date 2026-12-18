@@ -73,7 +73,7 @@ version with environment variables, see [Upgrading to v0.21.0](./005_upgrading-t
 | `connection.parameters.public-url` | URL | see description | no | The address a person opens SonarQube at, used for the link on each item. When not set, the payload `serverUrl` is used for webhooks and `url` for sync. Set it when `url` is an in-cluster address. Like `url`, it is the root of the server, not of its Web API. |
 | `connection.secrets.token` | secret | | always | A global analysis token, or a user token with _Browse_ on the analysed projects. |
 | `httpTimeout` | duration | `30s` | no | The timeout of every request to the SonarQube Web API, such as `30s` or `1m`. Must be positive. |
-| `issueStatuses` | array of strings | `["OPEN", "CONFIRMED"]` | no | The `issueStatuses` filter of the issues read. Add `ACCEPTED` to also record findings somebody has consciously accepted. |
+| `issueStatuses` | array of strings | `["OPEN", "CONFIRMED"]` | no | The `issueStatuses` filter of the issues read: one upper-case status per item, such as `OPEN` or `FALSE_POSITIVE`, each listed once. Add `ACCEPTED` to also record findings somebody has consciously accepted. |
 | `newCodeOnly` | boolean | `false` | no | Read only the issues in the project new code period. |
 | `maxIssues` | integer | `20000` | no | Ceiling on the issues read for one project ref; at least 1. |
 | `projectKeys` | array of strings | every project | no | The keys of the projects a sync reads. When not set, sync reads every project the token can browse. |
