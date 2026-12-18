@@ -41,6 +41,8 @@ const (
 	// enterpriseAPIPath is the path of the REST API under the web root of a GitHub Enterprise
 	// Server.
 	enterpriseAPIPath = "/api/v3"
+	// defaultAPIHost is the host of the REST API of github.com.
+	defaultAPIHost = "api.github.com"
 )
 
 // JSON Pointers of the fields of the source block in the configuration document, named by
@@ -68,6 +70,7 @@ const (
 	msgURLHost          = "must include a host"
 	msgURLUser          = "must not include user information"
 	msgURLQuery         = "must not include a query or a fragment"
+	msgBaseURLIsAPIRoot = "must be the web root, not the API root; set api-url for the API root"
 	msgPositiveDuration = "must be a positive duration"
 	msgPageSize         = "must be between 1 and 100"
 )
@@ -146,6 +149,8 @@ func (c Config) validateURLs() []error {
 	if parameters.BaseURL != "" {
 		if message := urlProblem(parameters.BaseURL); message != "" {
 			errs = append(errs, fieldError(settings.ErrInvalidSetting, baseURLPath, message))
+		} else if isAPIRoot(parameters.BaseURL) {
+			errs = append(errs, fieldError(settings.ErrInvalidSetting, baseURLPath, msgBaseURLIsAPIRoot))
 		}
 	}
 	if parameters.APIURL != "" {
@@ -226,6 +231,22 @@ func urlProblem(rawURL string) string {
 		return msgURLQuery
 	}
 	return ""
+}
+
+// isAPIRoot reports whether rawURL, a valid URL, is a root of the REST API rather than a web root:
+// its host is the API host of github.com, or its path ends in the API path of a GitHub Enterprise
+// Server. The API root is derived from base-url, so taking one for the other would send every
+// request to a path that does not exist.
+func isAPIRoot(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(parsed.Hostname(), defaultAPIHost) {
+		return true
+	}
+	path := strings.ToLower(strings.TrimRight(parsed.Path, "/"))
+	return strings.HasSuffix(path, enterpriseAPIPath)
 }
 
 // fieldError returns an error matching sentinel about the field at path.

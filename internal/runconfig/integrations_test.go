@@ -221,6 +221,13 @@ func TestLoadGitHubDocumentErrors(t *testing.T) {
 				{Path: "/source/httpTimeout", Message: "must be a positive duration"},
 			},
 		},
+		"api root as base url": {
+			document: githubDocument(githubConnection(`{"base-url": "https://github.example.com/api/v3"}`, literalToken), ""),
+			mode:     settings.ModeSync,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/parameters/base-url", Message: "must be the web root, not the API root; set api-url for the API root"},
+			},
+		},
 		"run mode without a webhook secret": {
 			document:           githubDocument(githubConnection(`{}`, literalToken), ""),
 			mode:               settings.ModeRun,

@@ -42,7 +42,7 @@
           "type": "object",
           "properties": {
             "base-url": {
-              "description": "The web root of GitHub: \"https://github.com\", or the root URL of a GitHub Enterprise Server such as \"https://github.example.com\". The REST API is reached at \"https://api.github.com\" for github.com and under \"/api/v3\" otherwise.",
+              "description": "The web root of GitHub: \"https://github.com\", or the root URL of a GitHub Enterprise Server such as \"https://github.example.com\". The REST API is reached at \"https://api.github.com\" for github.com and under \"/api/v3\" otherwise. An API root (\"https://api.github.com\" or a path ending in \"/api/v3\") is rejected: set api-url for it.",
               "$ref": "urn:ibdm:config:v1#/$defs/httpUrl",
               "default": "https://github.com"
             },

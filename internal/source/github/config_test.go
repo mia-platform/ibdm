@@ -235,6 +235,7 @@ func TestConfigValidate(t *testing.T) {
 	withBaseURL := func(url string) Config {
 		return modify(func(cfg *Config) { cfg.Connection.Parameters.BaseURL = url })
 	}
+	const apiRootMessage = "must be the web root, not the API root; set api-url for the API root"
 
 	testCases := map[string]struct {
 		config         Config
@@ -285,6 +286,44 @@ func TestConfigValidate(t *testing.T) {
 		"unparsable url": {
 			config:         withBaseURL("https://github.example.com/%zz"),
 			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/base-url", Message: "not a valid URL"}},
+		},
+		"api root of github.com as base url": {
+			config:         withBaseURL("https://api.github.com"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/base-url", Message: apiRootMessage}},
+		},
+		"api root of github.com with a trailing slash as base url": {
+			config:         withBaseURL("https://api.github.com/"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/base-url", Message: apiRootMessage}},
+		},
+		"api root of github.com in mixed case as base url": {
+			config:         withBaseURL("https://API.GitHub.com"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/base-url", Message: apiRootMessage}},
+		},
+		"enterprise api root as base url": {
+			config:         withBaseURL("https://github.example.com/api/v3"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/base-url", Message: apiRootMessage}},
+		},
+		"enterprise api root with a trailing slash as base url": {
+			config:         withBaseURL("https://github.example.com/api/v3/"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/base-url", Message: apiRootMessage}},
+		},
+		"enterprise api root in upper case as base url": {
+			config:         withBaseURL("https://github.example.com/API/V3"),
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/base-url", Message: apiRootMessage}},
+		},
+		"enterprise web root": {
+			config: withBaseURL("https://github.example.com"),
+		},
+		"web root with an api path": {
+			config: withBaseURL("https://github.example.com/api"),
+		},
+		"web root with a path that only starts like the api root": {
+			config: withBaseURL("https://github.example.com/api/v3x"),
+		},
+		"api root as api url without base url": {
+			config: modify(func(cfg *Config) {
+				cfg.Connection.Parameters = ConnectionParameters{APIURL: "https://api.github.com"}
+			}),
 		},
 		"invalid api url": {
 			config: modify(func(cfg *Config) {
