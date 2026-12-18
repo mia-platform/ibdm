@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:azure-devops",
+  "title": "Azure DevOps source",
+  "description": "The Git repositories and the teams of an Azure DevOps organization, read through the REST API, and its repository events, received through a webhook.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "azure-devops"
+    },
+    "connection": {
+      "description": "The Azure DevOps organization and the credentials ibdm reads it with.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: a personal access token.",
+          "enum": [
+            "pat"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "organization-url": {
+              "description": "The URL of the organization, such as \"https://dev.azure.com/my-org\" or \"https://my-org.visualstudio.com\", or of a collection of Azure DevOps Server, such as \"https://devops.example.com/tfs/DefaultCollection\". Request paths starting at \"/_apis\" are appended to it, so a path that already includes \"_apis\" is rejected. Required in sync mode.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            }
+          },
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "personal-token": {
+              "description": "A personal access token allowed to read the resources the sync lists. Required in sync mode.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod"
+      ],
+      "additionalProperties": false
+    },
+    "httpTimeout": {
+      "description": "The timeout of every request to the REST API.",
+      "$ref": "urn:ibdm:config:v1#/$defs/duration",
+      "default": "30s"
+    },
+    "webhook": {
+      "description": "The webhook the Azure DevOps service hooks call in run mode. When neither user nor password is set, deliveries are accepted without authentication; otherwise every delivery must carry them with basic authentication.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The path the webhook is served on.",
+          "type": "string",
+          "pattern": "^/",
+          "default": "/azure-devops/webhook"
+        },
+        "user": {
+          "description": "The user name of the basic authentication of the deliveries. When set, password is required in run mode.",
+          "type": "string",
+          "minLength": 1
+        },
+        "password": {
+          "description": "The password of the basic authentication of the deliveries. Set without user, the deliveries must carry it with an empty user name.",
+          "$ref": "urn:ibdm:config:v1#/$defs/secret"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "connection"
+  ],
+  "additionalProperties": false
+}

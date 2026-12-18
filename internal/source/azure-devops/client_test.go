@@ -55,7 +55,7 @@ func TestDoRequestPathSegments(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 
-			c, err := newClient(server.URL+"/my-org", "my-token")
+			c, err := newClient(server.URL+"/my-org", "my-token", 0)
 			require.NoError(t, err)
 
 			resp, err := c.doRequest(t.Context(), http.MethodGet, tc.segments, url.Values{})

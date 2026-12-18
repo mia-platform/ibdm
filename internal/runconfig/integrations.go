@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/mia-platform/ibdm/internal/settings"
+	azuredevops "github.com/mia-platform/ibdm/internal/source/azure-devops"
 	"github.com/mia-platform/ibdm/internal/source/bitbucket"
 	"github.com/mia-platform/ibdm/internal/source/github"
 	"github.com/mia-platform/ibdm/internal/source/gitlab"
@@ -23,6 +24,15 @@ import (
 // own list.
 func builtinIntegrations() []Integration {
 	return []Integration{
+		withTypedConfig(Integration{
+			Name:         "azure-devops",
+			Description:  "Microsoft Azure DevOps integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       azuredevops.ConfigSchema,
+		}, azuredevops.DefaultConfig, azuredevops.Config.Validate, func(_ context.Context, cfg azuredevops.Config) (*azuredevops.Source, error) {
+			return azuredevops.NewSource(cfg)
+		}),
 		withTypedConfig(Integration{
 			Name:         "bitbucket",
 			Description:  "Bitbucket integration",

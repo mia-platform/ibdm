@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/mia-platform/ibdm/internal/urlpath"
 )
@@ -18,7 +19,9 @@ type client struct {
 	client http.Client
 }
 
-func newClient(organizationURL, personalToken string) (*client, error) {
+// newClient returns a client of the REST API of the organization at organizationURL,
+// authenticated with personalToken. Every request times out after timeout; zero means no timeout.
+func newClient(organizationURL, personalToken string, timeout time.Duration) (*client, error) {
 	url, err := url.Parse(organizationURL)
 	if err != nil {
 		return nil, err
@@ -27,7 +30,7 @@ func newClient(organizationURL, personalToken string) (*client, error) {
 	return &client{
 		organizationURL: url,
 		personalToken:   personalToken,
-		client:          http.Client{},
+		client:          http.Client{Timeout: timeout},
 	}, nil
 }
 

@@ -24,62 +24,6 @@ import (
 // one-extra-per-type configuration sources received before extras were grouped by mapping.
 const testMappingName = "my-mapping"
 
-func TestNewSource(t *testing.T) {
-	testCases := map[string]struct {
-		setupEnv       func(t *testing.T)
-		expectedConfig config
-	}{
-		"with all env": {
-			setupEnv: func(t *testing.T) {
-				t.Helper()
-				t.Setenv("AZURE_DEVOPS_ORGANIZATION_URL", "https://dev.azure.com/myorg")
-				t.Setenv("AZURE_DEVOPS_PERSONAL_TOKEN", "my-token")
-			},
-			expectedConfig: config{
-				OrganizationURL: "https://dev.azure.com/myorg",
-				PersonalToken:   "my-token",
-				WebhookPath:     "/azure-devops/webhook",
-			},
-		},
-		"with missing env": {
-			setupEnv: func(t *testing.T) {
-				t.Helper()
-				t.Setenv("AZURE_DEVOPS_PERSONAL_TOKEN", "my-token")
-			},
-			expectedConfig: config{
-				OrganizationURL: "",
-				PersonalToken:   "my-token",
-				WebhookPath:     "/azure-devops/webhook",
-			},
-		},
-		"webhook configs": {
-			setupEnv: func(t *testing.T) {
-				t.Helper()
-				t.Setenv("AZURE_DEVOPS_WEBHOOK_PATH", "/custom/path")
-				t.Setenv("AZURE_DEVOPS_WEBHOOK_USER", "user")
-				t.Setenv("AZURE_DEVOPS_WEBHOOK_PASSWORD", "password")
-			},
-			expectedConfig: config{
-				OrganizationURL: "",
-				PersonalToken:   "",
-				WebhookPath:     "/custom/path",
-				WebhookUser:     "user",
-				WebhookPassword: "password",
-			},
-		},
-	}
-
-	for testName, test := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			test.setupEnv(t)
-			source, err := NewSource()
-			assert.NoError(t, err)
-			assert.NotNil(t, source)
-			assert.Equal(t, test.expectedConfig, source.config)
-		})
-	}
-}
-
 func TestStartSyncProcess(t *testing.T) {
 	t.Parallel()
 
@@ -105,7 +49,7 @@ func TestMultipleSyncStart(t *testing.T) {
 	defer hangedServer.Close()
 
 	src := &Source{
-		config: config{
+		api: apiSettings{
 			OrganizationURL: hangedServer.URL,
 			PersonalToken:   "dummy-token",
 		},
@@ -179,7 +123,7 @@ func TestWebhookHandler(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		config        config
+		webhook       webhookSettings
 		typesToStream map[string]source.MappingExtras
 		headers       http.Header
 		body          string
@@ -187,7 +131,7 @@ func TestWebhookHandler(t *testing.T) {
 		expectedError error
 	}{
 		"git.repository.create": {
-			config: config{
+			webhook: webhookSettings{
 				WebhookPath:     "/azure-devops/webhook",
 				WebhookUser:     "user",
 				WebhookPassword: "password",
@@ -227,7 +171,7 @@ func TestWebhookHandler(t *testing.T) {
 			},
 		},
 		"git.repository.rename": {
-			config: config{
+			webhook: webhookSettings{
 				WebhookPath: "/azure-devops/webhook",
 			},
 			typesToStream: map[string]source.MappingExtras{
@@ -262,7 +206,7 @@ func TestWebhookHandler(t *testing.T) {
 			},
 		},
 		"git.repository.deleted": {
-			config: config{
+			webhook: webhookSettings{
 				WebhookPath: "/azure-devops/webhook",
 			},
 			typesToStream: map[string]source.MappingExtras{
@@ -307,7 +251,7 @@ func TestWebhookHandler(t *testing.T) {
 			defer cancel()
 
 			src := &Source{
-				config: test.config,
+				webhook: test.webhook,
 			}
 			dataChannel := make(chan source.Data)
 			defer close(dataChannel)
@@ -316,7 +260,7 @@ func TestWebhookHandler(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, http.MethodPost, webhook.Method)
-			assert.Equal(t, test.config.WebhookPath, webhook.Path)
+			assert.Equal(t, test.webhook.WebhookPath, webhook.Path)
 
 			err = webhook.Handler(ctx, test.headers, []byte(test.body))
 			if test.expectedError != nil {

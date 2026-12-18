@@ -131,7 +131,7 @@ func sourceFromIntegrationName(integrationName string) (any, error) {
 	case azureSource:
 		return azure.NewSource()
 	case azureDevOpsSource:
-		return azuredevops.NewSource()
+		return azuredevops.NewSourceFromEnv()
 	case bitbucketSource:
 		return bitbucket.NewSourceFromEnv()
 	case gcpSource:
