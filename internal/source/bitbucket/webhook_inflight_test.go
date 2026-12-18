@@ -36,7 +36,7 @@ func TestWebhookWorkStopsWhenContextIsDone(t *testing.T) {
 		body := []byte(`{"repository":{"full_name":"my-workspace/my-repo","slug":"my-repo"}}`)
 		// The repository falls back to the payload when the API cannot be reached.
 		s := &Source{
-			webhookConfig: webhookConfig{WebhookSecret: secret, WebhookPath: "/bitbucket/webhook"},
+			webhook: webhookSettings{WebhookSecret: secret, WebhookPath: "/bitbucket/webhook"},
 			client: &client{
 				baseURL:     "https://bitbucket.example.com",
 				accessToken: "my-token",

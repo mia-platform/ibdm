@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -29,7 +30,7 @@ func TestGetWebhookMissingSecret(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookSecret: "",
 			WebhookPath:   "/bitbucket/webhook",
 		},
@@ -37,14 +38,15 @@ func TestGetWebhookMissingSecret(t *testing.T) {
 
 	_, err := s.GetWebhook(t.Context(), nil, nil)
 	require.ErrorIs(t, err, ErrBitbucketSource)
-	require.ErrorIs(t, err, ErrMissingEnvVariable)
+	require.ErrorIs(t, err, settings.ErrMissingSetting)
+	assert.EqualError(t, err, "bitbucket source: missing setting: /source/webhook/secret: required in run mode")
 }
 
 func TestGetWebhookValidConfig(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookSecret: "mysecret",
 			WebhookPath:   "/bitbucket/webhook",
 		},
@@ -61,7 +63,7 @@ func TestWebhookHandlerMissingSignature(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookSecret: "mysecret",
 			WebhookPath:   "/bitbucket/webhook",
 		},
@@ -80,7 +82,7 @@ func TestWebhookHandlerInvalidSignature(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookSecret: "mysecret",
 			WebhookPath:   "/bitbucket/webhook",
 		},
@@ -115,7 +117,7 @@ func TestWebhookHandlerValidSignatureKnownEvent(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookSecret: secret,
 			WebhookPath:   "/bitbucket/webhook",
 		},
@@ -159,7 +161,7 @@ func TestWebhookHandlerUnknownEvent(t *testing.T) {
 	signature := computeSignature(body, secret)
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookSecret: secret,
 			WebhookPath:   "/bitbucket/webhook",
 		},
@@ -191,7 +193,7 @@ func TestWebhookHandlerProcessorError(t *testing.T) {
 	signature := computeSignature(body, secret)
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookSecret: secret,
 			WebhookPath:   "/bitbucket/webhook",
 		},

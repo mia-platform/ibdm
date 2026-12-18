@@ -93,7 +93,7 @@ func send(ctx context.Context, results chan<- source.Data, data source.Data) err
 }
 
 // syncWorkspaceAssets orchestrates workspace-level sync, returning the failures it met. When
-// BITBUCKET_WORKSPACE is set, it delegates directly; otherwise it iterates all accessible
+// a workspace is configured, it delegates directly; otherwise it iterates all accessible
 // workspaces. A failed page of workspaces ends the discovery: the workspaces of the earlier pages
 // are synced, the later ones are not read.
 func (s *Source) syncWorkspaceAssets(ctx context.Context, log logger.Logger, typesToSync map[string]source.MappingExtras, results chan<- source.Data) []error {

@@ -21,13 +21,13 @@ import (
 // configuration and returns a Webhook that verifies HMAC-SHA256 signatures
 // and dispatches events to the processor registry.
 func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
-	if s.webhookConfig.WebhookSecret == "" {
-		return source.Webhook{}, fmt.Errorf("%w: %w: %s", ErrBitbucketSource, ErrMissingEnvVariable, "BITBUCKET_WEBHOOK_SECRET")
+	if s.webhook.WebhookSecret == "" {
+		return source.Webhook{}, fmt.Errorf("%w: %w", ErrBitbucketSource, s.webhook.missingSecretError())
 	}
 
 	return source.Webhook{
 		Method: http.MethodPost,
-		Path:   s.webhookConfig.WebhookPath,
+		Path:   s.webhook.WebhookPath,
 		Handler: func(ctx context.Context, headers http.Header, body []byte) error {
 			log := logger.FromContext(ctx).WithName(loggerName)
 
@@ -38,7 +38,7 @@ func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source
 				return err
 			}
 
-			if !verifySignature(body, signature, s.webhookConfig.WebhookSecret) {
+			if !verifySignature(body, signature, s.webhook.WebhookSecret) {
 				err := fmt.Errorf("%w: invalid webhook signature", ErrBitbucketSource)
 				log.Error("webhook request with invalid signature", "error", err.Error())
 				return err

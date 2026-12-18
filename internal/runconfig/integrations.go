@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/mia-platform/ibdm/internal/settings"
+	"github.com/mia-platform/ibdm/internal/source/bitbucket"
 	"github.com/mia-platform/ibdm/internal/source/github"
 	"github.com/mia-platform/ibdm/internal/source/gitlab"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
@@ -22,6 +23,15 @@ import (
 // own list.
 func builtinIntegrations() []Integration {
 	return []Integration{
+		withTypedConfig(Integration{
+			Name:         "bitbucket",
+			Description:  "Bitbucket integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       bitbucket.ConfigSchema,
+		}, bitbucket.DefaultConfig, bitbucket.Config.Validate, func(_ context.Context, cfg bitbucket.Config) (*bitbucket.Source, error) {
+			return bitbucket.NewSource(cfg)
+		}),
 		withTypedConfig(Integration{
 			Name:         "github",
 			Description:  "GitHub integration",
