@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ibdm:config:v1:mappings",
   "title": "Mappings",
-  "description": "The mappings ibdm applies to the data of the source: external mapping files, and a selection of the mappings built into ibdm. Without include, the built-in mappings selected by default are used.",
+  "description": "The mappings ibdm applies to the data of the source: external mapping files, and a selection of the mappings built into ibdm. Without include, no built-in mapping is used.",
   "type": "object",
   "properties": {
     "files": {

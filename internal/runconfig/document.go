@@ -83,7 +83,7 @@ func (s RawSource) Format(f fmt.State, _ rune) {
 type Mappings struct {
 	// Files are external mapping files or directories, always loaded in full.
 	Files []string `json:"files,omitempty"`
-	// Include lists the built-in mappings to use, or ["all"]; nil selects the default ones.
+	// Include lists the built-in mappings to use, or ["all"]; nil selects none of them.
 	Include *[]string `json:"include,omitempty"`
 	// Exclude lists built-in mappings removed from the ones Include selects.
 	Exclude *[]string `json:"exclude,omitempty"`
