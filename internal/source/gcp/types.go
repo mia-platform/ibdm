@@ -11,15 +11,21 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 )
 
-// pubSubConfig holds the environment-driven Pub/Sub settings.
-type pubSubConfig struct {
-	ProjectID      string `env:"GOOGLE_CLOUD_PUBSUB_PROJECT"`
-	SubscriptionID string `env:"GOOGLE_CLOUD_PUBSUB_SUBSCRIPTION"`
+// pubSubSettings are the settings of the Pub/Sub subscription read in run mode.
+type pubSubSettings struct {
+	ProjectID      string
+	SubscriptionID string
+	// streamError, when set, is the error the event stream returns before creating the client: a
+	// setting it needs is missing. It names the settings the way the configuration was given.
+	streamError error
 }
 
-// assetConfig holds the environment-driven Cloud Asset settings.
-type assetConfig struct {
-	Parent string `env:"GOOGLE_CLOUD_SYNC_PARENT"`
+// assetSettings are the settings of the Cloud Asset listing of a sync.
+type assetSettings struct {
+	Parent string
+	// syncError, when set, is the error a sync returns before creating the client: a setting it
+	// needs is missing or invalid. It names the setting the way the configuration was given.
+	syncError error
 }
 
 // Source wires Cloud Asset and Pub/Sub clients to satisfy source interfaces.
@@ -30,14 +36,20 @@ type Source struct {
 
 // pubSubClient lazily initializes a Pub/Sub client.
 type pubSubClient struct {
-	config pubSubConfig
+	settings    pubSubSettings
+	credentials credentials
+	newClient   newPubSubClientFunc
+	tokenSource tokenSourceFunc
 
 	c atomic.Pointer[pubsub.Client]
 }
 
 // assetClient lazily initializes a Cloud Asset client.
 type assetClient struct {
-	config assetConfig
+	settings    assetSettings
+	credentials credentials
+	newClient   newAssetClientFunc
+	tokenSource tokenSourceFunc
 
 	startMutex sync.Mutex
 	c          atomic.Pointer[asset.Client]

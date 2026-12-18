@@ -87,7 +87,7 @@ func newFakeAssetClient(t *testing.T, fakeAssets []*assetpb.Asset) (*asset.Clien
 func setupGCPInstance(fakeClient *asset.Client) *Source {
 	source := &Source{
 		a: &assetClient{
-			config: assetConfig{Parent: "projects/test-project"},
+			settings: assetSettings{Parent: "projects/test-project"},
 		},
 		p: &pubSubClient{},
 	}

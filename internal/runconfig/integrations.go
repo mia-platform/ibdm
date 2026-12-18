@@ -11,6 +11,7 @@ import (
 	azuredevops "github.com/mia-platform/ibdm/internal/source/azure-devops"
 	"github.com/mia-platform/ibdm/internal/source/bitbucket"
 	"github.com/mia-platform/ibdm/internal/source/console"
+	"github.com/mia-platform/ibdm/internal/source/gcp"
 	"github.com/mia-platform/ibdm/internal/source/github"
 	"github.com/mia-platform/ibdm/internal/source/gitlab"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
@@ -52,6 +53,15 @@ func builtinIntegrations() []Integration {
 			Schema:       console.ConfigSchema,
 		}, console.DefaultConfig, console.Config.Validate, func(_ context.Context, cfg console.Config) (*console.Source, error) {
 			return console.NewSource(cfg)
+		}),
+		withTypedConfig(Integration{
+			Name:         "gcp",
+			Description:  "Google Cloud Platform integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       gcp.ConfigSchema,
+		}, gcp.DefaultConfig, gcp.Config.Validate, func(_ context.Context, cfg gcp.Config) (*gcp.Source, error) {
+			return gcp.NewSource(cfg)
 		}),
 		withTypedConfig(Integration{
 			Name:         "github",

@@ -9,20 +9,19 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	asset "cloud.google.com/go/asset/apiv1"
 	"cloud.google.com/go/asset/apiv1/assetpb"
 	"cloud.google.com/go/pubsub/v2"
-	"github.com/caarlos0/env/v11"
+	"google.golang.org/api/impersonate"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -31,90 +30,42 @@ const (
 )
 
 var (
-	// ErrMissingEnvVariable reports missing mandatory environment variables.
-	ErrMissingEnvVariable = errors.New("missing environment variable")
-	// ErrInvalidEnvVariable reports malformed environment variable values.
-	ErrInvalidEnvVariable = errors.New("invalid environment value")
 	// ErrGCPSource wraps errors emitted by the GCP source implementation.
 	ErrGCPSource = errors.New("gcp source")
-
-	syncParentRegex = regexp.MustCompile(`^(projects|organizations|folders)\/.*`)
 )
-
-// checkPubSubConfig validates the required configuration for Pub/Sub clients.
-func checkPubSubConfig(cfg pubSubConfig) error {
-	missingEnvs := make([]string, 0)
-	if cfg.ProjectID == "" {
-		missingEnvs = append(missingEnvs, "GOOGLE_CLOUD_PUBSUB_PROJECT")
-	}
-	if cfg.SubscriptionID == "" {
-		missingEnvs = append(missingEnvs, "GOOGLE_CLOUD_PUBSUB_SUBSCRIPTION")
-	}
-
-	if len(missingEnvs) > 0 {
-		return fmt.Errorf("%w: %s", ErrMissingEnvVariable, strings.Join(missingEnvs, ", "))
-	}
-
-	return nil
-}
-
-// checkAssetConfig validates the required configuration for Cloud Asset clients.
-func checkAssetConfig(cfg assetConfig) error {
-	if cfg.Parent == "" {
-		return fmt.Errorf("%w: %s", ErrMissingEnvVariable, "GOOGLE_CLOUD_SYNC_PARENT")
-	}
-
-	if !syncParentRegex.MatchString(cfg.Parent) {
-		return fmt.Errorf("%w: %s", ErrInvalidEnvVariable, "GOOGLE_CLOUD_SYNC_PARENT must be one of 'organizations/[organization-number]', 'projects/[project-id]', 'projects/[project-number]', or 'folders/[folder-number]'")
-	}
-	return nil
-}
 
 var _ source.SyncableSource = &Source{}
 var _ source.EventSource = &Source{}
 var _ source.ClosableSource = &Source{}
 
-// NewSource returns a ready-to-use GCPSource backed by Cloud Asset and Pub/Sub clients.
-func NewSource() (*Source, error) {
-	errorsList := make([]error, 0)
-	assetClient, err := newAssetClient()
-	if err != nil {
-		errorsList = append(errorsList, err)
+// NewSource returns a ready-to-use Source from cfg, which it validates first (see
+// Config.Validate). The secrets of cfg must be resolved. The Cloud Asset and Pub/Sub clients are
+// created when a sync or the event stream starts, authenticated with the credentials of the
+// connection. It returns ErrGCPSource if the configuration is invalid.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
+		return nil, handleError(err)
 	}
-	pubSubClient, err := newPubSubClient()
-	if err != nil {
-		errorsList = append(errorsList, err)
-	}
-	if len(errorsList) > 0 {
-		return nil, handleError(errors.Join(errorsList...))
-	}
+	return newSource(cfg.resolve()), nil
+}
 
+// newSource returns a Source from settings, with the client constructors of the Google Cloud
+// libraries.
+func newSource(cfg sourceSettings) *Source {
 	return &Source{
-		a: assetClient,
-		p: pubSubClient,
-	}, nil
-}
-
-// newPubSubClient parses environment variables and builds a pubSubClient.
-func newPubSubClient() (*pubSubClient, error) {
-	pubSubConfig, err := env.ParseAs[pubSubConfig]()
-	if err != nil {
-		return nil, err
+		a: &assetClient{
+			settings:    cfg.asset,
+			credentials: cfg.credentials,
+			newClient:   asset.NewClient,
+			tokenSource: impersonate.CredentialsTokenSource,
+		},
+		p: &pubSubClient{
+			settings:    cfg.pubSub,
+			credentials: cfg.credentials,
+			newClient:   pubsub.NewClient,
+			tokenSource: impersonate.CredentialsTokenSource,
+		},
 	}
-	return &pubSubClient{
-		config: pubSubConfig,
-	}, nil
-}
-
-// newAssetClient parses environment variables and builds an assetClient.
-func newAssetClient() (*assetClient, error) {
-	assetConfig, err := env.ParseAs[assetConfig]()
-	if err != nil {
-		return nil, err
-	}
-	return &assetClient{
-		config: assetConfig,
-	}, nil
 }
 
 // initPubSubClient initializes the Pub/Sub client once and reuses it afterwards.
@@ -124,11 +75,15 @@ func (p *pubSubClient) initPubSubClient(ctx context.Context) (*pubsub.Client, er
 		return client, nil
 	}
 
-	if err := checkPubSubConfig(p.config); err != nil {
-		return nil, err
+	if p.settings.streamError != nil {
+		return nil, p.settings.streamError
 	}
 
-	client, err := pubsub.NewClient(ctx, p.config.ProjectID)
+	opts, err := p.credentials.clientOptions(ctx, p.tokenSource)
+	if err != nil {
+		return nil, err
+	}
+	client, err = p.newClient(ctx, p.settings.ProjectID, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -144,10 +99,15 @@ func (a *assetClient) initAssetClient(ctx context.Context) (*asset.Client, error
 		return client, nil
 	}
 
-	if err := checkAssetConfig(a.config); err != nil {
+	if a.settings.syncError != nil {
+		return nil, a.settings.syncError
+	}
+
+	opts, err := a.credentials.clientOptions(ctx, a.tokenSource)
+	if err != nil {
 		return nil, err
 	}
-	client, err := asset.NewClient(ctx)
+	client, err = a.newClient(ctx, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +185,7 @@ func assetToMap(asset *assetpb.Asset) map[string]any {
 // getListAssetsRequest builds a ListAssets request for the configured parent.
 func (a *assetClient) getListAssetsRequest(typesToSync map[string]source.MappingExtras) *assetpb.ListAssetsRequest {
 	return &assetpb.ListAssetsRequest{
-		Parent:      a.config.Parent,
+		Parent:      a.settings.Parent,
 		AssetTypes:  slices.Sorted(maps.Keys(typesToSync)),
 		ContentType: assetpb.ContentType_RESOURCE,
 	}
@@ -305,11 +265,11 @@ func (g *Source) StartEventStream(ctx context.Context, typesToStream map[string]
 	}()
 
 	log.Debug("starting pubsub subscriber",
-		"projectId", g.p.config.ProjectID,
-		"subscriptionId", g.p.config.SubscriptionID,
+		"projectId", g.p.settings.ProjectID,
+		"subscriptionId", g.p.settings.SubscriptionID,
 	)
 
-	subscriber := client.Subscriber(g.p.config.SubscriptionID)
+	subscriber := client.Subscriber(g.p.settings.SubscriptionID)
 	err = subscriber.Receive(ctx, func(ctx context.Context, msg *pubsub.Message) {
 		if handleMessage(ctx, log, msg, types, results) {
 			msg.Ack()
