@@ -33,7 +33,6 @@ func TestVirtualMachinesMapping(t *testing.T) {
 				"location": "westeurope", "provisioningState": "creating", "vmSize": "Standard_B2s",
 				"osType": "windows", "osVersion": "", "tags": map[string]any{},
 			},
-			skip: "the empty osVersion is not quoted, so it renders as null",
 		},
 	})
 }

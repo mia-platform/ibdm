@@ -14,7 +14,7 @@ mappings:
     apiVersionConstraintMinApiVersion: |-
       {{ $apiVersionConstraintMinApiVersion := (get "minApiVersion" .properties.apiVersionConstraint "") -}}
       {{- if $apiVersionConstraintMinApiVersion -}}
-        {{- $apiVersionConstraintMinApiVersion -}}
+        {{- $apiVersionConstraintMinApiVersion | quote -}}
       {{- else -}}
         {{- "" | quote -}}
       {{- end }}
@@ -42,12 +42,12 @@ mappings:
         {{- "" | quote -}}
       {{- end }}
     developerPortalStatus: "{{ .properties.developerPortalStatus }}"
-    developerPortalUrl: "{{ .properties.developerPortalUrl }}"
+    developerPortalUrl: "{{ .properties.developerPortalUrl | quote }}"
     disableGateway: "{{ .properties.disableGateway }}"
-    gatewayRegionalUrl: "{{ .properties.gatewayRegionalUrl }}"
+    gatewayRegionalUrl: "{{ .properties.gatewayRegionalUrl | quote }}"
     gatewayUrl: "{{ .properties.gatewayUrl }}"
     legacyPortalStatus: "{{ .properties.legacyPortalStatus }}"
-    managementApiUrl: "{{ .properties.managementApiUrl }}"
+    managementApiUrl: "{{ .properties.managementApiUrl | quote }}"
     notificationSenderEmail: "{{ .properties.notificationSenderEmail }}"
     platformVersion: "{{ .properties.platformVersion }}"
     portalUrl: |-
@@ -62,7 +62,7 @@ mappings:
     publicNetworkAccess: "{{ .properties.publicNetworkAccess }}"
     publisherEmail: "{{ .properties.publisherEmail }}"
     publisherName: "{{ .properties.publisherName }}"
-    scmUrl: "{{ .properties.scmUrl }}"
+    scmUrl: "{{ .properties.scmUrl | quote }}"
     tags: |-
       {{ $tags := (get "tags" . "") -}}
       {{- if $tags -}}

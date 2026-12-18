@@ -153,8 +153,6 @@ type azureRenderCase struct {
 	// extras lists the relationships the mapping renders; cascading are the ones a delete removes.
 	extras    []mapper.ExtraMappedData
 	cascading []mapper.ExtraMappedData
-	// skip, when set, is why the case asserts an output the mapping does not render yet.
-	skip string
 }
 
 // assertAzureMapping checks the item family and the rendering of every case through the real
@@ -168,9 +166,6 @@ func assertAzureMapping(t *testing.T, name, itemFamily string, testCases map[str
 	for caseName, test := range testCases {
 		t.Run(caseName, func(t *testing.T) {
 			t.Parallel()
-			if test.skip != "" {
-				t.Skip(test.skip)
-			}
 
 			data := syncedResourceData(t, test.fixture, mapping.Type, configuredTypes(mapping.Type))
 			require.Len(t, data, 1)
@@ -280,7 +275,6 @@ func TestVirtualNetworksMapping(t *testing.T) {
 
 func TestVirtualNetworksMappingDualStackSubnet(t *testing.T) {
 	t.Parallel()
-	t.Skip("a subnet with several prefixes has addressPrefixes and no addressPrefix, which the mapping reads without a default")
 
 	m, mapping := loadAzureMapper(t, "virtualnetworks")
 	data := syncedResourceData(t, "virtualnetwork-dualstack.json", mapping.Type, configuredTypes(mapping.Type))
@@ -293,8 +287,12 @@ func TestVirtualNetworksMappingDualStackSubnet(t *testing.T) {
 	require.Len(t, subnets, 1)
 	subnet, ok := subnets[0].(map[string]any)
 	require.True(t, ok)
-	require.Equal(t, "my-dual-stack-subnet", subnet["name"])
-	require.Equal(t, "succeeded", subnet["provisioningState"])
+	require.Equal(t, map[string]any{
+		"name":              "my-dual-stack-subnet",
+		"addressPrefix":     "",
+		"addressPrefixes":   []any{"10.2.1.0/24", "fd00:2:0:1::/64"},
+		"provisioningState": "succeeded",
+	}, subnet)
 }
 
 // normalizedResourceID returns the normalized id of the resource of the fixtures of the given

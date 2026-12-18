@@ -19,7 +19,7 @@ mappings:
       {{ $image := get "imageReference" .properties.storageProfile (object) -}}
       {{- $publisher := get "publisher" $image "" -}}
       {{- $version := get "sku" $image "" -}}
-      {{- printf "%s %s" $publisher $version | trim }}
+      {{- printf "%s %s" $publisher $version | trim | quote }}
     tags: |-
       {{ $tags := (get "tags" . "") -}}
       {{- if $tags -}}
