@@ -1,7 +1,7 @@
 # Internal Mappings
 
 These are the internal mappings shipped inside the `ibdm` binary, grouped by integration. Select them
-with `--include-internal-mappings` and `--exclude-internal-mappings`: see
+with `mappings.include` and `mappings.exclude` in the configuration document: see
 [Internal and External Mappings](../how-to/015_internal-and-external-mappings.md).
 `ibdm mappings list <integration>` prints the names of one integration.
 

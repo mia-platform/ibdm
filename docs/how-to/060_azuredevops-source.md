@@ -5,25 +5,25 @@ The Microsoft Azure Devops Integration of `ibdm` can work in two modes:
 - receiving webhooks events
 - getting resources via REST APIs
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
-
-Once you have the `ibdm` binary available the run of the integration is straightforward.
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configurations](#configurations). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
 If you want to start a new integration with the webhook listener you can run the following
 command:
 
 ```sh
-ibdm run azure-devops --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 if you want to start a REST API sync process run this instead:
 
 ```sh
-ibdm sync azure-devops --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 ### Failures During a Sync
@@ -40,7 +40,7 @@ pages are not read.
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list azure-devops` prints the internal mappings of this integration. Select them with
-`--include-internal-mappings`, as described in
+`mappings.include`, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
 | Internal mapping | Sync | Webhook (`run`) |
@@ -54,24 +54,75 @@ to another one.
 
 ## Configurations
 
-In addition to other environment variables the Microsoft Azure Devops source require these additional ones:
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v0.21.0](./005_upgrading-to-v0.21.0.md).
 
-- `AZURE_DEVOPS_ORGANIZATION_URL`: the Microsoft Azure Devops organization url
-- `AZURE_DEVOPS_PERSONAL_TOKEN`: a personal access token of a user in the organization
-- `AZURE_DEVOPS_WEBHOOK_PATH`: the path where the webhook handler will be exposed, by default will be `/azure-devops/webhook`
-- `AZURE_DEVOPS_WEBHOOK_USER`: the optional user for webhook authorization
-- `AZURE_DEVOPS_WEBHOOK_PASSWORD`: the optional password for webhook authorization
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `azure-devops`. |
+| `connection.authMethod` | string | | always | `pat`: a personal access token. |
+| `connection.parameters.organization-url` | URL | | in sync mode | The URL of the organization, such as `https://dev.azure.com/my-org` or `https://my-org.visualstudio.com`, or of a collection of Azure DevOps Server, such as `https://devops.example.com/tfs/DefaultCollection`. Request paths starting at `/_apis` are appended to it, so a URL that already includes `_apis` is an error, and so is `https://dev.azure.com` without the organization. |
+| `connection.secrets.personal-token` | secret | | in sync mode | A personal access token of a user in the organization: see [Authentication](#authentication). |
+| `httpTimeout` | duration | `30s` | no | The timeout of every request to the REST API, such as `30s` or `1m`. Must be positive. |
+| `webhook.path` | string | `/azure-devops/webhook` | no | The path where the webhook handler is exposed. Must start with `/`. |
+| `webhook.user` | string | | no | The user name of the basic authentication of the deliveries. Cannot be empty. |
+| `webhook.password` | secret | | in run mode, when `user` is set | The password of the basic authentication of the deliveries. |
 
-The first two variables are used if you start the integration in sync mode using the REST APIs.
-The other three are needed if you start the source for exposing a webhook for receiving events from
-Microsoft Azure DevOps.
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
 
-When neither `AZURE_DEVOPS_WEBHOOK_USER` nor `AZURE_DEVOPS_WEBHOOK_PASSWORD` is set, the webhook accepts
-requests without authentication. Set both, and configure the same basic authentication credentials in
-the Azure DevOps service hook.
+The connection is only used in sync mode: a document used only by `ibdm run` needs no more than
+`"connection": {"authMethod": "pat"}`. The `webhook` block is only used in run mode.
 
-If you set `AZURE_DEVOPS_WEBHOOK_USER` you need to also set `AZURE_DEVOPS_WEBHOOK_PASSWORD` and their
-values must be the same set in the Azure DevOps dashboard during the webhook registration.
+When neither `webhook.user` nor `webhook.password` is set, the webhook accepts requests without
+authentication. Set both, and configure the same basic authentication credentials in the Azure
+DevOps service hook during the webhook registration. A `password` set without `user` must be sent
+with an empty user name.
+
+### Example
+
+A document that syncs the repositories and teams of the `my-org` organization and, in run mode,
+receives the service hooks with basic authentication:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "azure-devops",
+    "connection": {
+      "authMethod": "pat",
+      "parameters": {
+        "organization-url": "https://dev.azure.com/my-org"
+      },
+      "secrets": {
+        "personal-token": {"type": "env", "key": "AZURE_DEVOPS_PERSONAL_TOKEN"}
+      }
+    },
+    "webhook": {
+      "user": "ibdm",
+      "password": {"type": "env", "key": "AZURE_DEVOPS_WEBHOOK_PASSWORD"}
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-azure-devops",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
+
+### Resources
 
 For now the source can access the following resources with the eventual webhook that can be registered for them:
 

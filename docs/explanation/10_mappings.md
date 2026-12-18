@@ -76,7 +76,7 @@ Deletes fan out the same way: every mapping of the `type` sends its own delete.
 
 Mappings sharing a `type` render in a fixed order: the selected internal mappings first, in lexical
 order of name, then the external mappings in the order their files are loaded, meaning the order of
-the `--mapping-file` flags and, within a directory, the lexical order of the file names. The order is
+the paths in `mappings.files` and, within a directory, the lexical order of the file names. The order is
 therefore the same at every run. A mapping that fails on a payload, because a template errors or the Catalog rejects
 the item, logs the error and does not prevent the other mappings from rendering it.
 Every mapping renders its own copy of the payload, so a template that writes into its input, for
@@ -135,7 +135,7 @@ the same item type, meaning the same `apiVersion` and `itemFamily`, but not by a
 mappings produce items with the same `apiVersion`, `itemFamily` and identifier, they write the same
 Catalog item, and the last mapping to write it wins. `ibdm` cannot tell in advance whether identifiers
 will overlap, so it refuses to start when two mappings of a run write the same item type, and lists
-them. Pass `--allow-shared-item-types` to start anyway: every shared item type is then logged as a
+them. Set `mappings.allowSharedItemTypes` to `true` to start anyway: every shared item type is then logged as a
 warning, and avoiding colliding identifiers is the responsibility of whoever writes the mappings.
 
 The generic relationship item type, `mia-platform.eu/v1` `relationships`, is the one exception: any

@@ -5,44 +5,93 @@ The GitLab Integration of `ibdm` can work in two modes:
 - receiving webhook events (Pipeline Hook, Push Hook)
 - getting resources via the GitLab REST API
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configurations](#configurations). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
-
-Once you have the `ibdm` binary available the run of the integration is straightforward.
 
 If you want to start a new integration that exposes a webhook endpoint for receiving GitLab events
 you can run the following command:
 
 ```sh
-ibdm run gitlab --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 If you want to start a full sync process that fetches resources from the GitLab API run this
 instead:
 
 ```sh
-ibdm sync gitlab --include-internal-mappings=all
+ibdm sync --config config.json
 ```
+
+To run `ibdm` in a container, see [Container Image](./010_installation.md#container-image).
 
 ## Configurations
 
-In addition to other environment variables the GitLab source requires or accepts the following:
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v0.21.0](./005_upgrading-to-v0.21.0.md).
 
-- `GITLAB_TOKEN` (**required**): a GitLab personal access token or project/group access token used
-  to authenticate all REST API requests
-- `GITLAB_BASE_URL` (**required**): the base URL of the GitLab instance (e.g. `https://gitlab.com`)
-- `GITLAB_WEBHOOK_PATH`: the path where the webhook handler will be exposed (default:
-  `/gitlab/webhook`)
-- `GITLAB_WEBHOOK_TOKEN`: the secret token configured in the GitLab webhook settings — used to
-  validate incoming requests via the `X-Gitlab-Token` header
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `gitlab`. |
+| `connection.authMethod` | string | | always | `pat`: a personal, project or group access token. |
+| `connection.parameters.base-url` | URL | `https://gitlab.com` | no | The URL of the GitLab instance, such as `https://gitlab.example.com`. The REST API is reached under `/api/v4` on its scheme and host; any path in the URL is ignored. |
+| `connection.secrets.token` | secret | | always | The access token used to authenticate every REST API request: see [Authentication](#authentication). |
+| `webhook.path` | string | `/gitlab/webhook` | no | The path where the webhook handler is exposed. Must start with `/`, in every mode. |
+| `webhook.token` | secret | | in run mode | The secret token configured in the GitLab webhook settings, used to validate incoming requests through the `X-Gitlab-Token` header. |
 
-The first two variables are used for both sync and run modes.
-`GITLAB_WEBHOOK_PATH` and `GITLAB_WEBHOOK_TOKEN` are only needed when running in webhook mode
-(`run`). `GITLAB_WEBHOOK_TOKEN` is required in that mode: if it is not set, `ibdm run gitlab`
-fails to start with a `webhook token not configured` error.
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
+
+The connection is used in both sync and run modes. The `webhook` block is only used in run mode,
+where `webhook.token` is required: without it, `ibdm run` fails to start with an error that names
+`/source/webhook/token`.
+
+### Example
+
+A document for a self-managed GitLab that syncs every project, pipeline and access token and, in run
+mode, receives the webhook on the default path:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "gitlab",
+    "connection": {
+      "authMethod": "pat",
+      "parameters": {
+        "base-url": "https://gitlab.example.com"
+      },
+      "secrets": {
+        "token": {"type": "env", "key": "GITLAB_TOKEN"}
+      }
+    },
+    "webhook": {
+      "token": {"type": "file", "path": "/etc/ibdm/secrets/gitlab-webhook-token"}
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-gitlab",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
+
+For gitlab.com, leave `parameters` out.
 
 ## Supported Data Types
 
@@ -92,8 +141,8 @@ In webhook mode, the source currently handles two GitLab event types:
 
 ## Authentication
 
-The source authenticates to the GitLab REST API using a token passed via the `GITLAB_TOKEN`
-environment variable. The token is attached to every HTTP request as a `PRIVATE-TOKEN` header.
+The source authenticates to the GitLab REST API using the token of `connection.secrets.token`. The
+token is attached to every HTTP request as a `PRIVATE-TOKEN` header.
 
 The token must have read permissions on the projects, pipelines, and access tokens you intend to
 synchronize.
@@ -106,17 +155,16 @@ synchronize.
 - `pipelines` — maps pipelines to Catalog items.
 - `accesstokens` — maps access tokens to Catalog items.
 
-Select them with `--include-internal-mappings`, for example the projects and their pipelines only:
+Select them with `mappings.include`, for example the projects and their pipelines only:
 
-```sh
-ibdm sync gitlab --include-internal-mappings=projects,pipelines
+```json
+"mappings": {
+  "include": ["projects", "pipelines"]
+}
 ```
 
-For local development and debugging, add the `--local-output` flag to send results to stdout:
+For local development and debugging, write the results to the standard output with the `stdout`
+destination: see [Standard Output](./020_destinations.md#standard-output).
 
-```sh
-ibdm sync gitlab --include-internal-mappings=all --local-output
-```
-
-Pipelines are only fetched while the projects are walked, so `--include-internal-mappings=pipelines`
-alone produces nothing: see the dependencies described above.
+Pipelines are only fetched while the projects are walked, so `"include": ["pipelines"]` alone
+produces nothing: see the dependencies described above.

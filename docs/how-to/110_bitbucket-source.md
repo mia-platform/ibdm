@@ -3,16 +3,18 @@
 The Bitbucket source connects IBDM to [Bitbucket Cloud](https://bitbucket.org/) to synchronise repository and
 pipeline data into the Mia-Platform Catalog. It supports both pull-based sync (REST API) and real-time webhook events.
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configuration](#configuration). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
 ### Sync
 
 ```bash
-ibdm sync bitbucket --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 Performs a one-off synchronisation: fetches all configured data from the Bitbucket REST API and exits.
@@ -30,12 +32,12 @@ skips depends on the call:
 - a page of pipelines that cannot be read ends the pipelines of that repository, and the next
   repository is read.
 
-A request that exceeds `BITBUCKET_HTTP_TIMEOUT` counts as a failure.
+A request that exceeds `httpTimeout` counts as a failure.
 
 ### Run (Webhook Listener)
 
 ```bash
-ibdm run bitbucket --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 Starts a long-running HTTP server that listens for inbound Bitbucket webhook events.
@@ -43,7 +45,7 @@ Starts a long-running HTTP server that listens for inbound Bitbucket webhook eve
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list bitbucket` prints the internal mappings of this integration. Select them with
-`--include-internal-mappings`, as described in
+`mappings.include`, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
 | Internal mapping | Sync | Webhook (`run`) | Its relationships point at |
@@ -58,36 +60,100 @@ nothing creates, unless `repositories` is selected too.
 
 ## Configuration
 
-All configuration is read from environment variables.
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v0.21.0](./005_upgrading-to-v0.21.0.md).
+
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `bitbucket`. |
+| `connection.authMethod` | string | | always | `access-token` or `api-token`: see [Authentication](#authentication). |
+| `connection.parameters.api-url` | URL | `https://api.bitbucket.org` | no | The root of the REST API every request path, such as `/2.0/repositories`, is appended to. A path that is, ends in or goes below `/2.0` is an error. |
+| `connection.parameters.username` | string | | with `api-token` | The username sent with the `api-token` secret. |
+| `connection.secrets.access-token` | secret | | with `access-token` | A repository, project or workspace access token. |
+| `connection.secrets.api-token` | secret | | with `api-token` | The token sent with the username, such as an API token or an app password. |
+| `workspace` | string | every workspace | no | The slug of the only workspace a sync reads: see [Workspace Filtering](#workspace-filtering). Cannot be empty. |
+| `httpTimeout` | duration | `30s` | no | The timeout of every request to the REST API, such as `30s` or `1m`. Must be positive. |
+| `webhook.path` | string | `/bitbucket/webhook` | no | The HTTP path for incoming webhook events. Must start with `/`. |
+| `webhook.secret` | secret | | in run mode | The secret of the webhook, which signs every delivery. |
+
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
 
 ### Authentication
 
-The Bitbucket source supports two **mutually exclusive** authentication modes. Exactly one must be configured.
+The Bitbucket source supports two authentication methods, selected by `connection.authMethod`. A
+field of the other method is an error.
 
-#### Bearer Token
+#### Access Token
 
-Set `BITBUCKET_ACCESS_TOKEN` to a Bitbucket access token (workspace, project, or repository scope).
-Sent as `Authorization: Bearer <token>`.
+`access-token` sends `connection.secrets.access-token`, a Bitbucket access token (workspace, project
+or repository scope), as `Authorization: Bearer <token>`:
 
-#### Basic Auth
+```json
+"connection": {
+  "authMethod": "access-token",
+  "secrets": {
+    "access-token": {"type": "env", "key": "BITBUCKET_ACCESS_TOKEN"}
+  }
+}
+```
 
-Set both `BITBUCKET_API_USERNAME` and `BITBUCKET_API_TOKEN`. The username is the Bitbucket username;
-the token is the app password or repository/project access token. Sent as HTTP Basic Authentication.
+#### API Token
 
-Setting both modes simultaneously is a configuration error.
+`api-token` sends `connection.parameters.username`, the Bitbucket username, and
+`connection.secrets.api-token`, an API token or app password, with HTTP Basic Authentication:
 
-### Environment Variables
+```json
+"connection": {
+  "authMethod": "api-token",
+  "parameters": {
+    "username": "ibdm-reader"
+  },
+  "secrets": {
+    "api-token": {"type": "env", "key": "BITBUCKET_API_TOKEN"}
+  }
+}
+```
 
-| Env Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `BITBUCKET_ACCESS_TOKEN` | One auth mode | _(empty)_ | Bitbucket access token for Bearer auth. |
-| `BITBUCKET_API_USERNAME` | One auth mode | _(empty)_ | Username for HTTP Basic Authentication. |
-| `BITBUCKET_API_TOKEN` | One auth mode | _(empty)_ | App password / access token for Basic Auth. |
-| `BITBUCKET_URL` | No | `https://api.bitbucket.org` | Base URL of the Bitbucket API. |
-| `BITBUCKET_HTTP_TIMEOUT` | No | `30s` | Timeout for HTTP requests. |
-| `BITBUCKET_WORKSPACE` | No | _(empty)_ | Restrict sync to a single workspace slug. |
-| `BITBUCKET_WEBHOOK_SECRET` | Webhook mode | _(empty)_ | HMAC secret for webhook signature validation. |
-| `BITBUCKET_WEBHOOK_PATH` | No | `/bitbucket/webhook` | HTTP path for incoming webhook events. |
+### Example
+
+A document that syncs the repositories and pipelines of the `my-org` workspace with a workspace
+access token and, in run mode, receives the webhook on the default path:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "bitbucket",
+    "connection": {
+      "authMethod": "access-token",
+      "secrets": {
+        "access-token": {"type": "env", "key": "BITBUCKET_ACCESS_TOKEN"}
+      }
+    },
+    "workspace": "my-org",
+    "webhook": {
+      "secret": {"type": "env", "key": "BITBUCKET_WEBHOOK_SECRET"}
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-bitbucket",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
 
 ## Supported Data Types
 
@@ -106,6 +172,6 @@ Setting both modes simultaneously is a configuration error.
 
 ## Workspace Filtering
 
-When `BITBUCKET_WORKSPACE` is set, the sync process is restricted to that single workspace.
-When empty, IBDM calls `GET /2.0/user/workspaces` to enumerate all accessible workspaces automatically.
-Setting this variable also means the token does not need workspace-listing permissions.
+When `workspace` is set, the sync process is restricted to that single workspace.
+When it is not set, IBDM calls `GET /2.0/user/workspaces` to enumerate all accessible workspaces
+automatically. Setting `workspace` also means the token does not need workspace-listing permissions.

@@ -5,30 +5,31 @@ The GitHub Integration of `ibdm` supports two modes:
 - **Sync mode**: fetches repository data on demand via the [GitHub REST API](https://docs.github.com/en/rest).
 - **Webhook mode**: listens for inbound GitHub webhook events and updates the Catalog in real time.
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configuration](#configuration). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
-
-Once you have the `ibdm` binary available the run of the integration is straightforward.
 
 To start a one-off sync that queries the GitHub API:
 
 ```sh
-ibdm sync github --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 To start a long-running webhook listener that receives GitHub events:
 
 ```sh
-ibdm run github --include-internal-mappings=all
+ibdm run --config config.json
 ```
+
+To run `ibdm` in a container, see [Container Image](./010_installation.md#container-image).
 
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list github` prints the internal mappings of this integration. Select them with
-`--include-internal-mappings`, as described in
+`mappings.include`, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
 | Internal mapping | Sync | Webhook (`run`) | Its relationships point at |
@@ -43,29 +44,102 @@ written. Their workflow runs then relate to repository items that nothing create
 `repositories` is selected too.
 
 The webhook also accepts `personal_access_token_request` and `workflow_dispatch` events, which have no
-internal mapping. An external mapping for either type can only be produced by `ibdm run github`:
+internal mapping. An external mapping for either type can only be produced by `ibdm run`:
 declare it `syncable: false`.
 
 ## Configuration
 
-In addition to other environment variables the GitHub source requires or accepts the following:
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v0.21.0](./005_upgrading-to-v0.21.0.md).
 
-### Required
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `github`. |
+| `connection.authMethod` | string | | always | `pat`: a personal access token. |
+| `connection.parameters.base-url` | URL | `https://github.com` | no | The web root of GitHub: `https://github.com`, or the root URL of a GitHub Enterprise Server such as `https://github.example.com`. See [GitHub Enterprise](#github-enterprise). |
+| `connection.parameters.api-url` | URL | derived from `base-url` | no | The root of the REST API. When set, it is used instead of the API root derived from `base-url`. |
+| `connection.secrets.token` | secret | | always | The personal access token (classic) or fine-grained token: see [Authentication](#authentication). |
+| `organization` | string | | always | The GitHub organization to synchronize. |
+| `httpTimeout` | duration | `30s` | no | The timeout of every request to the REST API, such as `30s` or `1m`. Must be positive. |
+| `pageSize` | integer | `100` | no | The number of items requested per page, from 1 to 100. |
+| `webhook.path` | string | `/github/webhook` | no | The path the webhook is served on. Must start with `/`. |
+| `webhook.secret` | secret | | in run mode | The secret of the webhook, which signs every delivery. |
 
-| Variable | Description |
-| --- | --- |
-| `GITHUB_TOKEN` | GitHub personal access token (classic) or fine-grained token with appropriate scopes. |
-| `GITHUB_ORG` | The GitHub organization name to synchronize. |
+A secret is a reference to an environment variable, `{"type": "env", "key": "GITHUB_TOKEN"}`, or to a
+file, `{"type": "file", "path": "/etc/ibdm/secrets/github-token"}`. It can also be the value itself,
+which run mode logs as a warning. The `connection` block also accepts `id`, `name`, `title`,
+`description` and `template`, which `ibdm` ignores.
 
-### Optional
+### Example
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `GITHUB_URL` | `https://api.github.com` | Base URL of the GitHub API. Override for GitHub Enterprise Server. |
-| `GITHUB_HTTP_TIMEOUT` | `30s` | HTTP request timeout (Go duration format). |
-| `GITHUB_PAGE_SIZE` | `100` | Items per API page (1–100). |
-| `GITHUB_WEBHOOK_SECRET` | _(empty)_ | HMAC secret for webhook signature verification. Required for webhook mode. |
-| `GITHUB_WEBHOOK_PATH` | `/github/webhook` | HTTP path for incoming webhook events. |
+A document that syncs the repositories and workflow runs of `my-org` on github.com and, in run mode,
+receives its webhook on the default path:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "github",
+    "connection": {
+      "authMethod": "pat",
+      "secrets": {
+        "token": {"type": "env", "key": "GITHUB_TOKEN"}
+      }
+    },
+    "organization": "my-org",
+    "webhook": {
+      "secret": {"type": "env", "key": "GITHUB_WEBHOOK_SECRET"}
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-github",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
+
+`ibdm config validate --config config.json` reports that `webhook.secret` is required in run mode
+when it is missing; a document used only by `ibdm sync` can leave the `webhook` block out.
+
+### GitHub Enterprise
+
+For a GitHub Enterprise Server, set `base-url` to its web root: the REST API is reached under
+`/api/v3`.
+
+```json
+"connection": {
+  "authMethod": "pat",
+  "parameters": {
+    "base-url": "https://github.example.com"
+  },
+  "secrets": {
+    "token": {"type": "env", "key": "GITHUB_TOKEN"}
+  }
+}
+```
+
+When the REST API is somewhere else, set `api-url` to its root instead. This is the case of GitHub
+Enterprise Cloud with data residency, on a `ghe.com` subdomain, whose API is at
+`https://api.<subdomain>.ghe.com`:
+
+```json
+"parameters": {
+  "api-url": "https://api.my-org.ghe.com"
+}
+```
+
+`base-url` is the web root, never the API root: `https://api.github.com`, or a URL whose path ends in
+`/api/v3`, is an error that tells you to set `api-url`.
 
 ## Authentication
 
@@ -144,7 +218,7 @@ reported error give the reset time, and `ibdm sync` exits with a non-zero code. 
 limit (an answer with `Retry-After` while requests remain) is an ordinary failure of that call;
 `ibdm` does not wait or retry.
 
-A request that exceeds `GITHUB_HTTP_TIMEOUT` counts as a failure.
+A request that exceeds `httpTimeout` counts as a failure.
 
 ## Setting Up a GitHub Webhook
 
@@ -153,27 +227,9 @@ To use webhook mode, configure a GitHub organization webhook:
 1. Go to your GitHub organization's **Settings > Webhooks > Add webhook**.
 1. Set the **Payload URL** to your IBDM public URL at the configured webhook path (default: `/github/webhook`).
 1. Set **Content type** to `application/json`.
-1. Enter a **Secret** matching your `GITHUB_WEBHOOK_SECRET` environment variable.
+1. Enter a **Secret** matching the value of `webhook.secret`.
 1. Select the events you want to receive. Supported events and their corresponding `ibdm` types:
    - **Repositories** → `repository`
    - **Workflow runs** → `workflow_run`
    - **Personal access token requests** → `personal_access_token_request`
    - **Workflow dispatches** → `workflow_dispatch`
-
-## GitHub Enterprise Server
-
-Override `GITHUB_URL` to point to your GitHub Enterprise instance:
-
-```sh
-export GITHUB_URL=https://github.example.com/api/v3
-```
-
-## Example
-
-```sh
-export GITHUB_TOKEN="<your-token>"
-export GITHUB_ORG="mia-platform"
-export GITHUB_WEBHOOK_SECRET="my-webhook-secret"
-
-ibdm sync github --include-internal-mappings=all
-```

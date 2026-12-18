@@ -1,67 +1,144 @@
 # `ibdm` Destinations
 
-`ibdm` support only two kind of destinations for the data read from the given source.  
-The main one, enabled by default, is to the Mia-Platform Catalog the other one is the configured
-`stdout`.
+`ibdm` writes the items it renders to one of two destinations, chosen by the `destination` block of
+the [configuration document](../reference/30_configuration.md):
+
+- `catalog`: the Mia-Platform Catalog;
+- `stdout`: the standard output, to check mappings and integrations without writing anything.
+
+The `destination` block is required: every document has one.
 
 ## Mia-Platform Catalog
 
-To enable this destination no flags are needed but only a series of environment variables:
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `destination.type` | string | | yes | `catalog`. |
+| `destination.endpoint` | URL | | yes | The base URL of the Mia-Platform Catalog API that receives the items, available during the integration setup. |
+| `destination.auth.method` | string | `none` | no | How `ibdm` authenticates to the Catalog: `none`, `clientCredentials` or `privateKeyJwt`. |
+| `destination.auth.clientId` | string | | with `clientCredentials` and `privateKeyJwt` | The OAuth2 client identifier, available during the integration setup. |
+| `destination.auth.clientSecret` | secret | | with `clientCredentials` | The OAuth2 client secret, available during the integration setup. |
+| `destination.auth.tokenEndpoint` | URL | see below | no | The token endpoint. |
+| `destination.auth.privateKey` | secret | | with `privateKeyJwt` | The PEM private key that signs the client assertion. |
+| `destination.auth.keyId` | string | derived from the key | no | The key ID (`kid`) of the private key. `privateKeyJwt` only. |
+| `destination.auth.issuer` | URL | | see below | The OIDC issuer, used to discover the token endpoint and as the expected issuer. `privateKeyJwt` only. |
+| `destination.auth.issuerMetadata` | URL | | see below | The URL of the OIDC discovery document, fetched instead of the one under `issuer`. `privateKeyJwt` only. |
+| `destination.auth.scope` | string | no scope | no | The scope requested with the token. `privateKeyJwt` only. |
+| `destination.auth.discoveryPath` | string | `.well-known/openid-configuration` | no | The path of the OIDC discovery document under `issuer`. `privateKeyJwt` only. |
 
-- `MIA_CATALOG_ENDPOINT`: the destination endpoint for the data, available during the integration
-	setup
-- `MIA_CATALOG_CLIENT_ID`: the client id for validating the requests to the Mia-Platform Catalog,
-	available during the integration setup
-- `MIA_CATALOG_CLIENT_SECRET`: the client secret for validating the requests to the Mia-Platform
-	Catalog, available during the integration setup
-- `MIA_CATALOG_PRIVATE_KEY_PATH`: path to a PEM-encoded private key file, used together with
-	`MIA_CATALOG_CLIENT_ID`, to authenticate via private-key JWT client authentication
-	(RFC 7523 section 2.2) instead of `MIA_CATALOG_CLIENT_SECRET`. When this variable is set you
-	must also configure at least one of `MIA_CATALOG_ISSUER`, `MIA_CATALOG_ISSUER_METADATA` or
-	`MIA_CATALOG_TOKEN_ENDPOINT`
-- `MIA_CATALOG_AUTH_ENDPOINT`: the token endpoint used by the client-credentials flow
-	(`MIA_CATALOG_CLIENT_ID` + `MIA_CATALOG_CLIENT_SECRET`), if you don’t set the variable the
-	endpoint used will be the host present in MIA_CATALOG_ENDPOINT with the `/oauth/token` endpoint
-- `MIA_CATALOG_ISSUER`: the OIDC issuer URL used as the discovery base and expected issuer when
-	authenticating via private-key JWT client authentication, the discovery document is looked up
-	relative to this value
-- `MIA_CATALOG_ISSUER_METADATA`: a custom URL for the OIDC discovery document used to resolve the
-	token endpoint when authenticating via private-key JWT client authentication, if you don’t set
-	the variable the discovery document is looked up relative to `MIA_CATALOG_ISSUER`
-- `MIA_CATALOG_TOKEN_ENDPOINT`: a custom token endpoint used when authenticating via private-key
-	JWT client authentication, if you set the variable OIDC discovery is skipped entirely and this
-	endpoint is used directly
-- `MIA_CATALOG_CUSTOM_SCOPE`: a custom scope requested during the token exchange when authenticating
-	via private-key JWT client authentication, if you don’t set the variable no scope is sent
+A secret is either a reference to an environment variable, `{"type": "env", "key": "<variable>"}`,
+a reference to a file, `{"type": "file", "path": "<absolute path>"}`, or the value itself as a
+string. Prefer references: in run mode, a value written in the document is logged as a warning. See
+the [Configuration Document reference](../reference/30_configuration.md) for every option of a
+secret.
 
-If you don’t set any variables the destination will try to connect to
-`http://localhost:8080/api/publish/` without any authentication.
+A field that the selected `auth.method` does not use is an error: for example a `clientSecret` with
+`privateKeyJwt`, or any credential with `none`.
 
-### OIDC discovery path
+### No Authentication
 
-The following variable is not specific to this destination but applies to any OIDC discovery
-performed during private-key JWT client authentication:
+Without `auth`, or with `"method": "none"`, `ibdm` sends no credentials:
 
-- `OIDC_DISCOVERY_PATH`: the well-known path suffix joined to `MIA_CATALOG_ISSUER` to fetch the OIDC
-	discovery document, it defaults to `.well-known/openid-configuration` and should only be changed
-	when the issuer serves its discovery document at a non-standard path. Each `/` separated segment
-	is sent as written, with any reserved character escaped, and a `.` or `..` segment is rejected at
-	startup. It has no effect when `MIA_CATALOG_ISSUER_METADATA` or `MIA_CATALOG_TOKEN_ENDPOINT` is
-	set, as those skip discovery
-
-## Local Output
-
-`ibdm` can also be used to validate external mappings or custom source implementations with a
-dedicated destination that can be enabled via the `--local-output` flag. An example can be:
-
-```sh
-ibdm run azure --mapping-file <path to external mapping file or folder> --local-output
+```json
+"destination": {
+  "type": "catalog",
+  "endpoint": "https://catalog.example.com/api/publish"
+}
 ```
 
-This output don’t require any configuration but it will print on `stdout` a summary of the action
-(upsert or delete), extracted by the event generated from the configured source, and a set of
-values generated by the configured mapping.  
-An example of the output generated by an upsert and a delete can be found below:
+### Client Credentials
+
+`ibdm` requests its token with the OAuth2 client credentials flow, from `tokenEndpoint`, or when it
+is not set from the `/oauth/token` path on the host of `endpoint`:
+
+```json
+"destination": {
+  "type": "catalog",
+  "endpoint": "https://catalog.example.com/api/publish",
+  "auth": {
+    "method": "clientCredentials",
+    "clientId": "ibdm-github",
+    "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+  }
+}
+```
+
+### Private Key JWT
+
+`ibdm` authenticates its client with a JWT signed by its private key (RFC 7523 section 2.2) instead
+of a client secret. It needs at least one of `issuer`, `issuerMetadata` or `tokenEndpoint`:
+
+- with `tokenEndpoint`, `ibdm` requests the token there and skips the OIDC discovery;
+- otherwise it fetches the OIDC discovery document from `issuerMetadata`, or from `discoveryPath`
+  under `issuer`, and requests the token from the endpoint it lists.
+
+Change `discoveryPath` only when the issuer serves its discovery document at a non-standard path.
+Each `/` separated segment is sent as written, with any reserved character escaped, and a `.` or `..`
+segment is an error.
+
+```json
+"destination": {
+  "type": "catalog",
+  "endpoint": "https://catalog.example.com/api/publish",
+  "auth": {
+    "method": "privateKeyJwt",
+    "clientId": "ibdm-github",
+    "privateKey": {"type": "file", "path": "/etc/ibdm/secrets/catalog-private-key.pem"},
+    "issuer": "https://auth.example.com/realms/my-org",
+    "scope": "catalog"
+  }
+}
+```
+
+### A Complete Document
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "github",
+    "connection": {
+      "authMethod": "pat",
+      "secrets": {
+        "token": {"type": "env", "key": "GITHUB_TOKEN"}
+      }
+    },
+    "organization": "my-org"
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-github",
+      "clientSecret": {"type": "file", "path": "/etc/ibdm/secrets/catalog-client-secret"}
+    }
+  }
+}
+```
+
+## Standard Output
+
+The `stdout` destination writes every item to the standard output instead of sending it. Use it to
+check external mappings or a new integration. It takes no other field:
+
+```json
+"destination": {
+  "type": "stdout"
+}
+```
+
+To try a document that writes to the Catalog without changing it, replace its destination on the
+fly and read it from the standard input:
+
+```sh
+jq '.destination = {"type": "stdout"}' config.json | ibdm sync --config -
+```
+
+For every upsert and delete, `ibdm` prints a summary of the action, taken from the event of the
+source, and the values the mapping rendered:
 
 ```txt
 Send data:
@@ -69,6 +146,9 @@ Send data:
 	ItemFamily: <Item family of the item to generate>
 	Item Name: <Result of the Identifier map>
 	Timestamp: <Timestamp of the event>
+	Metadata: {
+		<Result as key and values of the Metadata map>
+	}
 	Spec: {
 		<Result as key and values of the Spec map>
 	}
