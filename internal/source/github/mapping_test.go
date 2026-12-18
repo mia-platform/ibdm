@@ -274,7 +274,6 @@ func TestRepositoriesMapping(t *testing.T) {
 
 	t.Run("a null description renders as an empty string", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("the mapping prints a null description as the text <no value>")
 
 		repository := decodeObject(t, testRepositoryJSON)
 		repository["description"] = nil
@@ -282,12 +281,12 @@ func TestRepositoriesMapping(t *testing.T) {
 
 		output, _, err := m.ApplyTemplates(data.Values, mapper.ParentItemInfo{})
 		require.NoError(t, err)
+		assert.IsType(t, "", output.Spec["description"])
 		assert.Empty(t, output.Spec["description"])
 	})
 
 	t.Run("a description carrying yaml syntax stays one string", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("the mapping prints the description unquoted: a colon or a leading bracket fails the render, a # truncates it")
 
 		for _, description := range []string{"Payments: the service", "[draft] tool", "Fast # really"} {
 			repository := decodeObject(t, testRepositoryJSON)
