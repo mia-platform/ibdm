@@ -61,7 +61,7 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 
 		repoName, _ := repo["name"].(string)
 
-		if err := s.syncDockerImages(ctx, log, s.config.URLHost, repoName, results); err != nil {
+		if err := s.syncDockerImages(ctx, log, s.api.URLHost, repoName, results); err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
@@ -80,11 +80,11 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 // resolveRepositories returns the list of repositories to iterate over.
 // If SpecificRepository is set, it fetches just that one; otherwise lists all.
 func (s *Source) resolveRepositories(ctx context.Context, log logger.Logger) ([]repositoriesResponse, error) {
-	if s.config.SpecificRepository != "" {
-		log.Trace("fetching specific repository", "repository", s.config.SpecificRepository)
-		repo, err := s.client.getRepository(ctx, s.config.SpecificRepository)
+	if s.api.SpecificRepository != "" {
+		log.Trace("fetching specific repository", "repository", s.api.SpecificRepository)
+		repo, err := s.client.getRepository(ctx, s.api.SpecificRepository)
 		if err != nil {
-			return nil, fmt.Errorf("failed to get repository %q: %w", s.config.SpecificRepository, err)
+			return nil, fmt.Errorf("failed to get repository %q: %w", s.api.SpecificRepository, err)
 		}
 		return []repositoriesResponse{repo}, nil
 	}

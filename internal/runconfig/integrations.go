@@ -11,6 +11,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/source/github"
 	"github.com/mia-platform/ibdm/internal/source/gitlab"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
+	"github.com/mia-platform/ibdm/internal/source/nexus"
 	"github.com/mia-platform/ibdm/internal/source/sysdig"
 )
 
@@ -45,6 +46,15 @@ func builtinIntegrations() []Integration {
 			Schema:       jenkins.ConfigSchema,
 		}, jenkins.DefaultConfig, jenkins.Config.Validate, func(_ context.Context, cfg jenkins.Config) (*jenkins.Source, error) {
 			return jenkins.NewSource(cfg)
+		}),
+		withTypedConfig(Integration{
+			Name:         "nexus",
+			Description:  "Sonatype Nexus Repository Manager integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       nexus.ConfigSchema,
+		}, nexus.DefaultConfig, nexus.Config.Validate, func(_ context.Context, cfg nexus.Config) (*nexus.Source, error) {
+			return nexus.NewSource(cfg)
 		}),
 		withTypedConfig(Integration{
 			Name:         "sysdig",

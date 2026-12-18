@@ -42,11 +42,11 @@ func TestNewClient(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		config    config
+		config    apiSettings
 		expectErr bool
 	}{
 		"valid config": {
-			config: config{
+			config: apiSettings{
 				URLSchema:     "https",
 				URLHost:       "nexus.example.com",
 				TokenName:     "mytoken",
@@ -55,7 +55,7 @@ func TestNewClient(t *testing.T) {
 			},
 		},
 		"invalid URL": {
-			config: config{
+			config: apiSettings{
 				URLSchema:     "ht tp",
 				URLHost:       "nexus.example.com",
 				TokenName:     "mytoken",

@@ -147,7 +147,7 @@ func sourceFromIntegrationName(integrationName string) (any, error) {
 	case k8sSource:
 		return k8s.NewSource()
 	case nexusSource:
-		return nexus.NewSource()
+		return nexus.NewSourceFromEnv()
 	case sonarqubeSource:
 		return sonarqube.NewSource()
 	case sysdigSource:

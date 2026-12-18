@@ -239,7 +239,7 @@ func TestFanOut(t *testing.T) {
 	assert.Equal(t, "my-image", d.Values["name"])
 	assert.Equal(t, "2.0.0", d.Values["version"])
 	assert.Equal(t, "docker", d.Values["format"])
-	assert.Equal(t, s.config.URLHost, d.Values["host"])
+	assert.Equal(t, s.api.URLHost, d.Values["host"])
 	assert.Nil(t, d.Values["asset"], "singular asset key must not be present")
 
 	assets, ok := d.Values["assets"].([]map[string]any)

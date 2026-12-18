@@ -5,9 +5,11 @@ package nexus
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -31,33 +33,37 @@ var _ source.WebhookSource = &Source{}
 
 // Source implements source.SyncableSource and source.WebhookSource for Nexus Repository Manager.
 type Source struct {
-	config        config
-	webhookConfig webhookConfig
-	client        *client
+	api     apiSettings
+	webhook webhookSettings
+	client  *client
 
 	syncLock sync.Mutex
 }
 
-// NewSource creates a new Nexus Source reading configuration from environment variables.
-func NewSource() (*Source, error) {
-	cfg, err := loadConfigFromEnv()
-	if err != nil {
-		return nil, handleErr(err)
+// NewSource constructs a [Source] from cfg, which it validates first (see [Config.Validate]).
+// The secrets of cfg must be resolved. It returns [ErrNexusSource] if the configuration is
+// invalid.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNexusSource, err)
 	}
-
-	whCfg, err := loadWebhookConfigFromEnv()
+	src, err := newSource(cfg.resolve())
 	if err != nil {
-		return nil, handleErr(err)
+		return nil, fmt.Errorf("%w: %w", ErrNexusSource, err)
 	}
+	return src, nil
+}
 
-	c, err := newClient(cfg)
+// newSource constructs a Source from validated settings.
+func newSource(cfg sourceSettings) (*Source, error) {
+	c, err := newClient(cfg.API)
 	if err != nil {
-		return nil, handleErr(err)
+		return nil, err
 	}
 
 	return &Source{
-		config:        cfg,
-		webhookConfig: whCfg,
-		client:        c,
+		api:     cfg.API,
+		webhook: cfg.Webhook,
+		client:  c,
 	}, nil
 }
