@@ -14,6 +14,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/source/github"
 	"github.com/mia-platform/ibdm/internal/source/gitlab"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
+	"github.com/mia-platform/ibdm/internal/source/k8s"
 	"github.com/mia-platform/ibdm/internal/source/nexus"
 	"github.com/mia-platform/ibdm/internal/source/sonarqube"
 	"github.com/mia-platform/ibdm/internal/source/sysdig"
@@ -77,6 +78,15 @@ func builtinIntegrations() []Integration {
 			Schema:       jenkins.ConfigSchema,
 		}, jenkins.DefaultConfig, jenkins.Config.Validate, func(_ context.Context, cfg jenkins.Config) (*jenkins.Source, error) {
 			return jenkins.NewSource(cfg)
+		}),
+		withTypedConfig(Integration{
+			Name:         "k8s",
+			Description:  "Kubernetes integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       k8s.ConfigSchema,
+		}, k8s.DefaultConfig, k8s.Config.Validate, func(_ context.Context, cfg k8s.Config) (*k8s.Source, error) {
+			return k8s.NewSource(cfg)
 		}),
 		withTypedConfig(Integration{
 			Name:         "nexus",

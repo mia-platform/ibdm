@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:k8s",
+  "title": "Kubernetes source",
+  "description": "The resources of a Kubernetes cluster, read through its API server: listed by a sync, and watched in run mode.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "k8s"
+    },
+    "connection": {
+      "description": "The API server of the cluster and the credentials ibdm reads it with. Each authentication method takes its own parameters and secrets.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: service-account-token connects to the api-server parameter with the bearer-token secret; kubeconfig connects with a context of the kubeconfig secret.",
+          "enum": [
+            "service-account-token",
+            "kubeconfig"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cluster-name": {
+              "description": "The name given to the cluster item. For every authentication method. When omitted, it is the host of the API server, without scheme and port.",
+              "type": "string",
+              "minLength": 1
+            },
+            "api-server": {
+              "description": "The URL of the API server, such as https://k8s.example.com:6443. It is used as written: it is part of the identifier of every item. Required by the service-account-token method, not allowed by the kubeconfig method.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            },
+            "ca-cert": {
+              "description": "The PEM certificate, or bundle of certificates, of the certificate authority of the API server, as text (not base64). When omitted, the system trust store is used. Only for the service-account-token method, and not together with insecure-skip-verify.",
+              "type": "string",
+              "minLength": 1
+            },
+            "insecure-skip-verify": {
+              "description": "Skips the verification of the certificate of the API server. For local tests only. Only for the service-account-token method, and not together with ca-cert.",
+              "type": "boolean",
+              "default": false
+            },
+            "context": {
+              "description": "The context of the kubeconfig to use. When omitted, the current context of the kubeconfig is used. Only for the kubeconfig method.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "bearer-token": {
+              "description": "The token of a ServiceAccount with read access to the cluster. Required by the service-account-token method, not allowed by the kubeconfig method.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            },
+            "kubeconfig": {
+              "description": "The content of a kubeconfig, not its path. Users that run a command (exec) or an authentication plugin (auth-provider) are refused. Required by the kubeconfig method, not allowed by the service-account-token method.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod",
+        "secrets"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "service-account-token"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "context": false
+                },
+                "required": [
+                  "api-server"
+                ]
+              },
+              "secrets": {
+                "properties": {
+                  "kubeconfig": false
+                },
+                "required": [
+                  "bearer-token"
+                ]
+              }
+            },
+            "required": [
+              "parameters"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "kubeconfig"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "api-server": false,
+                  "ca-cert": false,
+                  "insecure-skip-verify": false
+                }
+              },
+              "secrets": {
+                "properties": {
+                  "bearer-token": false
+                },
+                "required": [
+                  "kubeconfig"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "type",
+    "connection"
+  ],
+  "additionalProperties": false
+}
