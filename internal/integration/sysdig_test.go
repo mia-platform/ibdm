@@ -176,13 +176,14 @@ func TestSysdigWebhook(t *testing.T) {
 				assert.Equal(t, 1, upstream.calls(http.MethodGet, sysdigResultsPath+"res-failed-0001"))
 				assert.Zero(t, upstream.calls(http.MethodPost, sysdigSysQLPath), "the webhook does not query SysQL")
 
-				// The webhook result carries the exploit and package data under other names than the
-				// mapping reads (hasExploit, packageName, packageVersion): those fields stay empty.
+				// The mapping reads the exploit flag of the webhook result as hasExploit; the package
+				// data comes under other names than the mapping reads (packageName, packageVersion):
+				// those fields stay empty.
 				critical := itemsOf(items, sysdigAPIVersion, "vulnerabilities")
 				for _, item := range critical {
 					spec, _ := item["data"].(map[string]any)
 					if spec["name"] == "CVE-2026-0001" {
-						assert.Empty(t, spec["hasExploit"], "the source sent exploitable: true")
+						assert.Equal(t, true, spec["hasExploit"], "the source sent exploitable: true")
 						assert.Empty(t, spec["packageName"], "the source result names the package openssl")
 					}
 				}

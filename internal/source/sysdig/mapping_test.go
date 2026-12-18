@@ -291,7 +291,6 @@ func TestVulnerabilitiesMappingWebhook(t *testing.T) {
 }
 
 func TestVulnerabilitiesMappingWebhookExploit(t *testing.T) {
-	t.Skip("the webhook emits the scan's exploitable flag as exploitable, while the mapping reads hasExploit")
 	t.Parallel()
 
 	m := loadVulnerabilitiesMapper(t)

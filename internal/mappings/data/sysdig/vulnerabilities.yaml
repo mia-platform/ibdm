@@ -30,7 +30,7 @@ mappings:
         {{- "" | quote -}}
       {{- end }}
     globalId: "{{ get \"globalId\" .vuln (\"\" | quote) }}"
-    hasExploit: "{{ get \"hasExploit\" .vuln (\"\" | quote) }}"
+    hasExploit: "{{ get \"hasExploit\" .vuln (get \"exploitable\" .vuln (\"\" | quote)) }}"
     hasFix: "{{ get \"hasFix\" .vuln (\"\" | quote) }}"
     hash: "{{ get \"hash\" .vuln (\"\" | quote) }}"
     inUse: "{{ get \"inUse\" .vuln (\"\" | quote) }}"
