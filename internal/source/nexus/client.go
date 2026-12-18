@@ -32,7 +32,8 @@ type client struct {
 	httpClient *http.Client
 }
 
-// newClient creates a client for the instance at the scheme and host of cfg.
+// newClient creates a client for the instance at the scheme and host of cfg; the host may end
+// with the context path of the instance.
 func newClient(cfg apiSettings) (*client, error) {
 	u, err := url.Parse(cfg.URLSchema + "://" + cfg.URLHost)
 	if err != nil {

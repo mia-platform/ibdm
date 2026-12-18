@@ -42,7 +42,7 @@
           "type": "object",
           "properties": {
             "url": {
-              "description": "The root of the Nexus instance, such as \"https://nexus.example.com\" or \"http://nexus.example.com:8081\", without a path. The REST API is reached under \"/service/rest\" on its scheme and host, and items carry its host and port.",
+              "description": "The root of the Nexus instance, such as \"https://nexus.example.com\" or \"http://nexus.example.com:8081\", with its context path when Nexus is served under one, such as \"https://nexus.example.com/nexus\". The REST API is reached under \"/service/rest\" below it, and items carry its host, port and context path.",
               "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
             }
           },

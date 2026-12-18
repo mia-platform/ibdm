@@ -145,6 +145,28 @@ func TestDoRequest(t *testing.T) {
 	}
 }
 
+func TestDoRequestUnderContextPath(t *testing.T) {
+	t.Parallel()
+
+	var requestedPath atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestedPath.Store(r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	u, err := url.Parse(server.URL)
+	require.NoError(t, err)
+
+	c, err := newClient(apiSettings{URLSchema: u.Scheme, URLHost: u.Host + "/nexus", HTTPTimeout: 5 * time.Second})
+	require.NoError(t, err)
+
+	resp, err := c.doRequest(t.Context(), []string{"v1", "repositories"}, nil)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "/nexus/service/rest/v1/repositories", requestedPath.Load(), "the API path is below the context path")
+}
+
 func TestListRepositories(t *testing.T) {
 	t.Parallel()
 

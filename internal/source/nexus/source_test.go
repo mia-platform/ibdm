@@ -57,14 +57,14 @@ func TestNewSource(t *testing.T) {
 		t.Parallel()
 
 		cfg := testConfig(t)
-		cfg.Connection.Parameters.URL = "https://nexus.example.com/nexus"
+		cfg.Connection.Parameters.URL = "https://nexus.example.com/my%2Fnexus"
 		cfg.Connection.Secrets.TokenPasscode = testSecret(t, "")
 
 		src, err := NewSource(cfg)
 		require.ErrorIs(t, err, ErrNexusSource)
 		require.ErrorIs(t, err, settings.ErrMissingSetting)
 		require.ErrorIs(t, err, settings.ErrInvalidSetting)
-		assert.EqualError(t, err, "nexus source: invalid setting: /source/connection/parameters/url: must not include a path\n"+
+		assert.EqualError(t, err, "nexus source: invalid setting: /source/connection/parameters/url: not a valid URL\n"+
 			"missing setting: /source/connection/secrets/token-passcode: required")
 		assert.Nil(t, src)
 	})

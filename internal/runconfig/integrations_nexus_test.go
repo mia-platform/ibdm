@@ -40,7 +40,7 @@ func TestLoadNexusDocument(t *testing.T) {
 	webhookSecretPath := secretFile(t, "webhook-secret", testWebhookValue)
 	document := nexusDocument(
 		nexusConnection(
-			`{"url": "http://nexus.example.com:8081"}`,
+			`{"url": "http://nexus.example.com:8081/nexus"}`,
 			`{"token-name": "my-token-name", "token-passcode": `+fileSecret(passcodePath)+`}`,
 		),
 		`"httpTimeout": "10s", "specificRepository": "docker-hosted", "webhook": {"path": "/webhook/custom", "secret": `+fileSecret(webhookSecretPath)+`}`,
@@ -55,7 +55,7 @@ func TestLoadNexusDocument(t *testing.T) {
 		cfg, ok := loaded.Source.(*nexus.Config)
 		require.True(t, ok, "the source block decodes into the configuration of the integration")
 		assert.Equal(t, nexus.AuthMethodUserToken, cfg.Connection.AuthMethod)
-		assert.Equal(t, "http://nexus.example.com:8081", cfg.Connection.Parameters.URL)
+		assert.Equal(t, "http://nexus.example.com:8081/nexus", cfg.Connection.Parameters.URL)
 		assert.Equal(t, "my-token-name", cfg.Connection.Secrets.TokenName.Read())
 		assert.Equal(t, testTokenValue, cfg.Connection.Secrets.TokenPasscode.Read())
 		assert.Equal(t, "10s", cfg.HTTPTimeout.String())
@@ -127,12 +127,12 @@ func TestLoadNexusDocumentErrors(t *testing.T) {
 		},
 		"rules of the source": {
 			document: nexusDocument(
-				nexusConnection(`{"url": "https://nexus.example.com/nexus"}`, literalToken),
+				nexusConnection(`{"url": "https://nexus.example.com/my%2Fnexus"}`, literalToken),
 				`"httpTimeout": "0s"`,
 			),
 			mode: settings.ModeSync,
 			expectedViolations: []settings.FieldError{
-				{Path: "/source/connection/parameters/url", Message: "must not include a path"},
+				{Path: "/source/connection/parameters/url", Message: "not a valid URL"},
 				{Path: "/source/httpTimeout", Message: "must be a positive duration"},
 			},
 		},

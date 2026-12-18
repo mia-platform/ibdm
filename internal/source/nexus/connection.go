@@ -28,8 +28,9 @@ type Connection struct {
 
 // ConnectionParameters are the settings of the connection that are not secret.
 type ConnectionParameters struct {
-	// URL is the root of the Nexus instance, such as https://nexus.example.com, without a path.
-	// Requests go to the /service/rest path on its scheme and host.
+	// URL is the root of the Nexus instance, such as https://nexus.example.com, with its context
+	// path when Nexus is served under one, such as https://nexus.example.com/nexus. Requests go to
+	// the service/rest path under it.
 	URL string `json:"url,omitempty"`
 }
 

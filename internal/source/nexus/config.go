@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/mia-platform/secret-go/secret"
@@ -51,7 +53,6 @@ const (
 	msgURLHost          = "must include a host"
 	msgURLUser          = "must not include user information"
 	msgURLQuery         = "must not include a query or a fragment"
-	msgURLPath          = "must not include a path"
 	msgPositiveDuration = "must be a positive duration"
 )
 
@@ -113,12 +114,13 @@ func (c Config) Validate(_ settings.Mode) error {
 	return errors.Join(errs...)
 }
 
-// resolve returns the settings the source works with. url is split into its scheme and its host
-// with the port, if any. The configuration must be valid and its secrets resolved.
+// resolve returns the settings the source works with. url is split into its scheme and the host
+// of the instance: its host with the port, if any, followed by its context path. The
+// configuration must be valid and its secrets resolved.
 func (c Config) resolve() sourceSettings {
 	var scheme, host string
 	if parsed, err := url.Parse(c.Connection.Parameters.URL); err == nil {
-		scheme, host = parsed.Scheme, parsed.Host
+		scheme, host = parsed.Scheme, instanceHost(parsed)
 	}
 	secrets := c.Connection.Secrets
 
@@ -148,8 +150,9 @@ type sourceSettings struct {
 type apiSettings struct {
 	// URLSchema is the scheme of the Nexus instance, such as https.
 	URLSchema string
-	// URLHost is the host of the Nexus instance, with the port if any. Items carry it to tell
-	// apart the components of different instances.
+	// URLHost is the host of the Nexus instance, with the port and the context path if any, such
+	// as nexus.example.com/nexus. Items carry it to tell apart the components of different
+	// instances.
 	URLHost            string
 	TokenName          string
 	TokenPasscode      string
@@ -176,9 +179,11 @@ func (s webhookSettings) webhookSecretName() string {
 }
 
 // urlProblem returns what is wrong with rawURL as the URL of a Nexus instance, or the empty
-// string. The API path is joined to its scheme and host, so it must be an absolute http or https
-// URL with a host and without user information, query, fragment or path. Its scheme and host must
-// also make a valid URL on their own, as the client parses them again.
+// string. The API path is joined to its scheme and the host of the instance, so it must be an
+// absolute http or https URL with a host and without user information, query or fragment. Its
+// context path, if any, must be clean and need no escaping, so that the client and the items get
+// it exactly as written; the scheme and the host of the instance must also make the same URL on
+// their own, as the client parses them again.
 func urlProblem(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	switch {
@@ -192,13 +197,23 @@ func urlProblem(rawURL string) string {
 		return msgURLUser
 	case parsed.RawQuery != "" || parsed.Fragment != "":
 		return msgURLQuery
-	case parsed.Path != "" && parsed.Path != "/":
-		return msgURLPath
 	}
-	if _, err := url.Parse(parsed.Scheme + "://" + parsed.Host); err != nil {
+
+	contextPath := strings.TrimRight(parsed.Path, "/")
+	if contextPath != "" && (parsed.EscapedPath() != parsed.Path || path.Clean(contextPath) != contextPath) {
+		return msgInvalidURL
+	}
+	reparsed, err := url.Parse(parsed.Scheme + "://" + instanceHost(parsed))
+	if err != nil || reparsed.Host != parsed.Host || reparsed.Path != contextPath {
 		return msgInvalidURL
 	}
 	return ""
+}
+
+// instanceHost returns the host of the instance at parsed: its host with the port, if any,
+// followed by its path without trailing slashes, the way the NEXUS_URL_HOST variable gives it.
+func instanceHost(parsed *url.URL) string {
+	return parsed.Host + strings.TrimRight(parsed.Path, "/")
 }
 
 // fieldError returns an error matching sentinel about the field at path.

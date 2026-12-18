@@ -129,6 +129,26 @@ func TestConfigFromDocument(t *testing.T) {
 			expectedSettings: sourceSettings{API: api("https", "nexus.example.com"), Webhook: defaultWebhook},
 			expectedBaseURL:  "https://nexus.example.com",
 		},
+		"context path": {
+			document:         connectionDocument("https://nexus.example.com/nexus"),
+			expectedSettings: sourceSettings{API: api("https", "nexus.example.com/nexus"), Webhook: defaultWebhook},
+			expectedBaseURL:  "https://nexus.example.com/nexus",
+		},
+		"context path with a trailing slash": {
+			document:         connectionDocument("https://nexus.example.com/nexus/"),
+			expectedSettings: sourceSettings{API: api("https", "nexus.example.com/nexus"), Webhook: defaultWebhook},
+			expectedBaseURL:  "https://nexus.example.com/nexus",
+		},
+		"port and nested context path": {
+			document:         connectionDocument("http://nexus.example.com:8081/tools/nexus//"),
+			expectedSettings: sourceSettings{API: api("http", "nexus.example.com:8081/tools/nexus"), Webhook: defaultWebhook},
+			expectedBaseURL:  "http://nexus.example.com:8081/tools/nexus",
+		},
+		"only slashes": {
+			document:         connectionDocument("https://nexus.example.com//"),
+			expectedSettings: sourceSettings{API: api("https", "nexus.example.com"), Webhook: defaultWebhook},
+			expectedBaseURL:  "https://nexus.example.com",
+		},
 		"ipv6 host with a port": {
 			document:         connectionDocument("http://[2001:db8::1]:8081"),
 			expectedSettings: sourceSettings{API: api("http", "[2001:db8::1]:8081"), Webhook: defaultWebhook},
@@ -240,9 +260,15 @@ func TestConfigValidate(t *testing.T) {
 		"url with user information": {config: withURL("https://someone@nexus.example.com"), expectedErrors: urlError("must not include user information")},
 		"url with query":            {config: withURL("https://nexus.example.com?a=b"), expectedErrors: urlError("must not include a query or a fragment")},
 		"url with fragment":         {config: withURL("https://nexus.example.com#top"), expectedErrors: urlError("must not include a query or a fragment")},
-		"url with a path":           {config: withURL("https://nexus.example.com/nexus"), expectedErrors: urlError("must not include a path")},
-		"url with the api path":     {config: withURL("https://nexus.example.com/service/rest"), expectedErrors: urlError("must not include a path")},
-		"url with a double slash":   {config: withURL("https://nexus.example.com//"), expectedErrors: urlError("must not include a path")},
+		"url with a context path":   {config: withURL("https://nexus.example.com/nexus")},
+		"context path with a slash": {config: withURL("https://nexus.example.com/nexus/")},
+		"url with a double slash":   {config: withURL("https://nexus.example.com//")},
+		"escaped context path":      {config: withURL("https://nexus.example.com/my%2Fnexus"), expectedErrors: urlError("not a valid URL")},
+		"context path with a space": {config: withURL("https://nexus.example.com/my nexus"), expectedErrors: urlError("not a valid URL")},
+		"non ascii context path":    {config: withURL("https://nexus.example.com/nexüs"), expectedErrors: urlError("not a valid URL")},
+		"empty path segment":        {config: withURL("https://nexus.example.com//nexus"), expectedErrors: urlError("not a valid URL")},
+		"dot path segment":          {config: withURL("https://nexus.example.com/tools/../nexus"), expectedErrors: urlError("not a valid URL")},
+		"parent path segment only":  {config: withURL("https://nexus.example.com/.."), expectedErrors: urlError("not a valid URL")},
 		"unparsable url":            {config: withURL("https://nexus.example.com:port"), expectedErrors: urlError("not a valid URL")},
 		"ipv6 host with a zone":     {config: withURL("http://[fe80::1%25en0]:8081"), expectedErrors: urlError("not a valid URL")},
 		"zero http timeout":         {config: modify(func(cfg *Config) { cfg.HTTPTimeout = 0 }), expectedErrors: timeoutError},
@@ -279,7 +305,7 @@ func TestConfigValidateErrorKinds(t *testing.T) {
 	require.ErrorIs(t, missing, settings.ErrInvalidSetting, "an unknown authentication method is an invalid setting")
 
 	cfg := testConfig(t)
-	cfg.Connection.Parameters.URL = "https://nexus.example.com/nexus"
+	cfg.Connection.Parameters.URL = "https://nexus.example.com/my%2Fnexus"
 	invalid := cfg.Validate(settings.ModeSync)
 	require.ErrorIs(t, invalid, settings.ErrInvalidSetting)
 	assert.NotErrorIs(t, invalid, settings.ErrMissingSetting)
