@@ -76,7 +76,7 @@ func syncedManagedCluster(t *testing.T) source.Data {
 	t.Cleanup(cancel)
 
 	azureSource := &Source{
-		config: config{
+		sourceSettings: sourceSettings{
 			SubscriptionID: testSubscriptionID,
 			clientOptions: &arm.ClientOptions{
 				ClientOptions: policy.ClientOptions{

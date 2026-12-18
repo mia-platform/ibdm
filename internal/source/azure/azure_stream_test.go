@@ -31,7 +31,7 @@ func TestInvalidEventStreamProcess(t *testing.T) {
 	t.Parallel()
 
 	azureSource := &Source{
-		config: config{},
+		sourceSettings: envConfig{}.settings(),
 	}
 
 	err := azureSource.StartEventStream(t.Context(), nil, nil)
@@ -45,10 +45,11 @@ func TestCancelledContext(t *testing.T) {
 	cancel()
 
 	azureSource := &Source{
-		config: config{
+		sourceSettings: sourceSettings{
 			SubscriptionID:             "00000000-0000-0000-0000-000000000000",
 			EventHubConnectionString:   "Endpoint=sb://example.servicebus.windows.net/;SharedAccessKeyName=keyname;SharedAccessKey=keyvalue;EntityPath=eventhubname",
 			CheckpointConnectionString: "BlobEndpoint=https://account-name.blob.core.windows.net/container;SharedAccessSignature=signature",
+			clients:                    sdkClientConstructors(),
 		},
 	}
 

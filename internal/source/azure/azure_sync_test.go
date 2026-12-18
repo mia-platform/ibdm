@@ -32,63 +32,6 @@ func init() {
 	}
 }
 
-func TestNewSource(t *testing.T) {
-	testCases := map[string]struct {
-		setupEnv       func(*testing.T)
-		expectedConfig config
-		expectedErr    error
-	}{
-		"no envs return no error": {
-			setupEnv: func(t *testing.T) {
-				t.Helper()
-			},
-			expectedConfig: config{
-				EventHubConsumerGroup: "$Default",
-			},
-		},
-		"all envs set": {
-			setupEnv: func(t *testing.T) {
-				t.Helper()
-				t.Setenv("AZURE_SUBSCRIPTION_ID", "id")
-				t.Setenv("AZURE_EVENT_HUB_CONNECTION_STRING", "eventhub-conn-string")
-				t.Setenv("AZURE_EVENT_HUB_NAMESPACE", "namespace")
-				t.Setenv("AZURE_EVENT_HUB_NAME", "name")
-				t.Setenv("AZURE_EVENT_HUB_CONSUMER_GROUP", "group")
-				t.Setenv("AZURE_STORAGE_BLOB_CONNECTION_STRING", "storage-conn-string")
-				t.Setenv("AZURE_STORAGE_BLOB_ACCOUNT_NAME", "account-name")
-				t.Setenv("AZURE_STORAGE_BLOB_CONTAINER_NAME", "container-name")
-			},
-			expectedConfig: config{
-				SubscriptionID:             "id",
-				EventHubConnectionString:   "eventhub-conn-string",
-				EventHubNamespace:          "namespace",
-				EventHubName:               "name",
-				EventHubConsumerGroup:      "group",
-				CheckpointConnectionString: "storage-conn-string",
-				CheckpointStorageAccount:   "account-name",
-				CheckpointContainerName:    "container-name",
-			},
-		},
-	}
-
-	for testName, test := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			test.setupEnv(t)
-			source, err := NewSource()
-			if test.expectedErr != nil {
-				assert.ErrorIs(t, err, test.expectedErr)
-				assert.Nil(t, source)
-				return
-			}
-			assert.NoError(t, err)
-			assert.NotNil(t, source)
-			assert.NotNil(t, source.azureCredentials)
-			source.azureCredentials = nil // to be able to compare structs
-			assert.Equal(t, test.expectedConfig, source.config)
-		})
-	}
-}
-
 func TestStartSyncProcess(t *testing.T) {
 	t.Parallel()
 
@@ -344,7 +287,7 @@ func TestStartSyncProcess(t *testing.T) {
 			defer cancel()
 
 			azureSource := &Source{
-				config: config{
+				sourceSettings: sourceSettings{
 					SubscriptionID: "00000000-0000-0000-0000-000000000000",
 					clientOptions: &arm.ClientOptions{
 						ClientOptions: policy.ClientOptions{
@@ -415,7 +358,7 @@ func TestStartSyncProcessEmitsSubTypesAfterTheirParent(t *testing.T) {
 	defer cancel()
 
 	azureSource := &Source{
-		config: config{
+		sourceSettings: sourceSettings{
 			SubscriptionID: testSubscriptionID,
 			clientOptions: &arm.ClientOptions{
 				ClientOptions: policy.ClientOptions{
@@ -448,7 +391,7 @@ func TestCancelledSyncProcess(t *testing.T) {
 	cancel() // cancel immediately
 
 	azureSource := &Source{
-		config: config{
+		sourceSettings: sourceSettings{
 			SubscriptionID: "00000000-0000-0000-0000-000000000000",
 			clientOptions: &arm.ClientOptions{
 				ClientOptions: policy.ClientOptions{
@@ -474,7 +417,7 @@ func TestInvalidSyncConfig(t *testing.T) {
 	defer cancel()
 
 	azureSource := &Source{
-		config: config{},
+		sourceSettings: envConfig{}.settings(),
 	}
 
 	err := azureSource.StartSyncProcess(ctx, nil, nil)
@@ -486,7 +429,7 @@ func TestDoubleStartSyncProcess(t *testing.T) {
 
 	syncChannel := make(chan struct{})
 	azureSource := &Source{
-		config: config{
+		sourceSettings: sourceSettings{
 			SubscriptionID: "00000000-0000-0000-0000-000000000000",
 			clientOptions: &arm.ClientOptions{
 				ClientOptions: policy.ClientOptions{

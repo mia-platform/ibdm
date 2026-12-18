@@ -129,7 +129,7 @@ func validArgsFunc(sources map[string]string) cobra.CompletionFunc {
 func sourceFromIntegrationName(integrationName string) (any, error) {
 	switch integrationName {
 	case azureSource:
-		return azure.NewSource()
+		return azure.NewSourceFromEnv()
 	case azureDevOpsSource:
 		return azuredevops.NewSourceFromEnv()
 	case bitbucketSource:
