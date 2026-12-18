@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
@@ -37,7 +38,7 @@ type client struct {
 func newClient(cfg apiSettings) (*client, error) {
 	u, err := url.Parse(cfg.URLSchema + "://" + cfg.URLHost)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid NEXUS_URL_SCHEMA or NEXUS_URL_HOST: %w", ErrInvalidEnvVariable, err)
+		return nil, fieldError(settings.ErrInvalidSetting, urlPath, msgInvalidURL)
 	}
 
 	return &client{

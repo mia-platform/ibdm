@@ -8,7 +8,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -52,12 +51,4 @@ func newTestPrivateKeyFor(t *testing.T, key *rsa.PrivateKey) *jwk.Keys {
 	require.NoError(t, err)
 
 	return keys
-}
-
-// writeTestFile writes content to path, failing the test immediately on error. It is used to
-// materialize fictional key material on disk for tests that exercise file-based configuration.
-func writeTestFile(t *testing.T, path, content string) {
-	t.Helper()
-
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 }

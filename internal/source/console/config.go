@@ -195,18 +195,11 @@ type sourceSettings struct {
 type webhookSettings struct {
 	WebhookPath   string
 	WebhookSecret string
-	// missingSecret, when set, is the error GetWebhook returns when WebhookSecret is empty, naming
-	// the setting the way the configuration was given. When nil, the error names the field of the
-	// configuration document.
-	missingSecret error
 }
 
-// missingSecretError returns the error GetWebhook returns when WebhookSecret is empty. It always
-// matches ErrWebhookSecretMissing.
-func (s webhookSettings) missingSecretError() error {
-	if s.missingSecret != nil {
-		return s.missingSecret
-	}
+// missingSecretError returns the error GetWebhook returns when WebhookSecret is empty. It matches
+// ErrWebhookSecretMissing.
+func missingSecretError() error {
 	return fmt.Errorf("%w: %w", ErrWebhookSecretMissing, fieldError(settings.ErrMissingSetting, webhookSecretPath, msgRequiredInRun))
 }
 

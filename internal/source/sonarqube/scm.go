@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
 // provider identifies the forge a repository is hosted on, which decides the
@@ -22,7 +24,7 @@ const (
 	providerBitbucket
 	providerBitbucketServer
 	providerAzureDevOps
-	// providerCustom uses SONARQUBE_SCM_URL_TEMPLATE only.
+	// providerCustom uses the configured URL template only.
 	providerCustom
 	// providerNone disables SCM links.
 	providerNone
@@ -73,7 +75,7 @@ func parseProvider(raw string) (provider, error) {
 	case "none", "off":
 		return providerNone, nil
 	default:
-		return providerAuto, fmt.Errorf("%w: SONARQUBE_SCM_PROVIDER %q is not one of auto, gitlab, github, bitbucket, bitbucket-server, azure-devops, custom, none", ErrInvalidEnvVariable, raw)
+		return providerAuto, fmt.Errorf("%w: SCM provider %q is not one of auto, gitlab, github, bitbucket, bitbucket-server, azure-devops, custom, none", settings.ErrInvalidSetting, raw)
 	}
 }
 
@@ -184,13 +186,13 @@ func newSCMTarget(repositoryURL, revision, branch string, settings scmSettings) 
 	switch {
 	case settings.provider == providerCustom || settings.urlTemplate != "":
 		if settings.urlTemplate == "" {
-			return nil, "SONARQUBE_SCM_PROVIDER is 'custom' but SONARQUBE_SCM_URL_TEMPLATE is empty; no SCM link is written"
+			return nil, scmProviderPath + " is custom but " + scmURLTemplatePath + " is empty; no SCM link is written"
 		}
 		templates = splitURLTemplate(settings.urlTemplate)
 	default:
 		builtIn, found := settings.provider.templates(normalised)
 		if !found {
-			return nil, fmt.Sprintf("cannot tell which forge %q is on; set SONARQUBE_SCM_PROVIDER to write SCM links", normalised)
+			return nil, fmt.Sprintf("cannot tell which forge %q is on; set %s to write SCM links", normalised, scmProviderPath)
 		}
 		templates = builtIn
 	}

@@ -398,19 +398,6 @@ func TestCancelledSyncProcess(t *testing.T) {
 	assert.Empty(t, dataChannel)
 }
 
-func TestInvalidSyncConfig(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 1*time.Second)
-	defer cancel()
-
-	azureSource := &Source{
-		sourceSettings: envConfig{}.settings(),
-	}
-
-	err := azureSource.StartSyncProcess(ctx, nil, nil)
-	assert.ErrorIs(t, err, ErrMissingEnvVariable)
-}
-
 func TestDoubleStartSyncProcess(t *testing.T) {
 	t.Parallel()
 

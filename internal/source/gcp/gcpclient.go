@@ -336,16 +336,14 @@ func gcpListenerHandler(data []byte) (*GCPEvent, error) {
 	return event, nil
 }
 
-// handleError unwraps known errors and wraps them with ErrGCPSource.
+// handleError wraps err with ErrGCPSource. An error wrapping a single error is replaced by the
+// error it wraps, and a gRPC status by its message.
 func handleError(err error) error {
 	if err == nil {
 		return nil
 	}
 
-	switch u := errors.Unwrap(err); u != nil {
-	case errors.Is(u, ErrMissingEnvVariable):
-	case errors.Is(u, ErrInvalidEnvVariable):
-	default:
+	if u := errors.Unwrap(err); u != nil {
 		err = u
 	}
 

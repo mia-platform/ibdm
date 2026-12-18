@@ -4,14 +4,7 @@
 package runconfig
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,8 +24,9 @@ type variableTarget struct {
 	note string
 }
 
-// variableTargets maps every environment variable ibdm reads to its field in the configuration
-// document. TestEveryVariableHasADocumentTarget keeps it in step with the env tags of the code.
+// variableTargets maps every environment variable that configured ibdm before the configuration
+// document to the field of the document that replaces it. TestEveryVariableHasADocumentTarget
+// checks that every field exists.
 var variableTargets = map[string]variableTarget{
 	// destination
 	"MIA_CATALOG_ENDPOINT":         {path: "/destination/endpoint"},
@@ -158,86 +152,19 @@ var variableTargets = map[string]variableTarget{
 	"SYSDIG_WEBHOOK_URL":  {integration: "sysdig", path: "/source/webhook/path"},
 }
 
-// sourceRoot is the directory scanned for the environment variables ibdm reads.
-const sourceRoot = ".."
-
-// readVariables returns every environment variable named by an env struct tag in the non-test Go
-// files under root, with the file that reads it.
-func readVariables(t *testing.T, root string) map[string]string {
-	t.Helper()
-
-	variables := make(map[string]string)
-	fileSet := token.NewFileSet()
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			if entry.Name() == "testdata" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-
-		file, err := parser.ParseFile(fileSet, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
-		ast.Inspect(file, func(node ast.Node) bool {
-			field, ok := node.(*ast.Field)
-			if !ok || field.Tag == nil {
-				return true
-			}
-			tag, err := strconv.Unquote(field.Tag.Value)
-			if err != nil {
-				return true
-			}
-			name, _, _ := strings.Cut(reflect.StructTag(tag).Get("env"), ",")
-			if name != "" {
-				variables[name] = filepath.ToSlash(path)
-			}
-			return true
-		})
-		return nil
-	})
-	require.NoError(t, err)
-	return variables
-}
-
-// TestEveryVariableHasADocumentTarget checks that variableTargets names every environment
-// variable ibdm reads, and only those, and that the targets in blocks and integrations that are
-// already configured from documents exist in their Go types.
+// TestEveryVariableHasADocumentTarget checks that the target of every variable in
+// variableTargets exists in the Go type of its block or of its integration.
 func TestEveryVariableHasADocumentTarget(t *testing.T) {
 	t.Parallel()
 
-	variables := readVariables(t, sourceRoot)
-	require.NotEmpty(t, variables, "no env tag found under %s", sourceRoot)
-	t.Logf("%d environment variables read through env tags", len(variables))
-
-	names := make([]string, 0, len(variables))
-	for name := range variables {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		if _, ok := variableTargets[name]; !ok {
-			t.Errorf("unmapped variable %s (read in %s): add it to variableTargets with the field of the document that replaces it", name, variables[name])
-		}
-	}
-
+	require.NotEmpty(t, variableTargets)
 	for name, target := range variableTargets {
-		if _, ok := variables[name]; !ok {
-			t.Errorf("variableTargets maps %s, which ibdm no longer reads: remove its row", name)
-		}
 		assertVariableTarget(t, name, target)
 	}
 }
 
 // assertVariableTarget checks that the target of a variable exists in the Go type of its block or
-// of its integration, when the integration is registered.
+// of its integration.
 func assertVariableTarget(t *testing.T, name string, target variableTarget) {
 	t.Helper()
 
@@ -249,9 +176,7 @@ func assertVariableTarget(t *testing.T, name string, target variableTarget) {
 
 	require.Equal(t, keySource, tokens[0], "%s: the target of a source variable is under /source", name)
 	integration, ok := Lookup(target.integration)
-	if !ok {
-		return
-	}
+	require.True(t, ok, "%s: %s is not a registered integration", name, target.integration)
 	configType := reflect.TypeOf(integration.NewConfig())
 	assert.True(t, resolvesInType(configType, tokens[1:]), "%s: %s is not a field of the %s configuration", name, target.path, target.integration)
 }
@@ -300,25 +225,4 @@ func TestResolvesInType(t *testing.T) {
 	assert.False(t, resolvesInType(document, []string{"destination", "auth", "password"}))
 	assert.False(t, resolvesInType(document, []string{"server", "port", "number"}))
 	assert.True(t, resolvesInType(reflect.TypeFor[map[string]exampleWebhook](), []string{"any", "secret"}))
-}
-
-func TestReadVariables(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	write := func(path, content string) {
-		full := filepath.Join(root, path)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o700))
-		require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
-	}
-	write("example/config.go", "package example\n\ntype config struct {\n\tURL string `env:\"EXAMPLE_URL,required\"`\n\tWebhook struct {\n\t\tPath string `env:\"EXAMPLE_WEBHOOK_PATH\" envDefault:\"/example/webhook\"`\n\t}\n\tName string `json:\"name\"`\n}\n")
-	write("example/config_test.go", "package example\n\ntype testConfig struct {\n\tToken string `env:\"EXAMPLE_TEST_ONLY\"`\n}\n")
-	write("example/testdata/fixture.go", "package fixture\n\ntype fixture struct {\n\tToken string `env:\"EXAMPLE_FIXTURE\"`\n}\n")
-	write("example/README.md", "`env:\"EXAMPLE_DOCS\"`\n")
-
-	variables := readVariables(t, root)
-	assert.Equal(t, map[string]string{
-		"EXAMPLE_URL":          filepath.ToSlash(filepath.Join(root, "example/config.go")),
-		"EXAMPLE_WEBHOOK_PATH": filepath.ToSlash(filepath.Join(root, "example/config.go")),
-	}, variables)
 }

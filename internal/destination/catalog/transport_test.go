@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -122,7 +121,7 @@ func TestClientCredentialFlow(t *testing.T) {
 }
 
 // TestPrivateKeyJWTFlowWithExplicitTokenEndpoint verifies that a catalogDestination configured
-// with MIA_CATALOG_TOKEN_ENDPOINT reaches oauth2source.NewSource with that value, skipping OIDC
+// with a token endpoint reaches oauth2source.NewSource with that value, skipping OIDC
 // discovery entirely: the discovery endpoint is registered but never hit, and the token exchange
 // goes straight to the configured token endpoint.
 func TestPrivateKeyJWTFlowWithExplicitTokenEndpoint(t *testing.T) {
@@ -249,7 +248,7 @@ func TestPrivateKeyJWTFlowWithCustomScope(t *testing.T) {
 }
 
 // TestPrivateKeyJWTFlowWithCustomDiscoveryMetadata verifies that a catalogDestination configured
-// with MIA_CATALOG_ISSUER_METADATA reaches oauth2source.NewSource with that value, so discovery is
+// with the issuer metadata URL reaches oauth2source.NewSource with that value, so discovery is
 // fetched from the custom URL rather than the default well-known path.
 func TestPrivateKeyJWTFlowWithCustomDiscoveryMetadata(t *testing.T) {
 	t.Parallel()
@@ -311,7 +310,7 @@ func TestPrivateKeyJWTFlowWithCustomDiscoveryMetadata(t *testing.T) {
 }
 
 // TestPrivateKeyJWTFlowWithMetadataOnlyNoIssuer verifies that a catalogDestination configured with
-// MIA_CATALOG_ISSUER_METADATA but without MIA_CATALOG_ISSUER still completes the private-key JWT
+// the issuer metadata URL but without an issuer still completes the private-key JWT
 // flow: with no configured issuer there is no expected issuer to validate the discovery document
 // against, so the discovery document's issuer (which here has no relationship to the test server
 // at all) must not cause a failure.
@@ -369,12 +368,13 @@ func TestPrivateKeyJWTFlowWithMetadataOnlyNoIssuer(t *testing.T) {
 }
 
 // TestPrivateKeyJWTFlowThroughNewDestination exercises the whole private-key JWT stack built by
-// NewDestination from environment variables (rather than a hand-assembled struct), for the case
-// where only MIA_CATALOG_ISSUER is configured: OIDC discovery is performed against the issuer's
-// well-known path, the resolved token endpoint mints a bearer token, and the publish request
-// carries it. This guards the construction path that wires MIA_CATALOG_ISSUER into oauth2source.
+// NewDestination from a configuration (rather than a hand-assembled struct), for the case where
+// only the issuer is configured: OIDC discovery is performed against the issuer's well-known path,
+// the resolved token endpoint mints a bearer token, and the publish request carries it. This
+// guards the construction path that wires the issuer into oauth2source.
 func TestPrivateKeyJWTFlowThroughNewDestination(t *testing.T) {
-	// Not parallel: mutates the process environment via t.Setenv.
+	t.Parallel()
+
 	var testServer *httptest.Server
 	testServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
@@ -410,15 +410,14 @@ func TestPrivateKeyJWTFlowThroughNewDestination(t *testing.T) {
 	}))
 	defer testServer.Close()
 
-	keyPath := filepath.Join(t.TempDir(), "private-key.pem")
-	writeTestFile(t, keyPath, encodePKCS8PEM(t, generateTestRSAKey(t)))
+	cfg := DefaultConfig()
+	cfg.Endpoint = testServer.URL + "/"
+	cfg.Auth.Method = AuthMethodPrivateKeyJWT
+	cfg.Auth.ClientID = "test-client-id"
+	cfg.Auth.PrivateKey = testSecret(t, encodePKCS8PEM(t, generateTestRSAKey(t)))
+	cfg.Auth.Issuer = testServer.URL
 
-	t.Setenv("MIA_CATALOG_ENDPOINT", testServer.URL+"/")
-	t.Setenv("MIA_CATALOG_CLIENT_ID", "test-client-id")
-	t.Setenv("MIA_CATALOG_PRIVATE_KEY_PATH", keyPath)
-	t.Setenv("MIA_CATALOG_ISSUER", testServer.URL)
-
-	dest, err := newDestinationFromEnv()
+	dest, err := NewDestination(cfg)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 1*time.Second)

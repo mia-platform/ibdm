@@ -21,7 +21,6 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/eventgrid/azsystemevents"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v3"
-	"github.com/caarlos0/env/v11"
 
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
@@ -100,9 +99,6 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToFilter map[string]
 	}
 	defer s.syncLock.Unlock()
 
-	if s.syncError != nil {
-		return handleError(s.syncError)
-	}
 	warnOrphanSubTypes(logger, typesToFilter)
 
 	client, err := s.azureGraphClient()
@@ -467,11 +463,6 @@ func (s *Source) Close(ctx context.Context, _ time.Duration) error {
 func handleError(err error) error {
 	if err == nil {
 		return nil
-	}
-
-	var parseErr env.AggregateError
-	if errors.As(err, &parseErr) {
-		err = parseErr.Errors[0]
 	}
 
 	if errors.Is(err, context.Canceled) {

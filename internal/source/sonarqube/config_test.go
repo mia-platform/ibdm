@@ -432,7 +432,7 @@ func TestConfigRejectsUnknownFields(t *testing.T) {
 func TestMissingSecretError(t *testing.T) {
 	t.Parallel()
 
-	err := webhookSettings{}.missingSecretError()
+	err := missingSecretError()
 	require.ErrorIs(t, err, settings.ErrMissingSetting)
 	assert.EqualError(t, err, "missing setting: /source/webhook/secret: required in run mode unless allowUnsigned is true", "a document names the field")
 }

@@ -170,26 +170,14 @@ type webhookSettings struct {
 	// VulnerabilityURL is the prefix of the Vulnerability API path.
 	VulnerabilityURL   string
 	VulnerabilityToken string
-	// missingVulnerabilityURL and missingVulnerabilityToken, when set, are the errors GetWebhook
-	// returns when VulnerabilityURL or VulnerabilityToken is empty, naming the setting the way the
-	// configuration was given. When nil, the errors name the field of the configuration document
-	// the value falls back to.
-	missingVulnerabilityURL   error
-	missingVulnerabilityToken error
 }
 
 // check returns an error if the Vulnerability API the webhook calls is not configured.
 func (s webhookSettings) check() error {
 	if s.VulnerabilityURL == "" {
-		if s.missingVulnerabilityURL != nil {
-			return s.missingVulnerabilityURL
-		}
 		return fieldError(settings.ErrMissingSetting, urlPath, msgRequired)
 	}
 	if s.VulnerabilityToken == "" {
-		if s.missingVulnerabilityToken != nil {
-			return s.missingVulnerabilityToken
-		}
 		return fieldError(settings.ErrMissingSetting, apiTokenPath, msgRequired)
 	}
 	return nil

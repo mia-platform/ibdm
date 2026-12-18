@@ -35,7 +35,7 @@ const (
 // unsigned deliveries are allowed.
 func (s *Source) GetWebhook(_ context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
 	if s.webhook.WebhookSecret == "" && !s.webhook.AllowUnsigned {
-		return source.Webhook{}, fmt.Errorf("%w: %w", ErrSonarQubeSource, s.webhook.missingSecretError())
+		return source.Webhook{}, fmt.Errorf("%w: %w", ErrSonarQubeSource, missingSecretError())
 	}
 
 	return source.Webhook{
@@ -72,7 +72,7 @@ func (s *Source) GetWebhook(_ context.Context, typesToStream map[string]source.M
 				return nil
 			}
 			if payload.ServerURL != "" && strings.TrimRight(payload.ServerURL, "/") != s.api.URL {
-				log.Debug("the delivery names another server URL; reading from SONARQUBE_URL", "serverUrl", payload.ServerURL, "project", payload.Project.Key)
+				log.Debug("the delivery names another server URL; reading from the one at "+urlPath, "serverUrl", payload.ServerURL, "project", payload.Project.Key)
 			}
 
 			inflight.Go(ctx, func(ctx context.Context) {

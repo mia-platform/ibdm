@@ -16,7 +16,7 @@ type pubSubSettings struct {
 	ProjectID      string
 	SubscriptionID string
 	// streamError, when set, is the error the event stream returns before creating the client: a
-	// setting it needs is missing. It names the settings the way the configuration was given.
+	// setting it needs is missing. It names the fields of the configuration document.
 	streamError error
 }
 
@@ -24,7 +24,7 @@ type pubSubSettings struct {
 type assetSettings struct {
 	Parent string
 	// syncError, when set, is the error a sync returns before creating the client: a setting it
-	// needs is missing or invalid. It names the setting the way the configuration was given.
+	// needs is missing. It names the field of the configuration document.
 	syncError error
 }
 

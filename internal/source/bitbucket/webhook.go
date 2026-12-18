@@ -22,7 +22,7 @@ import (
 // and dispatches events to the processor registry.
 func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
 	if s.webhook.WebhookSecret == "" {
-		return source.Webhook{}, fmt.Errorf("%w: %w", ErrBitbucketSource, s.webhook.missingSecretError())
+		return source.Webhook{}, fmt.Errorf("%w: %w", ErrBitbucketSource, missingSecretError())
 	}
 
 	return source.Webhook{

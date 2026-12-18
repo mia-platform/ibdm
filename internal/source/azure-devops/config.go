@@ -165,11 +165,6 @@ type apiSettings struct {
 	PersonalToken   string
 	// HTTPTimeout is the timeout of every request; zero means no timeout.
 	HTTPTimeout time.Duration
-	// missingOrganizationURL and missingPersonalToken, when set, are the errors a sync returns when
-	// OrganizationURL or PersonalToken is empty, naming the setting the way the configuration was
-	// given. When nil, the errors name the fields of the configuration document.
-	missingOrganizationURL error
-	missingPersonalToken   error
 }
 
 // syncError returns the error a sync returns before any request when a setting it needs is
@@ -177,14 +172,8 @@ type apiSettings struct {
 func (s apiSettings) syncError() error {
 	switch {
 	case s.OrganizationURL == "":
-		if s.missingOrganizationURL != nil {
-			return s.missingOrganizationURL
-		}
 		return fieldError(settings.ErrMissingSetting, organizationURLPath, msgRequiredInSync)
 	case s.PersonalToken == "":
-		if s.missingPersonalToken != nil {
-			return s.missingPersonalToken
-		}
 		return fieldError(settings.ErrMissingSetting, personalTokenPath, msgRequiredInSync)
 	default:
 		return nil
@@ -201,10 +190,6 @@ type webhookSettings struct {
 	WebhookPath     string
 	WebhookUser     string
 	WebhookPassword string
-	// missingPassword, when set, is the error GetWebhook returns when WebhookUser is set and
-	// WebhookPassword is empty, naming the settings the way the configuration was given. When nil,
-	// the error names the field of the configuration document.
-	missingPassword error
 }
 
 // webhookError returns the error GetWebhook returns when the webhook user is set without a
@@ -212,9 +197,6 @@ type webhookSettings struct {
 func (s webhookSettings) webhookError() error {
 	if s.WebhookUser == "" || s.WebhookPassword != "" {
 		return nil
-	}
-	if s.missingPassword != nil {
-		return s.missingPassword
 	}
 	return fieldError(settings.ErrMissingSetting, webhookPasswordPath, msgPasswordRequiredInRun)
 }

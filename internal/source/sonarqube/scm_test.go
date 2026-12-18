@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
 func mustTarget(t *testing.T, repositoryURL string, p provider) *scmTarget {
@@ -101,7 +103,7 @@ func TestNewSCMTarget(t *testing.T) {
 
 		target, reason := newSCMTarget("https://git.example.com/group/repo", testRevision, "", scmSettings{provider: providerAuto})
 		assert.Nil(t, target)
-		assert.Contains(t, reason, "SONARQUBE_SCM_PROVIDER")
+		assert.Contains(t, reason, "/source/scm/provider")
 	})
 
 	t.Run("a custom template wins over the built-in shapes", func(t *testing.T) {
@@ -123,7 +125,7 @@ func TestNewSCMTarget(t *testing.T) {
 
 		target, reason := newSCMTarget("https://git.example.com/group/repo", testRevision, "", scmSettings{provider: providerCustom})
 		assert.Nil(t, target)
-		assert.Contains(t, reason, "SONARQUBE_SCM_URL_TEMPLATE")
+		assert.Contains(t, reason, "/source/scm/urlTemplate")
 	})
 
 	t.Run("no reference, no repository or provider none mean no link", func(t *testing.T) {
@@ -190,7 +192,7 @@ func TestParseProvider(t *testing.T) {
 	assert.Equal(t, providerBitbucketServer, p)
 
 	_, err = parseProvider("unknown-forge")
-	assert.ErrorIs(t, err, ErrInvalidEnvVariable)
+	assert.ErrorIs(t, err, settings.ErrInvalidSetting)
 }
 
 func TestSplitURLTemplate(t *testing.T) {

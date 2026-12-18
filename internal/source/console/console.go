@@ -620,7 +620,7 @@ func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source
 	log := logger.FromContext(ctx).WithName(loggerName)
 
 	if s.webhook.WebhookSecret == "" {
-		return source.Webhook{}, s.webhook.missingSecretError()
+		return source.Webhook{}, missingSecretError()
 	}
 
 	var webhookTypes []string

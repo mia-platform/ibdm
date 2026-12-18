@@ -14,7 +14,7 @@ import (
 
 // StartSyncProcess implements [source.SyncableSource]. For the main branch of
 // every project the token can browse, or of the projects listed in
-// SONARQUBE_PROJECT_KEYS, it emits the run of the latest analysis and one
+// /source/projectKeys, it emits the run of the latest analysis and one
 // upsert per current issue.
 //
 // A project that fails is logged and does not stop the others; the failures

@@ -436,7 +436,7 @@ func TestConfigRejectsUnknownFields(t *testing.T) {
 func TestMissingSecretError(t *testing.T) {
 	t.Parallel()
 
-	err := webhookSettings{}.missingSecretError()
+	err := missingSecretError()
 	require.ErrorIs(t, err, ErrWebhookSecretMissing)
 	require.ErrorIs(t, err, settings.ErrMissingSetting)
 	assert.EqualError(t, err, "webhook secret not configured: missing setting: /source/webhook/secret: required in run mode",

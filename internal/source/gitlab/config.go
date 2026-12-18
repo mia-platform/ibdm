@@ -141,18 +141,11 @@ type apiSettings struct {
 type webhookSettings struct {
 	WebhookPath  string
 	WebhookToken string
-	// missingWebhookToken, when set, is the error GetWebhook returns when WebhookToken is empty,
-	// naming the setting the way the configuration was given. When nil, the error names the field
-	// of the configuration document.
-	missingWebhookToken error
 }
 
-// webhookTokenError returns the error GetWebhook returns when WebhookToken is empty. It always
-// matches ErrWebhookTokenMissing.
-func (s webhookSettings) webhookTokenError() error {
-	if s.missingWebhookToken != nil {
-		return s.missingWebhookToken
-	}
+// webhookTokenError returns the error GetWebhook returns when WebhookToken is empty. It matches
+// ErrWebhookTokenMissing.
+func webhookTokenError() error {
 	return fmt.Errorf("%w: %w", ErrWebhookTokenMissing, fieldError(settings.ErrMissingSetting, webhookTokenPath, msgRequiredInRun))
 }
 

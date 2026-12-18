@@ -42,7 +42,7 @@ func (s *Source) GetWebhook(_ context.Context, typesToStream map[string]source.M
 
 			switch {
 			case !hasSecret && hasSignature:
-				err := fmt.Errorf("%w: received %s but %s is not configured", ErrNexusSource, nexusSignatureHeader, s.webhook.webhookSecretName())
+				err := fmt.Errorf("%w: received %s but %s is not configured", ErrNexusSource, nexusSignatureHeader, webhookSecretPath)
 				log.Error("webhook request carries a signature but no secret is configured", "error", err.Error())
 				return err
 			case hasSecret && !hasSignature:

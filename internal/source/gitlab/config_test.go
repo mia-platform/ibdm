@@ -293,11 +293,8 @@ func TestConfigRejectsUnknownFields(t *testing.T) {
 func TestWebhookTokenError(t *testing.T) {
 	t.Parallel()
 
-	fromDocument := webhookSettings{}.webhookTokenError()
-	require.ErrorIs(t, fromDocument, ErrWebhookTokenMissing)
-	require.ErrorIs(t, fromDocument, settings.ErrMissingSetting)
-	assert.EqualError(t, fromDocument, "webhook token not configured: missing setting: /source/webhook/token: required in run mode")
-
-	fromEnv := webhookSettings{missingWebhookToken: ErrWebhookTokenMissing}.webhookTokenError()
-	assert.Equal(t, ErrWebhookTokenMissing, fromEnv)
+	err := webhookTokenError()
+	require.ErrorIs(t, err, ErrWebhookTokenMissing)
+	require.ErrorIs(t, err, settings.ErrMissingSetting)
+	assert.EqualError(t, err, "webhook token not configured: missing setting: /source/webhook/token: required in run mode")
 }

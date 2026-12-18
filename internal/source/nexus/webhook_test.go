@@ -86,40 +86,20 @@ func TestWebhookHandlerInvalidSignature(t *testing.T) {
 func TestWebhookHandlerSignaturePresentButNoSecretConfigured(t *testing.T) {
 	t.Parallel()
 
-	testCases := map[string]struct {
-		secretName  string
-		expectedMsg string
-	}{
-		"configured from a document": {
-			expectedMsg: "nexus source: received X-Nexus-Webhook-Signature but /source/webhook/secret is not configured",
-		},
-		"configured from the environment": {
-			secretName:  "NEXUS_WEBHOOK_SECRET",
-			expectedMsg: "nexus source: received X-Nexus-Webhook-Signature but NEXUS_WEBHOOK_SECRET is not configured",
+	s := &Source{
+		webhook: webhookSettings{
+			WebhookPath: "/nexus/webhook",
 		},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	webhook, err := s.GetWebhook(t.Context(), nil, nil)
+	require.NoError(t, err)
 
-			s := &Source{
-				webhook: webhookSettings{
-					WebhookPath: "/nexus/webhook",
-					secretName:  tc.secretName,
-				},
-			}
-
-			webhook, err := s.GetWebhook(t.Context(), nil, nil)
-			require.NoError(t, err)
-
-			headers := http.Header{}
-			headers.Set(nexusSignatureHeader, "anysignature")
-			err = webhook.Handler(t.Context(), headers, []byte(`{}`))
-			require.ErrorIs(t, err, ErrNexusSource)
-			assert.EqualError(t, err, tc.expectedMsg)
-		})
-	}
+	headers := http.Header{}
+	headers.Set(nexusSignatureHeader, "anysignature")
+	err = webhook.Handler(t.Context(), headers, []byte(`{}`))
+	require.ErrorIs(t, err, ErrNexusSource)
+	assert.EqualError(t, err, "nexus source: received X-Nexus-Webhook-Signature but /source/webhook/secret is not configured")
 }
 
 func TestWebhookHandlerNoSecretNoSignatureAccepted(t *testing.T) {

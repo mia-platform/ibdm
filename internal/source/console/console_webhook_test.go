@@ -19,14 +19,13 @@ import (
 
 func TestSource_GetWebhook(t *testing.T) {
 	t.Parallel()
-	t.Run("fails when CONSOLE_WEBHOOK_SECRET is missing", func(t *testing.T) {
+	t.Run("fails when the webhook secret is missing", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 
 		s := Source{
 			webhook: webhookSettings{
-				WebhookPath:   "/webhook",
-				missingSecret: ErrWebhookSecretMissing,
+				WebhookPath: "/webhook",
 			},
 		}
 

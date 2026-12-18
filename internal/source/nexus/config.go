@@ -168,17 +168,6 @@ type webhookSettings struct {
 	// WebhookSecret is the secret deliveries are signed with; when empty, they must not be signed.
 	WebhookSecret string
 	WebhookPath   string
-	// secretName, when set, is how errors name the webhook secret, the way the configuration was
-	// given. When empty, they name the field of the configuration document.
-	secretName string
-}
-
-// webhookSecretName returns the name errors give to the webhook secret.
-func (s webhookSettings) webhookSecretName() string {
-	if s.secretName != "" {
-		return s.secretName
-	}
-	return webhookSecretPath
 }
 
 // urlProblem returns what is wrong with rawURL as the URL of a Nexus instance, or the empty
@@ -227,7 +216,7 @@ func isAPIPath(rawURL string) bool {
 }
 
 // instanceHost returns the host of the instance at parsed: its host with the port, if any,
-// followed by its path without trailing slashes, the way the NEXUS_URL_HOST variable gives it.
+// followed by its path without trailing slashes.
 func instanceHost(parsed *url.URL) string {
 	return parsed.Host + strings.TrimRight(parsed.Path, "/")
 }

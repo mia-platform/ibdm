@@ -108,7 +108,6 @@ func TestCredentialsFromDocument(t *testing.T) {
 			assert.Equal(t, tc.expectedCredentials, resolved.credentials)
 			assert.Equal(t, testConfigSubscriptionID, resolved.SubscriptionID)
 			assert.Equal(t, DefaultConsumerGroup, resolved.EventHubConsumerGroup)
-			require.NoError(t, resolved.syncError)
 			require.NoError(t, resolved.streamError)
 		})
 	}
@@ -178,7 +177,6 @@ func TestResolveWithoutRunConnections(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.SubscriptionID = testConfigSubscriptionID
 	resolved := cfg.resolve()
-	require.NoError(t, resolved.syncError)
 	require.ErrorIs(t, resolved.streamError, settings.ErrMissingSetting)
 	require.EqualError(t, resolved.streamError, "missing setting: /source/connections/eventHub: required in run mode\n"+
 		"missing setting: /source/connections/checkpointStore: required in run mode")

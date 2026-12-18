@@ -44,16 +44,17 @@ var defaultIssueStatuses = []string{"OPEN", "CONFIRMED"}
 // JSON Pointers of the fields of the source block in the configuration document, named by
 // Validate.
 const (
-	connectionPath    = "/source/connection"
-	authMethodPath    = connectionPath + "/authMethod"
-	urlPath           = connectionPath + "/parameters/url"
-	publicURLPath     = connectionPath + "/parameters/public-url"
-	tokenPath         = connectionPath + "/secrets/token"
-	httpTimeoutPath   = "/source/httpTimeout"
-	maxIssuesPath     = "/source/maxIssues"
-	scmProviderPath   = "/source/scm/provider"
-	webhookBlockPath  = "/source/webhook"
-	webhookSecretPath = webhookBlockPath + "/secret"
+	connectionPath     = "/source/connection"
+	authMethodPath     = connectionPath + "/authMethod"
+	urlPath            = connectionPath + "/parameters/url"
+	publicURLPath      = connectionPath + "/parameters/public-url"
+	tokenPath          = connectionPath + "/secrets/token"
+	httpTimeoutPath    = "/source/httpTimeout"
+	maxIssuesPath      = "/source/maxIssues"
+	scmProviderPath    = "/source/scm/provider"
+	scmURLTemplatePath = "/source/scm/urlTemplate"
+	webhookBlockPath   = "/source/webhook"
+	webhookSecretPath  = webhookBlockPath + "/secret"
 )
 
 // Messages of the errors returned by Validate. They never quote a value of the configuration.
@@ -239,18 +240,11 @@ type webhookSettings struct {
 	WebhookSecret string
 	// AllowUnsigned accepts unsigned deliveries when WebhookSecret is empty.
 	AllowUnsigned bool
-	// missingSecret, when set, is the error GetWebhook returns when neither WebhookSecret nor
-	// AllowUnsigned is set, naming the settings the way the configuration was given. When nil, the
-	// error names the field of the configuration document.
-	missingSecret error
 }
 
 // missingSecretError returns the error GetWebhook returns when neither WebhookSecret nor
 // AllowUnsigned is set.
-func (s webhookSettings) missingSecretError() error {
-	if s.missingSecret != nil {
-		return s.missingSecret
-	}
+func missingSecretError() error {
 	return fieldError(settings.ErrMissingSetting, webhookSecretPath, msgRequiredUnlessUnsigned)
 }
 

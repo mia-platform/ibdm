@@ -36,12 +36,8 @@ type sourceSettings struct {
 
 	// credentials tell how the credential of the source is created.
 	credentials credentials
-	// syncError, when set, is the error a sync returns before creating its client: a setting it
-	// needs is missing. It names the setting the way the configuration was given.
-	syncError error
 	// streamError, when set, is the error the event stream returns before creating its clients: a
-	// setting it needs is missing or invalid. It names the setting the way the configuration was
-	// given.
+	// connection it needs is missing. It names the fields of the configuration document.
 	streamError error
 
 	azureCredentials        azcore.TokenCredential

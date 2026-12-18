@@ -353,10 +353,3 @@ func TestConfigRejectsUnknownFields(t *testing.T) {
 		require.Error(t, settings.DecodeStrict([]byte(document), &cfg), document)
 	}
 }
-
-func TestWebhookSecretName(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "/source/webhook/secret", webhookSettings{}.webhookSecretName(), "a document names the field")
-	assert.Equal(t, "NEXUS_WEBHOOK_SECRET", webhookSettings{secretName: "NEXUS_WEBHOOK_SECRET"}.webhookSecretName())
-}

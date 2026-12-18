@@ -72,8 +72,9 @@ func syncedHosts(t *testing.T, src *Source) []any {
 	return hosts
 }
 
-func TestContextPathDocumentAndEnvAgree(t *testing.T) {
-	// No t.Parallel(): the environment source uses t.Setenv.
+func TestContextPathKeptInItems(t *testing.T) {
+	t.Parallel()
+
 	server := contextPathServer(t)
 	serverURL, err := url.Parse(server.URL)
 	require.NoError(t, err)
@@ -82,20 +83,10 @@ func TestContextPathDocumentAndEnvAgree(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Connection.Parameters.URL = server.URL + "/nexus/"
 	require.NoError(t, cfg.Validate(settings.ModeSync))
-	fromDocument, err := NewSource(cfg)
+	src, err := NewSource(cfg)
 	require.NoError(t, err)
 
-	setNexusEnv(t, requiredNexusEnv(map[string]string{
-		"NEXUS_URL_SCHEMA": serverURL.Scheme,
-		"NEXUS_URL_HOST":   expectedHost,
-	}))
-	fromEnv, err := NewSourceFromEnv()
-	require.NoError(t, err)
-
-	assert.Equal(t, fromEnv.api.URLHost, fromDocument.api.URLHost)
-	assert.Equal(t, fromEnv.client.baseURL.String(), fromDocument.client.baseURL.String())
-
-	documentHosts := syncedHosts(t, fromDocument)
-	assert.Equal(t, []any{expectedHost}, documentHosts, "items carry the host and the context path")
-	assert.Equal(t, syncedHosts(t, fromEnv), documentHosts, "the document and the environment give items the same host")
+	assert.Equal(t, expectedHost, src.api.URLHost)
+	assert.Equal(t, server.URL+"/nexus", src.client.baseURL.String())
+	assert.Equal(t, []any{expectedHost}, syncedHosts(t, src), "items carry the host and the context path")
 }

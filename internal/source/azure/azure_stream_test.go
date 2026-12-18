@@ -17,18 +17,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
 func TestInvalidEventStreamProcess(t *testing.T) {
 	t.Parallel()
 
+	cfg := DefaultConfig()
+	cfg.SubscriptionID = testConfigSubscriptionID
 	azureSource := &Source{
-		sourceSettings: envConfig{}.settings(),
+		sourceSettings: cfg.resolve(),
 	}
 
 	err := azureSource.StartEventStream(t.Context(), nil, nil)
-	assert.ErrorIs(t, err, ErrMissingEnvVariable)
+	require.ErrorIs(t, err, ErrAzureSource)
+	assert.ErrorIs(t, err, settings.ErrMissingSetting)
 }
 
 func TestCancelledContext(t *testing.T) {

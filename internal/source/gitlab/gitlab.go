@@ -381,7 +381,7 @@ func validWebhookToken(provided, configured string) bool {
 // when no token is configured.
 func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
 	if s.webhook.WebhookToken == "" {
-		return source.Webhook{}, s.webhook.webhookTokenError()
+		return source.Webhook{}, webhookTokenError()
 	}
 
 	log := logger.FromContext(ctx).WithName(loggerName)

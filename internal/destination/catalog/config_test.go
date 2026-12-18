@@ -23,8 +23,10 @@ const testEndpoint = "https://catalog.example.com/api/items"
 func testSecret(t *testing.T, value string) secret.Ref {
 	t.Helper()
 
-	ref, err := literalSecret(value)
+	data, err := json.Marshal(value)
 	require.NoError(t, err)
+	var ref secret.Ref
+	require.NoError(t, json.Unmarshal(data, &ref))
 	return ref
 }
 

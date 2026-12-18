@@ -6,8 +6,6 @@ package service
 import (
 	"context"
 	"errors"
-
-	"github.com/caarlos0/env/v11"
 )
 
 // ConsoleError wraps lower-level errors produced by the Console.
@@ -34,11 +32,6 @@ func (e *ConsoleError) Is(target error) bool {
 
 // handleError normalizes errors emitted by the Console Service.
 func handleError(err error) error {
-	var parseErr env.AggregateError
-	if errors.As(err, &parseErr) {
-		err = parseErr.Errors[0]
-	}
-
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}

@@ -24,7 +24,7 @@ import (
 // and dispatches events to the processor registry.
 func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
 	if s.config.WebhookSecret == "" {
-		return source.Webhook{}, fmt.Errorf("%w: %w", ErrGitHubSource, s.config.webhookSecretError())
+		return source.Webhook{}, fmt.Errorf("%w: %w", ErrGitHubSource, webhookSecretError())
 	}
 	warnUnusableAPIVersions(logger.FromContext(ctx).WithName(loggerName), typesToStream, repositoryType)
 
