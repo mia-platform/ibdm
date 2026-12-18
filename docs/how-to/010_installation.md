@@ -28,8 +28,8 @@ go get -u github.com/mia-platform/ibdm@main
 
 The container image is published as `ghcr.io/mia-platform/ibdm` and `docker.io/miaplatform/ibdm`,
 tagged with the release version. The image holds the `ibdm` binary in `/usr/local/bin` and runs as
-the user `1000`: name the `ibdm` command explicitly when you start a container, and give the user
-`1000` read access to every file you mount.
+the user `1000`, with `ibdm` as its entrypoint: the arguments you give the container are the arguments
+of `ibdm`. Give the user `1000` read access to every file you mount.
 
 ### Docker
 
@@ -41,7 +41,7 @@ docker run --rm \
   --volume "$PWD/config.json:/etc/ibdm/config.json:ro" \
   --env GITLAB_TOKEN \
   ghcr.io/mia-platform/ibdm:<version> \
-  ibdm sync --config /etc/ibdm/config.json
+  sync --config /etc/ibdm/config.json
 ```
 
 The `--env GITLAB_TOKEN` option copies the variable from your shell into the container, where the
@@ -114,7 +114,6 @@ spec:
           containers:
             - name: ibdm
               image: ghcr.io/mia-platform/ibdm:<version>
-              command: ["ibdm"]
               args: ["sync", "--config", "/etc/ibdm/config.json"]
               env:
                 - name: GITLAB_TOKEN

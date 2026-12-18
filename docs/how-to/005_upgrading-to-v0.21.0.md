@@ -114,7 +114,7 @@ docker run --rm \
   -v "$PWD/private-key.pem:/keys/private-key.pem:ro" \
   -v "$PWD/mappings:/mappings:ro" \
   ghcr.io/mia-platform/ibdm:v0.21.0 \
-  ibdm sync
+  sync
 ```
 
 `GITHUB_URL` was not set, so the document sets no `base-url` either: both default to GitHub.com.
@@ -342,6 +342,12 @@ keep them: see [Variables Still Read](#variables-still-read).
 ## Behaviour Changes
 
 Copying every variable into its field gives the same run, except for the changes below.
+
+### Container Image
+
+- **`ibdm` is the entrypoint of the image.** The arguments given to the container are the arguments
+  of `ibdm`: `docker run <image> sync`, or `args: ["sync"]` in Kubernetes, without naming `ibdm`.
+  A `command: ["ibdm"]` that names it explicitly keeps working.
 
 ### Every Integration
 
