@@ -493,9 +493,9 @@ Copying every variable into its field gives the same run, except for the changes
 
 v0.21.0 also fixes internal mappings. These change what the Catalog receives for some items.
 
-**Breaking**: the values marked below change type in the items of the `azure` and `sysdig`
-integrations. Check the consumers of those items, such as queries, dashboards and policies, before
-upgrading.
+**Breaking**: the values marked below change type in the items of the `azure`, `bitbucket` and
+`sysdig` integrations, and the compute instances of the `gcp` integration move to another item type.
+Check the consumers of those items, such as queries, dashboards and policies, before upgrading.
 
 Values that read as another YAML type, such as a version `2` or `1.10`, a ref `2024-01-01` or a name
 `true`, are now kept as the strings the source returns, instead of becoming a number, a timestamp or a
@@ -513,10 +513,12 @@ boolean. Only the items holding such values change.
 | `azure-devops` | `teams` | The team name, in `name` and in the title, and `projectName` are kept whole when they hold `:`, `#` or a leading bracket, instead of failing or being cut, and stay strings when they read as a number or a boolean. |
 | `bitbucket` | `pipelines` | Pipelines of pull requests and commits are rendered, with an empty target ref, instead of failing. |
 | `bitbucket` | `pipelines` | `targetRef` stays a string when the ref reads as a number, a date or a boolean. |
+| `bitbucket` | `pipelines` | **Breaking**: `durationInSeconds` and `buildSecondsUsed` are the numbers Bitbucket returns, `0` included, or `null` when Bitbucket returns none, such as for a pipeline still running, instead of an empty string. |
 | `bitbucket` | `repositories` | A repository taken from a webhook payload, when the API call fails, is rendered with an empty slug and empty dates until the next sync, instead of failing. A description is always a string, `""` when missing, and is kept whole when it looks like YAML. |
 | `bitbucket` | `repositories` | `projectName` and `workspaceName` are kept whole when they hold `:`, `#` or a leading bracket, instead of failing or being cut, and stay strings when they read as a number or a boolean. |
 | `console` | `custom-resources` | A custom resource without `meta` has an empty `kind` and `apiVersion`, instead of `null`. |
 | `console` | `projects` | The project name, in `name` and in the title, is kept whole when it holds `:`, `#` or a leading bracket, instead of failing or being cut, and stays a string when it reads as a number or a boolean. |
+| `gcp` | `computeinstances` | **Breaking**: the items have the item family `computeinstances`, the compute instance item type of the Catalog, instead of `virtualmachines`. No Catalog item type matched `virtualmachines` in the `gcp.mia-platform.eu/v1` group, so these items did not reach the Catalog before: they are created by the first sync after the upgrade. |
 | `gcp` | `folders` | `displayName` is kept whole when it holds `:`, `#` or a leading bracket, instead of failing or being cut, and stays a string when it reads as a number or a boolean. |
 | `github` | `repositories` | A missing description is `""` instead of the text `<no value>`, and a description with `:`, `#` or a leading bracket is kept whole instead of being cut or failing. |
 | `github` | `workflowruns` | The workflow name, in `name` and in the title, is kept whole when it holds `:`, `#`, a double quote or a leading bracket, instead of failing or being cut, and `name` stays a string when it reads as a number or a boolean. A null `name` or `headBranch` is `""`, instead of the text `<no value>`. `headBranch` and `headSha` stay strings when they read as a number, a date or a boolean. |
@@ -528,6 +530,7 @@ boolean. Only the items holding such values change.
 | `sysdig` | `vulnerabilities` | The items of the webhook have `hasExploit` `true` or `false`, read from the exploit flag of the scan result, instead of an empty value. |
 | `sysdig` | `vulnerabilities` | **Breaking**: the items of the webhook have `hasFix` `true` or `false`, instead of an empty string: `true` when the scan result names a version that fixes the vulnerability. A vulnerability without `hasFix`, or with a null one, gets it the same way; a `hasFix` the vulnerability carries is kept. |
 | `sysdig` | `vulnerabilities` | `fixedInVersion`, `suggestedFix`, `packageVersion`, `hash` and `globalId` stay strings when they read as a number, a date or a boolean. A null `packageVersion`, `hash` or `globalId` is `""`, instead of the text `<no value>`. |
+| `sysdig` | `vulnerabilities` | **Breaking**: `inUse` and `knownRansomwareCampaignUse` are the values Sysdig returns, or `null` when it returns none or a null, instead of an empty string or the text `<no value>`. The items of the webhook have both `null`. |
 
 ## Variables Still Read
 
