@@ -493,23 +493,41 @@ Copying every variable into its field gives the same run, except for the changes
 
 v0.21.0 also fixes internal mappings. These change what the Catalog receives for some items.
 
-**Breaking**: the values marked below change type in the items of the `azure` integration. Check
-the consumers of those items, such as queries, dashboards and policies, before upgrading.
+**Breaking**: the values marked below change type in the items of the `azure` and `sysdig`
+integrations. Check the consumers of those items, such as queries, dashboards and policies, before
+upgrading.
+
+Values that read as another YAML type, such as a version `2` or `1.10`, a ref `2024-01-01` or a name
+`true`, are now kept as the strings the source returns, instead of becoming a number, a timestamp or a
+boolean. Only the items holding such values change.
 
 | Integration | Mapping | Change |
 | --- | --- | --- |
 | `azure` | `apim_services` | **Breaking**: `apiVersionConstraintMinApiVersion` is the date string Azure returns, instead of a timestamp. |
 | `azure` | `apim_services` | **Breaking**: an empty `developerPortalUrl`, `gatewayRegionalUrl`, `managementApiUrl` or `scmUrl` is an empty string, instead of `null`. |
+| `azure` | `apim_services` | `publisherName` is kept whole when it holds `:`, `#` or a leading bracket, instead of failing or being cut, and stays a string when it reads as a number or a boolean. |
 | `azure` | `postgresqldbs` | **Breaking**: `version` and `minorVersion` are strings, instead of numbers. |
 | `azure` | `virtualmachines` | A virtual machine without an image reference has an empty `osVersion`, instead of `null`. |
 | `azure` | `virtualnetworks` | A subnet with several address prefixes, such as a dual-stack subnet, no longer fails the item of its network: its `addressPrefix` is empty and its prefixes are listed in a new `addressPrefixes` key. |
 | `azure-devops` | `gitrepositories` | A `git.repo.deleted` event carrying only the repository ID deletes the item, instead of failing. |
+| `azure-devops` | `teams` | The team name, in `name` and in the title, and `projectName` are kept whole when they hold `:`, `#` or a leading bracket, instead of failing or being cut, and stay strings when they read as a number or a boolean. |
 | `bitbucket` | `pipelines` | Pipelines of pull requests and commits are rendered, with an empty target ref, instead of failing. |
+| `bitbucket` | `pipelines` | `targetRef` stays a string when the ref reads as a number, a date or a boolean. |
 | `bitbucket` | `repositories` | A repository taken from a webhook payload, when the API call fails, is rendered with an empty slug and empty dates until the next sync, instead of failing. A description is always a string, `""` when missing, and is kept whole when it looks like YAML. |
+| `bitbucket` | `repositories` | `projectName` and `workspaceName` are kept whole when they hold `:`, `#` or a leading bracket, instead of failing or being cut, and stay strings when they read as a number or a boolean. |
 | `console` | `custom-resources` | A custom resource without `meta` has an empty `kind` and `apiVersion`, instead of `null`. |
+| `console` | `projects` | The project name, in `name` and in the title, is kept whole when it holds `:`, `#` or a leading bracket, instead of failing or being cut, and stays a string when it reads as a number or a boolean. |
+| `gcp` | `folders` | `displayName` is kept whole when it holds `:`, `#` or a leading bracket, instead of failing or being cut, and stays a string when it reads as a number or a boolean. |
 | `github` | `repositories` | A missing description is `""` instead of the text `<no value>`, and a description with `:`, `#` or a leading bracket is kept whole instead of being cut or failing. |
+| `github` | `workflowruns` | The workflow name, in `name` and in the title, is kept whole when it holds `:`, `#`, a double quote or a leading bracket, instead of failing or being cut, and `name` stays a string when it reads as a number or a boolean. A null `name` or `headBranch` is `""`, instead of the text `<no value>`. `headBranch` and `headSha` stay strings when they read as a number, a date or a boolean. |
+| `gitlab` | `accesstokens` | The token name, in `name` and in the title, and its description are kept whole when they hold `:`, `#` or a leading bracket, instead of failing or being cut, and stay strings when they read as a number or a boolean. |
+| `gitlab` | `pipelines` | A missing `created_at`, `finished_at`, `ref`, `sha`, `source` or `status` is `""`, instead of `null`, and the null `finished_at` of a pipeline still running is `""`, instead of the text `<no value>`. Dates that are present are unchanged. `ref` and `sha` stay strings when they read as a number, a date or a boolean. |
+| `gitlab` | `projects` | A description is kept whole when it holds `:`, `#` or a leading bracket, instead of failing or being cut, and stays a string when it reads as a number or a boolean. |
 | `nexus` | `dockerimages` | An image without tags has `tags: []`, instead of `null`. |
+| `nexus` | `dockerimages` | `version` stays a string when the tag reads as a number, a date or a boolean, such as `2` or `1.10`. A component read without `repository` or `format` has them `""`, instead of the text `<no value>`. |
 | `sysdig` | `vulnerabilities` | The items of the webhook have `hasExploit` `true` or `false`, read from the exploit flag of the scan result, instead of an empty value. |
+| `sysdig` | `vulnerabilities` | **Breaking**: the items of the webhook have `hasFix` `true` or `false`, instead of an empty string: `true` when the scan result names a version that fixes the vulnerability. A vulnerability without `hasFix`, or with a null one, gets it the same way; a `hasFix` the vulnerability carries is kept. |
+| `sysdig` | `vulnerabilities` | `fixedInVersion`, `suggestedFix`, `packageVersion`, `hash` and `globalId` stay strings when they read as a number, a date or a boolean. A null `packageVersion`, `hash` or `globalId` is `""`, instead of the text `<no value>`. |
 
 ## Variables Still Read
 
