@@ -250,6 +250,42 @@ func TestDockerImagesMapping(t *testing.T) {
 		assert.Empty(t, extras)
 	})
 
+	t.Run("a version that reads as another yaml type stays a string", func(t *testing.T) {
+		t.Parallel()
+
+		for _, version := range []string{"1.10", "2", "2024-01-01", "true"} {
+			t.Run(version, func(t *testing.T) {
+				t.Parallel()
+
+				component := testComponent(t)
+				component["version"] = version
+				src := fixtureSource(t, component)
+
+				output, _, err := m.ApplyTemplates(syncOne(t, src).Values, mapper.ParentItemInfo{})
+				require.NoError(t, err)
+				assert.Equal(t, imageIdentifier(src.api.URLHost, "my-org/my-service", version), output.Identifier)
+				assert.Equal(t, map[string]any{"title": src.api.URLHost + "/my-org/my-service:" + version}, output.Metadata)
+				assert.Equal(t, version, output.Spec["version"])
+			})
+		}
+	})
+
+	t.Run("a component read without repository and format renders them as empty strings", func(t *testing.T) {
+		t.Parallel()
+
+		component := testComponent(t)
+		component["repository"] = nil
+		delete(component, "format")
+		src := fixtureSource(t, component)
+
+		output, _, err := m.ApplyTemplates(processEvent(t, src, actionUpdated).Values, mapper.ParentItemInfo{})
+		require.NoError(t, err)
+		for _, field := range []string{"repository", "format"} {
+			assert.IsType(t, "", output.Spec[field], field)
+			assert.Empty(t, output.Spec[field], field)
+		}
+	})
+
 	t.Run("optional asset fields missing fall back", func(t *testing.T) {
 		t.Parallel()
 
