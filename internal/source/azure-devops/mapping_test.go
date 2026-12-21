@@ -308,4 +308,25 @@ func TestTeamsMapping(t *testing.T) {
 		assert.Equal(t, sha256Hex(testTeamURL), output.Identifier)
 		assert.Empty(t, output.Spec["description"])
 	})
+
+	t.Run("a team and a project name carrying yaml syntax stay one string", func(t *testing.T) {
+		t.Parallel()
+
+		for _, name := range []string{"Payments: core", "[legacy] team", "Team # old", "true", "1.10"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				team := decodeObject(t, testTeamJSON)
+				team["name"] = name
+				team["projectName"] = name
+
+				output, _, err := m.ApplyTemplates(syncOne(t, teamType, team).Values, mapper.ParentItemInfo{})
+				require.NoError(t, err)
+				assert.Equal(t, sha256Hex(testTeamURL), output.Identifier)
+				assert.Equal(t, map[string]any{"title": name}, output.Metadata)
+				assert.Equal(t, name, output.Spec["name"])
+				assert.Equal(t, name, output.Spec["projectName"])
+			})
+		}
+	})
 }

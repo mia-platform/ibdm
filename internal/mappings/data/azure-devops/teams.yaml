@@ -5,8 +5,8 @@ syncable: true
 mappings:
   identifier: "{{ .url | sha256sum }}"
   metadata:
-    title: "{{ .name }}"
+    title: '{{ .name | quote }}'
   spec:
-    name: "{{ .name }}"
-    projectName: "{{ .projectName }}"
+    name: '{{ .name | quote }}'
+    projectName: '{{ .projectName | quote }}'
     description: "{{ get \"description\" . \"\" | quote }}"
