@@ -282,6 +282,26 @@ func TestRepositoriesMapping(t *testing.T) {
 		}
 	})
 
+	t.Run("a project and a workspace name carrying yaml syntax stay one string", func(t *testing.T) {
+		t.Parallel()
+
+		for _, name := range []string{"Payments: core", "[legacy] apps", "Apps # old", "true", "1.10"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				repository := decodeObject(t, testRepositoryJSON)
+				repository["project"].(map[string]any)["name"] = name
+				repository["workspace"].(map[string]any)["name"] = name
+
+				output, _, err := m.ApplyTemplates(syncOne(t, fixtureClient(t, repository), repositoryType).Values, mapper.ParentItemInfo{})
+				require.NoError(t, err)
+				assert.Equal(t, expected.Identifier, output.Identifier)
+				assert.Equal(t, name, output.Spec["projectName"])
+				assert.Equal(t, name, output.Spec["workspaceName"])
+			})
+		}
+	})
+
 	t.Run("optional fields missing or null fall back", func(t *testing.T) {
 		t.Parallel()
 
@@ -298,6 +318,7 @@ func TestRepositoriesMapping(t *testing.T) {
 
 		assert.Equal(t, expected.Identifier, output.Identifier)
 		for _, field := range []string{"description", "language", "defaultBranch", "projectName", "workspaceName"} {
+			assert.IsType(t, "", output.Spec[field], field)
 			assert.Empty(t, output.Spec[field], field)
 		}
 	})
@@ -380,6 +401,24 @@ func TestPipelinesMapping(t *testing.T) {
 		output, _, err := m.ApplyTemplates(syncPipeline(t, pipeline).Values, mapper.ParentItemInfo{})
 		require.NoError(t, err)
 		assert.Empty(t, output.Spec["targetRef"])
+	})
+
+	t.Run("a target ref that reads as another yaml type stays a string", func(t *testing.T) {
+		t.Parallel()
+
+		for _, ref := range []string{"1.10", "2024-01-01", "true", "2"} {
+			t.Run(ref, func(t *testing.T) {
+				t.Parallel()
+
+				pipeline := decodeObject(t, testPipelineJSON)
+				pipeline["target"].(map[string]any)["ref_name"] = ref
+
+				output, _, err := m.ApplyTemplates(syncPipeline(t, pipeline).Values, mapper.ParentItemInfo{})
+				require.NoError(t, err)
+				assert.Equal(t, expectedIdentifier, output.Identifier)
+				assert.Equal(t, ref, output.Spec["targetRef"])
+			})
+		}
 	})
 
 	t.Run("a pipeline of a pull request or a commit has no target ref", func(t *testing.T) {

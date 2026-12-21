@@ -31,8 +31,8 @@ mappings:
       {{ $u := (get "updated_on" .repository "") -}}
       {{- if $u -}}{{- .repository.updated_on -}}{{- else -}}{{- "" | quote -}}{{- end }}
     projectName: |-
-      {{ $p := (get "project" .repository "") -}}
-      {{- if $p -}}{{- .repository.project.name -}}{{- else -}}{{- "" | quote -}}{{- end }}
+      {{ $p := (or (get "project" .repository (object)) (object)) -}}
+      {{- or (get "name" $p "") "" | quote }}
     workspaceName: |-
-      {{ $w := (get "workspace" .repository "") -}}
-      {{- if $w -}}{{- .repository.workspace.name -}}{{- else -}}{{- "" | quote -}}{{- end }}
+      {{ $w := (or (get "workspace" .repository (object)) (object)) -}}
+      {{- or (get "name" $w "") "" | quote }}

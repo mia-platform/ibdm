@@ -30,8 +30,7 @@ mappings:
       {{- if $d -}}{{- .pipeline.build_seconds_used -}}{{- else -}}{{- "" | quote -}}{{- end }}
     targetRef: |-
       {{ $t := (or (get "target" .pipeline (object)) (object)) -}}
-      {{- $r := (get "ref_name" $t "") -}}
-      {{- if $r -}}{{- .pipeline.target.ref_name -}}{{- else -}}{{- "" | quote -}}{{- end }}
+      {{- or (get "ref_name" $t "") "" | quote }}
     repositoryFullName: "{{ .repository.full_name }}"
     repositoryHtmlUrl: "{{ .repository.links.html.href }}"
   extra:
