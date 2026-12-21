@@ -387,8 +387,50 @@ func TestPipelinesMapping(t *testing.T) {
 
 		assert.Equal(t, expectedIdentifier, output.Identifier)
 		assert.Equal(t, "IN_PROGRESS", output.Spec["state"])
-		for _, field := range []string{"result", "completedOn", "durationInSeconds", "buildSecondsUsed"} {
+		for _, field := range []string{"result", "completedOn"} {
 			assert.Empty(t, output.Spec[field], field)
+		}
+		for _, field := range []string{"durationInSeconds", "buildSecondsUsed"} {
+			assert.Contains(t, output.Spec, field)
+			assert.Nil(t, output.Spec[field], field)
+		}
+	})
+
+	t.Run("the durations are numbers, zero included, or null", func(t *testing.T) {
+		t.Parallel()
+
+		testCases := map[string]struct {
+			value    any
+			omit     bool
+			expected any
+		}{
+			"present":    {value: 42, expected: 42},
+			"zero":       {value: 0, expected: 0},
+			"missing":    {omit: true, expected: nil},
+			"null value": {value: nil, expected: nil},
+		}
+
+		for name, testCase := range testCases {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				pipeline := decodeObject(t, testPipelineJSON)
+				for _, key := range []string{"duration_in_seconds", "build_seconds_used"} {
+					if testCase.omit {
+						delete(pipeline, key)
+						continue
+					}
+					pipeline[key] = testCase.value
+				}
+
+				output, _, err := m.ApplyTemplates(syncPipeline(t, pipeline).Values, mapper.ParentItemInfo{})
+				require.NoError(t, err)
+				for _, field := range []string{"durationInSeconds", "buildSecondsUsed"} {
+					require.Contains(t, output.Spec, field)
+					assert.IsType(t, testCase.expected, output.Spec[field], field)
+					assert.Equal(t, testCase.expected, output.Spec[field], field)
+				}
+			})
 		}
 	})
 

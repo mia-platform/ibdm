@@ -22,12 +22,8 @@ mappings:
     completedOn: |-
       {{ $c := (get "completed_on" .pipeline "") -}}
       {{- if $c -}}{{- .pipeline.completed_on -}}{{- else -}}{{- "" | quote -}}{{- end }}
-    durationInSeconds: |-
-      {{ $d := (get "duration_in_seconds" .pipeline "") -}}
-      {{- if $d -}}{{- .pipeline.duration_in_seconds -}}{{- else -}}{{- "" | quote -}}{{- end }}
-    buildSecondsUsed: |-
-      {{ $d := (get "build_seconds_used" .pipeline "") -}}
-      {{- if $d -}}{{- .pipeline.build_seconds_used -}}{{- else -}}{{- "" | quote -}}{{- end }}
+    durationInSeconds: '{{ get "duration_in_seconds" .pipeline nil | toJSON }}'
+    buildSecondsUsed: '{{ get "build_seconds_used" .pipeline nil | toJSON }}'
     targetRef: |-
       {{ $t := (or (get "target" .pipeline (object)) (object)) -}}
       {{- or (get "ref_name" $t "") "" | quote }}
