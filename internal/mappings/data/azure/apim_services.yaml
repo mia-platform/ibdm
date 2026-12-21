@@ -61,7 +61,7 @@ mappings:
     publicIPAddresses: "{{ .properties.publicIPAddresses | toJSON }}"
     publicNetworkAccess: "{{ .properties.publicNetworkAccess }}"
     publisherEmail: "{{ .properties.publisherEmail }}"
-    publisherName: "{{ .properties.publisherName }}"
+    publisherName: '{{ .properties.publisherName | quote }}'
     scmUrl: "{{ .properties.scmUrl | quote }}"
     tags: |-
       {{ $tags := (get "tags" . "") -}}

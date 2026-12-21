@@ -4,10 +4,15 @@
 package azure
 
 import (
+	"io"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/mapper"
+	"github.com/mia-platform/ibdm/internal/source"
 )
 
 func TestStorageAccountsMapping(t *testing.T) {
@@ -196,6 +201,29 @@ func TestAPIManagementServicesMapping(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestAPIManagementServicesMappingPublisherName(t *testing.T) {
+	t.Parallel()
+
+	m, mapping := loadAzureMapper(t, "apim_services")
+
+	for _, publisherName := range []string{"Payments: core", "[legacy] team", "Team # old", "true", "1.10"} {
+		t.Run(publisherName, func(t *testing.T) {
+			t.Parallel()
+
+			values := readAzureFixture(t, "apim-service.json")
+			values["properties"].(map[string]any)["publisherName"] = publisherName
+			normalizeResourceValues(logger.NewLogger(io.Discard), values, mapping.Type)
+			data := resourceDataToEmit(mapping.Type, values, configuredTypes(mapping.Type), source.DataOperationUpsert, time.Time{})
+			require.Len(t, data, 1)
+
+			output, _, err := m.ApplyTemplates(data[0].Values, mapper.ParentItemInfo{})
+			require.NoError(t, err)
+			require.Equal(t, azureHash(normalizedResourceID("Microsoft.ApiManagement/service", "my-apim")), output.Identifier)
+			require.Equal(t, publisherName, output.Spec["publisherName"])
+		})
+	}
 }
 
 func TestNotificationHubsNamespacesMapping(t *testing.T) {
