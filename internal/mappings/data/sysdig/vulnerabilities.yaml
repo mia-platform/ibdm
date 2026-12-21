@@ -34,8 +34,8 @@ mappings:
         {{- and (isString $fixedInVersion) (ne $fixedInVersion "") -}}
       {{- end }}
     hash: '{{ or (get "hash" .vuln "") "" | quote }}'
-    inUse: "{{ get \"inUse\" .vuln (\"\" | quote) }}"
-    knownRansomwareCampaignUse: "{{ get \"knownRansomwareCampaignUse\" .vuln (\"\" | quote) }}"
+    inUse: '{{ get "inUse" .vuln nil | toJSON }}'
+    knownRansomwareCampaignUse: '{{ get "knownRansomwareCampaignUse" .vuln nil | toJSON }}'
     lastModified: "{{ get \"lastModified\" .vuln (\"\" | quote) }}"
     name: "{{ .vuln.name }}"
     namespace: "{{ get \"namespace\" .vuln (list) | toJSON }}"

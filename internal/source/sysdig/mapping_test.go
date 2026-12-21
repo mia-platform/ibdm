@@ -241,8 +241,8 @@ func TestVulnerabilitiesMappingSync(t *testing.T) {
 				"hasExploit":                 "",
 				"hasFix":                     false,
 				"hash":                       "",
-				"inUse":                      "",
-				"knownRansomwareCampaignUse": "",
+				"inUse":                      nil,
+				"knownRansomwareCampaignUse": nil,
 				"namespace":                  []any{},
 				"packageInfo":                "",
 				"packageName":                "",
@@ -408,4 +408,63 @@ func TestVulnerabilitiesMappingNullValues(t *testing.T) {
 	}
 	// the hasFix the item carries is kept, whatever fixedInVersion holds
 	require.Equal(t, true, output.Spec["hasFix"])
+}
+
+// booleanFlagFields are the vulnerability fields the mapping renders as a boolean or null.
+var booleanFlagFields = []string{"inUse", "knownRansomwareCampaignUse"}
+
+func TestVulnerabilitiesMappingBooleanFlags(t *testing.T) {
+	t.Parallel()
+
+	m := loadVulnerabilitiesMapper(t)
+
+	testCases := map[string]struct {
+		value    any
+		omit     bool
+		expected any
+	}{
+		"true":       {value: true, expected: true},
+		"false":      {value: false, expected: false},
+		"missing":    {omit: true, expected: nil},
+		"null value": {value: nil, expected: nil},
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			item := syncedVulnerabilities(t)[0]
+			vulnerability, ok := item["vuln"].(map[string]any)
+			require.True(t, ok)
+			for _, field := range booleanFlagFields {
+				if test.omit {
+					delete(vulnerability, field)
+					continue
+				}
+				vulnerability[field] = test.value
+			}
+
+			output, _, err := m.ApplyTemplates(item, mapper.ParentItemInfo{})
+			require.NoError(t, err)
+			for _, field := range booleanFlagFields {
+				require.Contains(t, output.Spec, field)
+				assert.IsType(t, test.expected, output.Spec[field], field)
+				assert.Equal(t, test.expected, output.Spec[field], field)
+			}
+		})
+	}
+
+	t.Run("a webhook scan result carries neither flag", func(t *testing.T) {
+		t.Parallel()
+
+		data := streamedVulnerabilities(t, "3.0.14")
+		require.Len(t, data, 1)
+
+		output, _, err := m.ApplyTemplates(data[0].Values, mapper.ParentItemInfo{})
+		require.NoError(t, err)
+		for _, field := range booleanFlagFields {
+			require.Contains(t, output.Spec, field)
+			assert.Nil(t, output.Spec[field], field)
+		}
+	})
 }
