@@ -4,9 +4,13 @@
 package gcp
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/mia-platform/ibdm/internal/mapper"
 	"github.com/mia-platform/ibdm/internal/mappings"
@@ -282,6 +286,49 @@ func TestGCPClusterMapping(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestGCPFolderMapping(t *testing.T) {
+	t.Parallel()
+
+	assertGCPMapping(t, "folders", "cloudresourcemanager.googleapis.com/Folder", "folders", map[string]gcpRenderCase{
+		"active folder": {
+			fixture:            "folder.yaml",
+			expectedIdentifier: "folders-123456789012",
+			expectedTitle:      "folders/123456789012",
+			expectedSpec: map[string]any{
+				"name":        "folders/123456789012",
+				"displayName": "Platform",
+				"parent":      "organizations/987654321098",
+				"state":       "active",
+				"createTime":  time.Date(2024, time.May, 2, 10, 0, 0, 0, time.UTC),
+				"labels":      map[string]any{"owner": "platform"},
+			},
+		},
+	})
+}
+
+func TestGCPFolderMappingDisplayName(t *testing.T) {
+	t.Parallel()
+
+	m, _ := loadGCPMapper(t, "folders")
+	content, err := os.ReadFile(filepath.Join(gcpFixturesDir, "folder.yaml"))
+	require.NoError(t, err)
+
+	for _, displayName := range []string{"Payments: core", "[legacy] apps", "Apps # old", "true", "2024"} {
+		t.Run(displayName, func(t *testing.T) {
+			t.Parallel()
+
+			var fixture map[string]any
+			require.NoError(t, yaml.Unmarshal(content, &fixture))
+			fixture["resource"].(map[string]any)["data"].(map[string]any)["displayName"] = displayName
+
+			output, _, err := m.ApplyTemplates(assetValues(t, fixture), mapper.ParentItemInfo{})
+			require.NoError(t, err)
+			require.Equal(t, "folders-123456789012", output.Identifier)
+			require.Equal(t, displayName, output.Spec["displayName"])
+		})
+	}
 }
 
 // TestGCPRelationshipIdentifiersOnSparsePayloads guards the delete path: createIf is not evaluated on a

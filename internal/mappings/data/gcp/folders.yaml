@@ -11,7 +11,7 @@ mappings:
     title: "{{ .resource.data.name }}"
   spec:
     name: "{{ .resource.data.name }}"
-    displayName: "{{ .resource.data.displayName }}"
+    displayName: '{{ .resource.data.displayName | quote }}'
     parent: "{{ .resource.data.parent }}"
     state: "{{ .resource.data.lifecycleState | lower }}"
     createTime: "{{ .resource.data.createTime }}"
