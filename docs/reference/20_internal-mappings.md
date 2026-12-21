@@ -65,7 +65,7 @@ starting point for your own external mappings.
 | `addresses` | `compute.googleapis.com/Address` | `gcp.mia-platform.eu/v1` `addresses` | — |
 | `buckets` | `storage.googleapis.com/Bucket` | `gcp.mia-platform.eu/v1` `buckets` | — |
 | `clusters` | `container.googleapis.com/Cluster` | `gcp.mia-platform.eu/v1` `clusters` | — |
-| `computeinstances` | `compute.googleapis.com/Instance` | `gcp.mia-platform.eu/v1` `virtualmachines` | — |
+| `computeinstances` | `compute.googleapis.com/Instance` | `gcp.mia-platform.eu/v1` `computeinstances` | — |
 | `disks` | `compute.googleapis.com/Disk` | `gcp.mia-platform.eu/v1` `disks` | — |
 | `dnsrecordsets` | `dns.googleapis.com/ResourceRecordSet` | `gcp.mia-platform.eu/v1` `dnsrecordsets` | — |
 | `dnszones` | `dns.googleapis.com/ManagedZone` | `gcp.mia-platform.eu/v1` `dnszones` | — |
