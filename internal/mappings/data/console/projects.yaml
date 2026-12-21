@@ -6,7 +6,7 @@ mappings:
   identifier: |-
     {{ printf "%s" .project._id }}
   metadata:
-    title: "{{ printf \"%s\" .project.name }}"
+    title: '{{ .project.name | quote }}'
     owner: |-
       {{ $info := (get "info" .project (object)) -}}
       {{- $teamContact := (get "teamContact" $info nil) -}}
@@ -21,7 +21,7 @@ mappings:
     projectId: "{{ .project.projectId }}"
     tenantId: "{{ .project.tenantId }}"
     tenantName: "{{ get \"tenantName\" .project \"\" | quote }}"
-    name: "{{ .project.name }}"
+    name: '{{ .project.name | quote }}'
     repository: "{{ .project.repository | toJSON }}"
     repositoryUrl: "{{ get \"repositoryUrl\" .project \"\" | quote }}"
     availableNamespaces: "{{ get \"availableNamespaces\" .project (list) | toJSON }}"

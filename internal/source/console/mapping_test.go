@@ -256,6 +256,24 @@ func TestProjectsMapping(t *testing.T) {
 		// without lastUpdate the mapping stamps the time of the rendering
 		require.IsType(t, time.Time{}, lastUpdate)
 	})
+
+	t.Run("a name carrying yaml syntax stays one string, in the title too", func(t *testing.T) {
+		t.Parallel()
+
+		for _, name := range []string{"Payments: core", "[legacy] portal", "Portal # old", "true", "1.10"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				project := decodeConsoleObject(t, mappingProject)
+				project["name"] = name
+				output, _, err := m.ApplyTemplates(createProjectData(project, testTime, source.DataOperationUpsert).Values, mapper.ParentItemInfo{})
+				require.NoError(t, err)
+				require.Equal(t, mappingProjectID, output.Identifier)
+				require.Equal(t, map[string]any{"title": name, "owner": teamOwner()}, output.Metadata)
+				require.Equal(t, name, output.Spec["name"])
+			})
+		}
+	})
 }
 
 // projectEvent runs a Console project event through the webhook event handler and returns the
