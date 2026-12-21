@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,10 +31,13 @@ func TestConfigFromDocument(t *testing.T) {
 	t.Parallel()
 
 	caCert := testCACert(t)
-	kubeconfigFile := filepath.Join(t.TempDir(), "kubeconfig")
+	dir := t.TempDir()
+	kubeconfigFile := filepath.Join(dir, "kubeconfig")
 	require.NoError(t, os.WriteFile(kubeconfigFile, []byte(kubeconfigWithUser("first", tokenUser)), 0o600))
 	kubeconfigFileJSON, err := json.Marshal(kubeconfigFile)
 	require.NoError(t, err)
+	caCertFile := filepath.Join(dir, "ca.crt")
+	require.NoError(t, os.WriteFile(caCertFile, []byte(caCert), 0o600))
 
 	testCases := map[string]struct {
 		document            string
@@ -51,12 +55,19 @@ func TestConfigFromDocument(t *testing.T) {
 		},
 		"service-account-token with every parameter": {
 			document: `{"connection": {"authMethod": "service-account-token",
-				"parameters": {"api-server": "https://k8s.example.com/", "ca-cert": ` + jsonString(t, caCert) + `, "cluster-name": "` + testClusterName + `"},
-				"secrets": {"bearer-token": "` + testBearerToken + `"}}}`,
+				"parameters": {"api-server": "https://k8s.example.com/", "cluster-name": "` + testClusterName + `"},
+				"secrets": {"bearer-token": "` + testBearerToken + `", "ca-cert": ` + jsonString(t, caCert) + `}}}`,
 			expectedHost:        "https://k8s.example.com/",
 			expectedToken:       testBearerToken,
 			expectedCAData:      []byte(caCert),
 			expectedClusterName: testClusterName,
+		},
+		"service-account-token with the certificate authority from a file": {
+			document: `{"connection": {"authMethod": "service-account-token", "parameters": {"api-server": "https://k8s.example.com:6443"},
+				"secrets": {"bearer-token": "` + testBearerToken + `", "ca-cert": {"type": "file", "path": ` + jsonString(t, caCertFile) + `}}}}`,
+			expectedHost:   "https://k8s.example.com:6443",
+			expectedToken:  testBearerToken,
+			expectedCAData: []byte(strings.TrimSuffix(caCert, "\n")),
 		},
 		"service-account-token without verification": {
 			document: `{"connection": {"authMethod": "service-account-token",
@@ -212,25 +223,34 @@ contexts:
 			cfg: func(t *testing.T) Config {
 				t.Helper()
 				cfg := tokenConfig(t, "https://k8s.example.com")
-				cfg.Connection.Parameters.CACert = base64.StdEncoding.EncodeToString([]byte(caCert))
+				cfg.Connection.Secrets.CACert = secretRef(t, base64.StdEncoding.EncodeToString([]byte(caCert)))
 				return cfg
 			},
-			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/ca-cert", Message: "must hold a PEM certificate"}},
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/secrets/ca-cert", Message: "must hold a PEM certificate"}},
+		},
+		"ca cert that is empty": {
+			cfg: func(t *testing.T) Config {
+				t.Helper()
+				cfg := tokenConfig(t, "https://k8s.example.com")
+				cfg.Connection.Secrets.CACert = secretRef(t, "")
+				return cfg
+			},
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/secrets/ca-cert", Message: "must hold a PEM certificate"}},
 		},
 		"ca cert with a PEM block that is not a certificate": {
 			cfg: func(t *testing.T) Config {
 				t.Helper()
 				cfg := tokenConfig(t, "https://k8s.example.com")
-				cfg.Connection.Parameters.CACert = notCertificate
+				cfg.Connection.Secrets.CACert = secretRef(t, notCertificate)
 				return cfg
 			},
-			expectedErrors: []settings.FieldError{{Path: "/source/connection/parameters/ca-cert", Message: "must hold a PEM certificate"}},
+			expectedErrors: []settings.FieldError{{Path: "/source/connection/secrets/ca-cert", Message: "must hold a PEM certificate"}},
 		},
 		"ca cert with insecure skip verify": {
 			cfg: func(t *testing.T) Config {
 				t.Helper()
 				cfg := tokenConfig(t, "https://k8s.example.com")
-				cfg.Connection.Parameters.CACert = caCert
+				cfg.Connection.Secrets.CACert = secretRef(t, caCert)
 				cfg.Connection.Parameters.InsecureSkipVerify = true
 				return cfg
 			},
@@ -250,16 +270,16 @@ contexts:
 				t.Helper()
 				cfg := kubeconfigConfig(t, testKubeconfig, "")
 				cfg.Connection.Parameters.APIServer = "https://k8s.example.com"
-				cfg.Connection.Parameters.CACert = caCert
 				cfg.Connection.Parameters.InsecureSkipVerify = true
 				cfg.Connection.Secrets.BearerToken = secretRef(t, testBearerToken)
+				cfg.Connection.Secrets.CACert = secretRef(t, caCert)
 				return cfg
 			},
 			expectedErrors: []settings.FieldError{
 				{Path: "/source/connection/parameters/api-server", Message: "not allowed"},
-				{Path: "/source/connection/parameters/ca-cert", Message: "not allowed"},
 				{Path: "/source/connection/parameters/insecure-skip-verify", Message: "not allowed"},
 				{Path: "/source/connection/secrets/bearer-token", Message: "not allowed"},
+				{Path: "/source/connection/secrets/ca-cert", Message: "not allowed"},
 			},
 		},
 		"kubeconfig that is not YAML": {

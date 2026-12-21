@@ -84,15 +84,16 @@ The source connects to the cluster with one of three authentication methods, sel
 | `connection.authMethod` | string | | always | `service-account-token`, `kubeconfig` or `in-cluster`. |
 | `connection.parameters.cluster-name` | string | host of the API server | no | Name given to the `cluster` item. For every method. |
 | `connection.parameters.api-server` | URL | | with `service-account-token` | URL of the API server, for example `https://203.0.113.10`. Must be an `http` or `https` URL without user information, query or fragment. It is used as written, and is part of the identifier of every item: see [Cluster Identity](#cluster-identity-and-the-console-link). |
-| `connection.parameters.ca-cert` | string | system trust store | no | The PEM certificate, or bundle of certificates, of the certificate authority of the API server, as text: not base64. `service-account-token` only. |
 | `connection.parameters.insecure-skip-verify` | boolean | `false` | no | Skips the verification of the API server certificate. For local tests only. `service-account-token` only, and not together with `ca-cert`. |
 | `connection.parameters.context` | string | current context | no | Context of the kubeconfig to use. `kubeconfig` only. |
 | `connection.secrets.bearer-token` | secret | | with `service-account-token` | ServiceAccount token used to authenticate. |
+| `connection.secrets.ca-cert` | secret | system trust store | no | The PEM certificate, or bundle of certificates, of the certificate authority of the API server, as text: not base64. Usually a file reference to a mounted `ca.crt`. `service-account-token` only. |
 | `connection.secrets.kubeconfig` | secret | | with `kubeconfig` | The content of a kubeconfig, not its path: usually a file reference. |
 
 A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
 file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
-logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+logs as a warning. `ca-cert` is not secret, but it is written as a secret so that it can be read
+from a mounted file. The `connection` block also accepts `id`, `name`, `title`, `description` and
 `template`, which `ibdm` ignores.
 
 A field of another method is an error. Every request to the API server has a timeout of 30 seconds,
@@ -109,16 +110,19 @@ create the ServiceAccount and read its token and certificate authority.
   "authMethod": "service-account-token",
   "parameters": {
     "api-server": "https://k8s.example.com:6443",
-    "cluster-name": "production",
-    "ca-cert": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"
+    "cluster-name": "production"
   },
   "secrets": {
-    "bearer-token": {"type": "env", "key": "K8S_BEARER_TOKEN"}
+    "bearer-token": {"type": "env", "key": "K8S_BEARER_TOKEN"},
+    "ca-cert": {"type": "file", "path": "/etc/ibdm/secrets/ca.crt"}
   }
 }
 ```
 
-`ca-cert` is the PEM text itself, written as a JSON string, with its line breaks as `\n`.
+The recommended form of `ca-cert` is a reference to the `ca.crt` file of the cluster, mounted in
+the container. `ca-cert` can also be the PEM text itself, written as a JSON string with its line
+breaks as `\n`, such as `"ca-cert": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"`;
+run mode then logs the warning of a secret written as a value.
 
 ### In-Cluster
 
@@ -177,8 +181,8 @@ than to production.
 
 ### Example
 
-A document for a cluster reached with a ServiceAccount token. The certificate authority is
-shortened: write the whole PEM text in its place.
+A document for a cluster reached with a ServiceAccount token. The token and the certificate
+authority are files mounted in the container.
 
 ```json
 {
@@ -189,11 +193,11 @@ shortened: write the whole PEM text in its place.
       "authMethod": "service-account-token",
       "parameters": {
         "api-server": "https://k8s.example.com:6443",
-        "cluster-name": "production",
-        "ca-cert": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"
+        "cluster-name": "production"
       },
       "secrets": {
-        "bearer-token": {"type": "file", "path": "/etc/ibdm/secrets/k8s-token"}
+        "bearer-token": {"type": "file", "path": "/etc/ibdm/secrets/k8s-token"},
+        "ca-cert": {"type": "file", "path": "/etc/ibdm/secrets/ca.crt"}
       }
     }
   },
@@ -300,8 +304,8 @@ address, with:
 # connection.secrets.bearer-token
 kubectl -n default get secret ibdm-k8s-reader-token -o jsonpath='{.data.token}' | base64 -d
 
-# connection.parameters.ca-cert, as a JSON string ready to paste in the document
-kubectl -n default get secret ibdm-k8s-reader-token -o jsonpath='{.data.ca\.crt}' | base64 -d | jq -Rs .
+# connection.secrets.ca-cert, as a PEM file
+kubectl -n default get secret ibdm-k8s-reader-token -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
 
 # connection.parameters.api-server
 kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
@@ -309,7 +313,10 @@ kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
 
 Store the token in a secret manager or in a Kubernetes Secret of the cluster where IBDM runs, and give it to IBDM as an
 environment variable or a mounted file, referenced from `connection.secrets.bearer-token`. Never keep it in a file of a
-repository.
+repository. Mount `ca.crt` next to it and reference it from `connection.secrets.ca-cert`.
+
+> [!NOTE]
+> To write `ca-cert` in the document instead, `jq -Rs . ca.crt` prints the PEM text as a JSON string ready to paste.
 
 The token is read once, when IBDM starts. This is enough for a token that does not expire.
 

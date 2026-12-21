@@ -123,19 +123,19 @@ func TestValidateInCluster(t *testing.T) {
 				t.Helper()
 				cfg := inClusterMethodConfig()
 				cfg.Connection.Parameters.APIServer = "https://k8s.example.com"
-				cfg.Connection.Parameters.CACert = caCert
 				cfg.Connection.Parameters.InsecureSkipVerify = true
 				cfg.Connection.Parameters.Context = testContext
 				cfg.Connection.Secrets.BearerToken = secretRef(t, testBearerToken)
+				cfg.Connection.Secrets.CACert = secretRef(t, caCert)
 				cfg.Connection.Secrets.Kubeconfig = secretRef(t, testKubeconfig)
 				return cfg
 			},
 			expectedErrors: []settings.FieldError{
 				{Path: "/source/connection/parameters/api-server", Message: "not allowed"},
-				{Path: "/source/connection/parameters/ca-cert", Message: "not allowed"},
 				{Path: "/source/connection/parameters/insecure-skip-verify", Message: "not allowed"},
 				{Path: "/source/connection/parameters/context", Message: "not allowed"},
 				{Path: "/source/connection/secrets/bearer-token", Message: "not allowed"},
+				{Path: "/source/connection/secrets/ca-cert", Message: "not allowed"},
 				{Path: "/source/connection/secrets/kubeconfig", Message: "not allowed"},
 			},
 		},
@@ -144,11 +144,13 @@ func TestValidateInCluster(t *testing.T) {
 				t.Helper()
 				cfg := inClusterMethodConfig()
 				cfg.Connection.Secrets.BearerToken = secretRef(t, "")
+				cfg.Connection.Secrets.CACert = secretRef(t, "")
 				cfg.Connection.Secrets.Kubeconfig = secretRef(t, "")
 				return cfg
 			},
 			expectedErrors: []settings.FieldError{
 				{Path: "/source/connection/secrets/bearer-token", Message: "not allowed"},
+				{Path: "/source/connection/secrets/ca-cert", Message: "not allowed"},
 				{Path: "/source/connection/secrets/kubeconfig", Message: "not allowed"},
 			},
 		},

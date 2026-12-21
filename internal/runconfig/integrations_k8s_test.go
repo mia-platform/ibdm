@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -99,25 +100,45 @@ func TestLoadK8sDocument(t *testing.T) {
 
 	caCert := k8sCACert(t)
 	tokenPath := secretFile(t, "token", testTokenValue)
+	caCertPath := secretFile(t, "ca.crt", caCert)
+	encodedCACertPath := secretFile(t, "ca.crt.b64", base64.StdEncoding.EncodeToString([]byte(caCert)))
 	kubeconfigPath := secretFile(t, "kubeconfig", k8sKubeconfig(k8sTokenUser))
 
 	testCases := map[string]struct {
 		connection string
 		check      func(t *testing.T, connection k8s.Connection)
 	}{
-		"service-account-token": {
+		"service-account-token with the certificate authority from a file": {
 			connection: k8sConnection("service-account-token",
-				`{"api-server": "https://k8s.example.com:6443", "ca-cert": `+k8sJSON(t, caCert)+`, "cluster-name": "my-cluster"}`,
-				`{"bearer-token": `+fileSecret(tokenPath)+`}`),
+				`{"api-server": "https://k8s.example.com:6443", "cluster-name": "my-cluster"}`,
+				`{"bearer-token": `+fileSecret(tokenPath)+`, "ca-cert": `+fileSecret(caCertPath)+`}`),
 			check: func(t *testing.T, connection k8s.Connection) {
 				t.Helper()
 				assert.Equal(t, k8s.AuthMethodServiceAccountToken, connection.AuthMethod)
 				assert.Equal(t, "https://k8s.example.com:6443", connection.Parameters.APIServer)
-				assert.Equal(t, caCert, connection.Parameters.CACert)
 				assert.False(t, connection.Parameters.InsecureSkipVerify)
 				assert.Empty(t, connection.Parameters.Context)
 				assert.Equal(t, testTokenValue, connection.Secrets.BearerToken.Read())
+				assert.Equal(t, caCert, connection.Secrets.CACert.Read(), "one trailing newline is removed from the file")
 				assert.True(t, connection.Secrets.Kubeconfig.IsZero())
+			},
+		},
+		"service-account-token with the certificate authority encoded in base64": {
+			connection: k8sConnection("service-account-token",
+				`{"api-server": "https://k8s.example.com:6443", "cluster-name": "my-cluster"}`,
+				`{"bearer-token": `+fileSecret(tokenPath)+`, "ca-cert": {"type": "file", "path": `+k8sJSON(t, encodedCACertPath)+`, "encoding": "base64"}}`),
+			check: func(t *testing.T, connection k8s.Connection) {
+				t.Helper()
+				assert.Equal(t, caCert, connection.Secrets.CACert.Read())
+			},
+		},
+		"service-account-token with the certificate authority as a string": {
+			connection: k8sConnection("service-account-token",
+				`{"api-server": "https://k8s.example.com:6443", "cluster-name": "my-cluster"}`,
+				`{"bearer-token": `+fileSecret(tokenPath)+`, "ca-cert": `+k8sJSON(t, caCert)+`}`),
+			check: func(t *testing.T, connection k8s.Connection) {
+				t.Helper()
+				assert.Equal(t, caCert, connection.Secrets.CACert.Read())
 			},
 		},
 		"kubeconfig": {
@@ -128,6 +149,7 @@ func TestLoadK8sDocument(t *testing.T) {
 				assert.Empty(t, connection.Parameters.APIServer)
 				assert.Equal(t, "my-context", connection.Parameters.Context)
 				assert.True(t, connection.Secrets.BearerToken.IsZero())
+				assert.True(t, connection.Secrets.CACert.IsZero())
 				assert.Equal(t, k8sKubeconfig(k8sTokenUser), connection.Secrets.Kubeconfig.Read())
 			},
 		},
@@ -171,7 +193,7 @@ func TestLoadK8sDocumentDefaults(t *testing.T) {
 		cfg, ok := loaded.Source.(*k8s.Config)
 		require.True(t, ok, name)
 		assert.Empty(t, cfg.Connection.Parameters.ClusterName, name)
-		assert.Empty(t, cfg.Connection.Parameters.CACert, name)
+		assert.True(t, cfg.Connection.Secrets.CACert.IsZero(), name)
 		assert.False(t, cfg.Connection.Parameters.InsecureSkipVerify, name)
 		assert.Empty(t, cfg.Connection.Parameters.Context, name)
 
@@ -217,6 +239,7 @@ func TestLoadK8sDocumentInCluster(t *testing.T) {
 				assert.Equal(t, k8s.AuthMethodInCluster, cfg.Connection.AuthMethod)
 				assert.Equal(t, k8s.ConnectionParameters{ClusterName: tc.expectedClusterName}, cfg.Connection.Parameters)
 				assert.True(t, cfg.Connection.Secrets.BearerToken.IsZero())
+				assert.True(t, cfg.Connection.Secrets.CACert.IsZero())
 				assert.True(t, cfg.Connection.Secrets.Kubeconfig.IsZero())
 			}
 		})
@@ -273,13 +296,13 @@ func TestLoadK8sDocumentErrors(t *testing.T) {
 		},
 		"kubeconfig with the fields of service-account-token": {
 			document: k8sDocument(k8sConnection("kubeconfig",
-				`{"api-server": "https://k8s.example.com", "ca-cert": `+k8sJSON(t, caCert)+`, "insecure-skip-verify": false}`,
-				`{"bearer-token": `+literalToken+`, "kubeconfig": `+k8sJSON(t, k8sKubeconfig(k8sTokenUser))+`}`)),
+				`{"api-server": "https://k8s.example.com", "insecure-skip-verify": false}`,
+				`{"bearer-token": `+literalToken+`, "ca-cert": `+k8sJSON(t, caCert)+`, "kubeconfig": `+k8sJSON(t, k8sKubeconfig(k8sTokenUser))+`}`)),
 			expectedViolations: []settings.FieldError{
 				{Path: "/source/connection/parameters/api-server", Message: "not allowed"},
-				{Path: "/source/connection/parameters/ca-cert", Message: "not allowed"},
 				{Path: "/source/connection/parameters/insecure-skip-verify", Message: "not allowed"},
 				{Path: "/source/connection/secrets/bearer-token", Message: "not allowed"},
+				{Path: "/source/connection/secrets/ca-cert", Message: "not allowed"},
 			},
 		},
 		"kubeconfig without secrets": {
@@ -290,14 +313,14 @@ func TestLoadK8sDocumentErrors(t *testing.T) {
 		},
 		"in-cluster with the fields of the other methods": {
 			document: k8sDocument(k8sConnection("in-cluster",
-				`{"api-server": "https://k8s.example.com", "ca-cert": `+k8sJSON(t, caCert)+`, "insecure-skip-verify": false, "context": "my-context"}`,
-				`{"bearer-token": `+literalToken+`, "kubeconfig": `+k8sJSON(t, k8sKubeconfig(k8sTokenUser))+`}`)),
+				`{"api-server": "https://k8s.example.com", "insecure-skip-verify": false, "context": "my-context"}`,
+				`{"bearer-token": `+literalToken+`, "ca-cert": `+k8sJSON(t, caCert)+`, "kubeconfig": `+k8sJSON(t, k8sKubeconfig(k8sTokenUser))+`}`)),
 			expectedViolations: []settings.FieldError{
 				{Path: "/source/connection/parameters/api-server", Message: "not allowed"},
-				{Path: "/source/connection/parameters/ca-cert", Message: "not allowed"},
 				{Path: "/source/connection/parameters/context", Message: "not allowed"},
 				{Path: "/source/connection/parameters/insecure-skip-verify", Message: "not allowed"},
 				{Path: "/source/connection/secrets/bearer-token", Message: "not allowed"},
+				{Path: "/source/connection/secrets/ca-cert", Message: "not allowed"},
 				{Path: "/source/connection/secrets/kubeconfig", Message: "not allowed"},
 			},
 		},
@@ -315,24 +338,39 @@ func TestLoadK8sDocumentErrors(t *testing.T) {
 		},
 		"schema violations of the parameters": {
 			document: k8sDocument(k8sConnection("service-account-token",
-				`{"api-server": "ftp://k8s.example.com", "ca-cert": "", "cluster-name": "", "insecure-skip-verify": "yes"}`,
+				`{"api-server": "ftp://k8s.example.com", "cluster-name": "", "insecure-skip-verify": "yes"}`,
 				`{"bearer-token": `+literalToken+`}`)),
 			expectedViolations: []settings.FieldError{
 				{Path: "/source/connection/parameters/api-server", Message: "must be an http or https URL"},
-				{Path: "/source/connection/parameters/ca-cert", Message: "must not be empty"},
 				{Path: "/source/connection/parameters/cluster-name", Message: "must not be empty"},
 				{Path: "/source/connection/parameters/insecure-skip-verify", Message: "got string, want boolean"},
 			},
 		},
 		"rules of the source for service-account-token": {
 			document: k8sDocument(k8sConnection("service-account-token",
-				`{"api-server": "https://someone@k8s.example.com", "ca-cert": `+k8sJSON(t, base64.StdEncoding.EncodeToString([]byte(caCert)))+`, "insecure-skip-verify": true}`,
-				`{"bearer-token": `+literalToken+`}`)),
+				`{"api-server": "https://someone@k8s.example.com", "insecure-skip-verify": true}`,
+				`{"bearer-token": `+literalToken+`, "ca-cert": `+k8sJSON(t, base64.StdEncoding.EncodeToString([]byte(caCert)))+`}`)),
 			mode: settings.ModeSync,
 			expectedViolations: []settings.FieldError{
 				{Path: "/source/connection/parameters/api-server", Message: "must not include user information"},
-				{Path: "/source/connection/parameters/ca-cert", Message: "must hold a PEM certificate"},
 				{Path: "/source/connection/parameters/insecure-skip-verify", Message: "not allowed with ca-cert"},
+				{Path: "/source/connection/secrets/ca-cert", Message: "must hold a PEM certificate"},
+			},
+		},
+		"empty certificate authority": {
+			document: k8sDocument(k8sConnection("service-account-token", `{"api-server": "https://k8s.example.com"}`,
+				`{"bearer-token": `+literalToken+`, "ca-cert": ""}`)),
+			mode: settings.ModeRun,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/secrets/ca-cert", Message: "must hold a PEM certificate"},
+			},
+		},
+		"certificate authority file not found": {
+			document: k8sDocument(k8sConnection("service-account-token", `{"api-server": "https://k8s.example.com"}`,
+				`{"bearer-token": `+literalToken+`, "ca-cert": `+fileSecret(filepath.Join(t.TempDir(), "ca.crt"))+`}`)),
+			mode: settings.ModeSync,
+			expectedViolations: []settings.FieldError{
+				{Path: "/source/connection/secrets/ca-cert", Message: "file not found"},
 			},
 		},
 		"kubeconfig with an exec user": {

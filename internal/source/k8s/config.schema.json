@@ -52,13 +52,8 @@
               "description": "The URL of the API server, such as https://k8s.example.com:6443. It is used as written: it is part of the identifier of every item. Required by the service-account-token method, not allowed by the other methods.",
               "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
             },
-            "ca-cert": {
-              "description": "The PEM certificate, or bundle of certificates, of the certificate authority of the API server, as text (not base64). When omitted, the system trust store is used. Only for the service-account-token method, and not together with insecure-skip-verify.",
-              "type": "string",
-              "minLength": 1
-            },
             "insecure-skip-verify": {
-              "description": "Skips the verification of the certificate of the API server. For local tests only. Only for the service-account-token method, and not together with ca-cert.",
+              "description": "Skips the verification of the certificate of the API server. For local tests only. Only for the service-account-token method, and not together with the ca-cert secret.",
               "type": "boolean",
               "default": false
             },
@@ -75,6 +70,10 @@
           "properties": {
             "bearer-token": {
               "description": "The token of a ServiceAccount with read access to the cluster. Required by the service-account-token method, not allowed by the other methods.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            },
+            "ca-cert": {
+              "description": "The PEM certificate, or bundle of certificates, of the certificate authority of the API server, as text (not base64), such as the ca.crt that Kubernetes stores with a ServiceAccount token. It is not secret, but it accepts every form of a secret, so that it can reference a mounted file. When omitted, the system trust store is used. Only for the service-account-token method, and not together with insecure-skip-verify.",
               "$ref": "urn:ibdm:config:v1#/$defs/secret"
             },
             "kubeconfig": {
@@ -142,13 +141,13 @@
               "parameters": {
                 "properties": {
                   "api-server": false,
-                  "ca-cert": false,
                   "insecure-skip-verify": false
                 }
               },
               "secrets": {
                 "properties": {
-                  "bearer-token": false
+                  "bearer-token": false,
+                  "ca-cert": false
                 },
                 "required": [
                   "kubeconfig"
@@ -176,7 +175,6 @@
               "parameters": {
                 "properties": {
                   "api-server": false,
-                  "ca-cert": false,
                   "insecure-skip-verify": false,
                   "context": false
                 }
@@ -184,6 +182,7 @@
               "secrets": {
                 "properties": {
                   "bearer-token": false,
+                  "ca-cert": false,
                   "kubeconfig": false
                 }
               }

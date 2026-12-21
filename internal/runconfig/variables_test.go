@@ -111,7 +111,7 @@ var variableTargets = map[string]variableTarget{
 	// k8s
 	"K8S_API_SERVER":           {integration: "k8s", path: "/source/connection/parameters/api-server", note: "authMethod service-account-token"},
 	"K8S_BEARER_TOKEN":         {integration: "k8s", path: "/source/connection/secrets/bearer-token", note: "authMethod service-account-token"},
-	"K8S_CA_CERT":              {integration: "k8s", path: "/source/connection/parameters/ca-cert", note: "PEM instead of base64"},
+	"K8S_CA_CERT":              {integration: "k8s", path: "/source/connection/secrets/ca-cert", note: "a secret holding the PEM text instead of its base64 encoding"},
 	"K8S_INSECURE_SKIP_VERIFY": {integration: "k8s", path: "/source/connection/parameters/insecure-skip-verify"},
 	"K8S_CLUSTER_NAME":         {integration: "k8s", path: "/source/connection/parameters/cluster-name"},
 	"K8S_KUBECONFIG_PATH":      {integration: "k8s", path: "/source/connection/secrets/kubeconfig", note: "authMethod kubeconfig; the content of the kubeconfig instead of its path"},

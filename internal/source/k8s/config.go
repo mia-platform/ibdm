@@ -29,10 +29,10 @@ const (
 	connectionPath         = "/source/connection"
 	authMethodPath         = connectionPath + "/authMethod"
 	apiServerPath          = connectionPath + "/parameters/api-server"
-	caCertPath             = connectionPath + "/parameters/ca-cert"
 	insecureSkipVerifyPath = connectionPath + "/parameters/insecure-skip-verify"
 	contextPath            = connectionPath + "/parameters/context"
 	bearerTokenPath        = connectionPath + "/secrets/bearer-token"
+	caCertPath             = connectionPath + "/secrets/ca-cert"
 	kubeconfigPath         = connectionPath + "/secrets/kubeconfig"
 )
 
@@ -108,10 +108,7 @@ func (c Config) validateServiceAccountToken() []error {
 	} else if message := urlProblem(parameters.APIServer); message != "" {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, apiServerPath, message))
 	}
-	if parameters.CACert != "" && !x509.NewCertPool().AppendCertsFromPEM([]byte(parameters.CACert)) {
-		errs = append(errs, fieldError(settings.ErrInvalidSetting, caCertPath, msgCACert))
-	}
-	if parameters.CACert != "" && parameters.InsecureSkipVerify {
+	if parameters.InsecureSkipVerify && !secrets.CACert.IsZero() {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, insecureSkipVerifyPath, msgInsecureWithCACert))
 	}
 	if parameters.Context != "" {
@@ -119,6 +116,11 @@ func (c Config) validateServiceAccountToken() []error {
 	}
 	if secrets.BearerToken.Read() == "" {
 		errs = append(errs, fieldError(settings.ErrMissingSetting, bearerTokenPath, msgRequired))
+	}
+	// A ca-cert that is set holds at least one certificate: an empty value, or a file holding no
+	// certificate, is an error rather than the system trust store.
+	if !secrets.CACert.IsZero() && !x509.NewCertPool().AppendCertsFromPEM([]byte(secrets.CACert.Read())) {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, caCertPath, msgCACert))
 	}
 	if !secrets.Kubeconfig.IsZero() {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, kubeconfigPath, msgNotAllowed))
@@ -136,14 +138,14 @@ func (c Config) validateKubeconfig() []error {
 	if parameters.APIServer != "" {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, apiServerPath, msgNotAllowed))
 	}
-	if parameters.CACert != "" {
-		errs = append(errs, fieldError(settings.ErrInvalidSetting, caCertPath, msgNotAllowed))
-	}
 	if parameters.InsecureSkipVerify {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, insecureSkipVerifyPath, msgNotAllowed))
 	}
 	if !secrets.BearerToken.IsZero() {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, bearerTokenPath, msgNotAllowed))
+	}
+	if !secrets.CACert.IsZero() {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, caCertPath, msgNotAllowed))
 	}
 	if secrets.Kubeconfig.Read() == "" {
 		return append(errs, fieldError(settings.ErrMissingSetting, kubeconfigPath, msgRequired))
@@ -164,9 +166,6 @@ func (c Config) validateInCluster() []error {
 	if parameters.APIServer != "" {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, apiServerPath, msgNotAllowed))
 	}
-	if parameters.CACert != "" {
-		errs = append(errs, fieldError(settings.ErrInvalidSetting, caCertPath, msgNotAllowed))
-	}
 	if parameters.InsecureSkipVerify {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, insecureSkipVerifyPath, msgNotAllowed))
 	}
@@ -175,6 +174,9 @@ func (c Config) validateInCluster() []error {
 	}
 	if !secrets.BearerToken.IsZero() {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, bearerTokenPath, msgNotAllowed))
+	}
+	if !secrets.CACert.IsZero() {
+		errs = append(errs, fieldError(settings.ErrInvalidSetting, caCertPath, msgNotAllowed))
 	}
 	if !secrets.Kubeconfig.IsZero() {
 		errs = append(errs, fieldError(settings.ErrInvalidSetting, kubeconfigPath, msgNotAllowed))
@@ -220,8 +222,8 @@ func (c Config) resolve(inClusterConfig inClusterConfigFunc) (sourceSettings, er
 			Insecure: parameters.InsecureSkipVerify,
 		},
 	}
-	if parameters.CACert != "" {
-		resolved.restConfig.CAData = []byte(parameters.CACert)
+	if caCert := c.Connection.Secrets.CACert.Read(); caCert != "" {
+		resolved.restConfig.CAData = []byte(caCert)
 	}
 	return resolved, nil
 }

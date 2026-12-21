@@ -290,7 +290,7 @@ keep them: see [Variables Still Read](#variables-still-read).
 | --- | --- | --- |
 | `K8S_API_SERVER` | `/source/connection/parameters/api-server` | `authMethod` `service-account-token` |
 | `K8S_BEARER_TOKEN` | `/source/connection/secrets/bearer-token` | **secret**; `authMethod` `service-account-token` |
-| `K8S_CA_CERT` | `/source/connection/parameters/ca-cert` | The PEM text instead of its base64 encoding: `echo "$K8S_CA_CERT" \| base64 -d` |
+| `K8S_CA_CERT` | `/source/connection/secrets/ca-cert` | Written as a secret: usually `{"type": "file", "path": "<path of a mounted ca.crt>"}`, or `{"type": "env", "key": "K8S_CA_CERT", "encoding": "base64"}` to keep the variable |
 | `K8S_INSECURE_SKIP_VERIFY` | `/source/connection/parameters/insecure-skip-verify` | |
 | `K8S_CLUSTER_NAME` | `/source/connection/parameters/cluster-name` | |
 | `K8S_KUBECONFIG_PATH` | `/source/connection/secrets/kubeconfig` | **secret**: the content of the kubeconfig instead of its path, usually `{"type": "file", "path": "<the path of the variable>"}`; `authMethod` `kubeconfig` |
@@ -445,9 +445,11 @@ Copying every variable into its field gives the same run, except for the changes
 
 ### Kubernetes
 
-- **The CA certificate is PEM.** `ca-cert` is the PEM text of the certificate, not its base64
-  encoding. Decode the old value with `echo "$K8S_CA_CERT" | base64 -d`. A value holding no
-  certificate is rejected, and so is `ca-cert` together with `insecure-skip-verify`.
+- **The CA certificate is a secret.** `ca-cert` is under `secrets`, so it takes every form of a
+  secret: usually a reference to a mounted `ca.crt` file. It holds the PEM text of the certificate:
+  a reference to `K8S_CA_CERT`, which holds its base64 encoding, needs `"encoding": "base64"`. A
+  value holding no certificate, empty included, is rejected, and so is `ca-cert` together with
+  `insecure-skip-verify`. Written as a plain string, run mode logs it as a secret written as a value.
 - **The kubeconfig is content.** The `kubeconfig` secret holds the kubeconfig itself, usually read
   with a file reference. Relative paths inside the kubeconfig are resolved against the working
   directory of `ibdm`.
@@ -458,7 +460,7 @@ Copying every variable into its field gives the same run, except for the changes
 - **New `in-cluster` method.** It reads the cluster `ibdm` runs in, as the ServiceAccount of its pod,
   with no parameter but `cluster-name` and no secret. Outside a pod it fails with
   `in-cluster configuration not available`.
-- `api-server` is checked as the other URLs; `cluster-name`, `ca-cert` and `context` cannot be empty.
+- `api-server` is checked as the other URLs; `cluster-name` and `context` cannot be empty.
   A `context` missing from the kubeconfig is rejected when the document is loaded.
 
 ### Sonatype Nexus Repository Manager
