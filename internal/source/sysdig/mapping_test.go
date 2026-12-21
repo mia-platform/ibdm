@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mia-platform/ibdm/internal/mapper"
@@ -30,6 +31,9 @@ const (
 
 	mappingTestImage = "registry.example.com/my-project/my-service:1.4.0"
 )
+
+// stringFields are the vulnerability fields the mapping keeps as strings, whatever they look like.
+var stringFields = []string{"fixedInVersion", "suggestedFix", "packageVersion", "hash", "globalId"}
 
 // sysqlMappingResponse is a SysQL answer to the vulnerability query: a vulnerability with every
 // field the mapping reads, and one with only the fields it reads without a default.
@@ -137,9 +141,9 @@ func syncedVulnerabilities(t *testing.T) []map[string]any {
 	return response.Items
 }
 
-// streamedVulnerabilities runs a failed image scan through the webhook processor and returns the
-// values it emits.
-func streamedVulnerabilities(t *testing.T) []source.Data {
+// streamedVulnerabilities runs a failed image scan through the webhook processor, with a
+// vulnerability fixed in fixedInVersion, and returns the values it emits.
+func streamedVulnerabilities(t *testing.T, fixedInVersion string) []source.Data {
 	t.Helper()
 
 	result := resultResponse{Result: resultData{
@@ -153,7 +157,7 @@ func streamedVulnerabilities(t *testing.T) []source.Data {
 			"publicationDate": "2026-05-04T00:00:00Z",
 			"solutionDate":    "2026-06-01T00:00:00Z",
 			"exploitable":     true,
-			"fixedInVersion":  "3.0.14",
+			"fixedInVersion":  fixedInVersion,
 		}}}},
 	}}
 	client := newTestVulnerabilityClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -235,7 +239,7 @@ func TestVulnerabilitiesMappingSync(t *testing.T) {
 				"suggestedFix":               "",
 				"globalId":                   "",
 				"hasExploit":                 "",
-				"hasFix":                     "",
+				"hasFix":                     false,
 				"hash":                       "",
 				"inUse":                      "",
 				"knownRansomwareCampaignUse": "",
@@ -268,7 +272,7 @@ func TestVulnerabilitiesMappingWebhook(t *testing.T) {
 	t.Parallel()
 
 	m := loadVulnerabilitiesMapper(t)
-	data := streamedVulnerabilities(t)
+	data := streamedVulnerabilities(t, "3.0.14")
 	require.Len(t, data, 1)
 	require.Equal(t, source.DataOperationUpsert, data[0].Operation)
 
@@ -294,10 +298,114 @@ func TestVulnerabilitiesMappingWebhookExploit(t *testing.T) {
 	t.Parallel()
 
 	m := loadVulnerabilitiesMapper(t)
-	data := streamedVulnerabilities(t)
+	data := streamedVulnerabilities(t, "3.0.14")
 	require.Len(t, data, 1)
 
 	output, _, err := m.ApplyTemplates(data[0].Values, mapper.ParentItemInfo{})
 	require.NoError(t, err)
 	require.Equal(t, true, output.Spec["hasExploit"])
+}
+
+func TestVulnerabilitiesMappingWebhookHasFix(t *testing.T) {
+	t.Parallel()
+
+	m := loadVulnerabilitiesMapper(t)
+
+	testCases := map[string]struct {
+		fixedInVersion string
+		expected       bool
+	}{
+		"a vulnerability fixed in a version has a fix":   {fixedInVersion: "3.0.14", expected: true},
+		"a vulnerability fixed in no version has no fix": {fixedInVersion: "", expected: false},
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			data := streamedVulnerabilities(t, test.fixedInVersion)
+			require.Len(t, data, 1)
+
+			output, _, err := m.ApplyTemplates(data[0].Values, mapper.ParentItemInfo{})
+			require.NoError(t, err)
+			require.Equal(t, test.expected, output.Spec["hasFix"])
+			require.Equal(t, test.fixedInVersion, output.Spec["fixedInVersion"])
+		})
+	}
+}
+
+func TestVulnerabilitiesMappingSyncHasFix(t *testing.T) {
+	t.Parallel()
+
+	m := loadVulnerabilitiesMapper(t)
+
+	testCases := map[string]struct {
+		hasFix   any
+		expected any
+	}{
+		"a hasFix false wins over the version it is fixed in":      {hasFix: false, expected: false},
+		"a hasFix true is kept":                                    {hasFix: true, expected: true},
+		"a null hasFix is derived from the version it is fixed in": {hasFix: nil, expected: true},
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			item := syncedVulnerabilities(t)[0]
+			vulnerability, ok := item["vuln"].(map[string]any)
+			require.True(t, ok)
+			vulnerability["hasFix"] = test.hasFix
+
+			output, _, err := m.ApplyTemplates(item, mapper.ParentItemInfo{})
+			require.NoError(t, err)
+			require.Equal(t, test.expected, output.Spec["hasFix"])
+		})
+	}
+}
+
+func TestVulnerabilitiesMappingVersionLikeValues(t *testing.T) {
+	t.Parallel()
+
+	m := loadVulnerabilitiesMapper(t)
+
+	for _, value := range []string{"1.10", "2", "2024-01-01", "true", "1e5"} {
+		t.Run(value, func(t *testing.T) {
+			t.Parallel()
+
+			item := syncedVulnerabilities(t)[0]
+			vulnerability, ok := item["vuln"].(map[string]any)
+			require.True(t, ok)
+			for _, field := range stringFields {
+				vulnerability[field] = value
+			}
+
+			output, _, err := m.ApplyTemplates(item, mapper.ParentItemInfo{})
+			require.NoError(t, err)
+			for _, field := range stringFields {
+				assert.Equal(t, value, output.Spec[field], field)
+			}
+		})
+	}
+}
+
+func TestVulnerabilitiesMappingNullValues(t *testing.T) {
+	t.Parallel()
+
+	m := loadVulnerabilitiesMapper(t)
+	item := syncedVulnerabilities(t)[0]
+	vulnerability, ok := item["vuln"].(map[string]any)
+	require.True(t, ok)
+	for _, field := range stringFields {
+		vulnerability[field] = nil
+	}
+
+	output, _, err := m.ApplyTemplates(item, mapper.ParentItemInfo{})
+	require.NoError(t, err)
+	for _, field := range stringFields {
+		assert.IsType(t, "", output.Spec[field], field)
+		assert.Empty(t, output.Spec[field], field)
+	}
+	// the hasFix the item carries is kept, whatever fixedInVersion holds
+	require.Equal(t, true, output.Spec["hasFix"])
 }
