@@ -11,13 +11,7 @@ mappings:
     id: "{{ .project.id }}"
     name: "{{ .project.name }}"
     nameWithNamespace: "{{ .project.name_with_namespace }}"
-    description: |-
-      {{ $description := (get "description" .project "") -}}
-      {{- if $description -}}
-        {{- .project.description -}}
-      {{- else -}}
-        {{- "" | quote -}}
-      {{- end }}
+    description: '{{ or (get "description" .project "") "" | quote }}'
     descriptionHtml: '{{ get "description_html" .project "" | quote }}'
     createdAt: "{{ .project.created_at }}"
     defaultBranch: |-
