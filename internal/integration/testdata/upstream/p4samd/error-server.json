@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "internal_error",
+    "message": "REGULATED-TEXT must never leave P4SaMD",
+    "details": null
+  }
+}

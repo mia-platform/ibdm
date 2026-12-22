@@ -143,6 +143,22 @@ starting point for your own external mappings.
 | --- | --- | --- | --- |
 | `dockerimages` | `dockerimage` | `nexus.mia-platform.eu/v1` `dockerimages` | — |
 
+## `p4samd`
+
+| Name | Type | Item type (`apiVersion` `itemFamily`) | Root `extra` |
+| --- | --- | --- | --- |
+| `control-measures` | `controlMeasure` | `p4samd.mia-care.io/v1` `controlmeasures` | — |
+| `documents` | `document` | `p4samd.mia-care.io/v1` `documents` | — |
+| `products` | `product` | `p4samd.mia-care.io/v1` `products` | — |
+| `requirement-parent-relationships` | `requirementParent` | `mia-platform.eu/v1` `relationships` | — |
+| `requirements` | `requirement` | `p4samd.mia-care.io/v1` `requirements` | — |
+| `risks` | `risk` | `p4samd.mia-care.io/v1` `risks` | — |
+| `sboms` | `sbom` | `p4samd.mia-care.io/v1` `sboms` | — |
+| `software-items` | `softwareItem` | `p4samd.mia-care.io/v1` `softwareitems` | — |
+| `test-cases` | `testCase` | `p4samd.mia-care.io/v1` `testcases` | — |
+| `trace-relationships` | `traceLink` | `mia-platform.eu/v1` `relationships` | — |
+| `vulnerability-findings` | `vulnerabilityFinding` | `p4samd.mia-care.io/v1` `vulnerabilityfindings` | — |
+
 ## `sonarqube`
 
 | Name | Type | Item type (`apiVersion` `itemFamily`) | Root `extra` |

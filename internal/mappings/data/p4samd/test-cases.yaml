@@ -1,0 +1,40 @@
+apiVersion: p4samd.mia-care.io/v1
+itemFamily: testcases
+type: testCase
+syncable: true
+mappings:
+  identifier: 'testcase-{{ .testCase.id }}'
+  metadata:
+    title: '{{ .testCase.testKey | toJSON }}'
+    links: '{{ list (object "title" "Open in P4SaMD" "url" .url) | toJSON }}'
+  spec:
+    p4samdId: '{{ .testCase.id | toJSON }}'
+    displayId: '{{ .testCase.testKey | toJSON }}'
+    title: '{{ .testCase.title | toJSON }}'
+    status: '{{ .testCase.status | toJSON }}'
+    url: '{{ .url | toJSON }}'
+    productRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-{{ .product.id }}'
+    versionId: '{{ .version.id | toJSON }}'
+    versionName: '{{ .version.name | toJSON }}'
+    externalId: '{{ .testCase.externalId | toJSON }}'
+    testLevel: '{{ .testCase.testLevel | toJSON }}'
+    testType: '{{ .testCase.testType | toJSON }}'
+    executionMode: '{{ .testCase.executionMode | toJSON }}'
+    regression: '{{ .testCase.regression | toJSON }}'
+    removed: '{{ .testCase.removed | toJSON }}'
+    tags: '{{ .testCase.tags | toJSON }}'
+    latestResult: '{{ with .testCase.latestResult }}{{ .result | toJSON }}{{ else }}null{{ end }}'
+    createdTime: '{{ .testCase.createdAt | toJSON }}'
+    updatedTime: '{{ .testCase.updatedAt | toJSON }}'
+  extra:
+    - apiVersion: mia-platform.eu/v1
+      itemFamily: relationships
+      deletePolicy: "none"
+      createIf: '{{ if .container }}true{{ else }}false{{ end }}'
+      identifier: |-
+        {{ $src := printf "urn:mia-platform-catalog:p4samd.mia-care.io:v1:TestCase:testcase-%s" .testCase.id -}}
+        {{- $type := "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu" -}}
+        {{- printf "%s-%s" $src $type | sha256sum }}
+      sourceRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:TestCase:testcase-{{ .testCase.id }}'
+      targetRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:{{ .container.kind }}:{{ lower .container.kind }}-{{ .container.id }}'
+      typeRef: "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"

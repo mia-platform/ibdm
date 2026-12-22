@@ -1,0 +1,36 @@
+apiVersion: p4samd.mia-care.io/v1
+itemFamily: controlmeasures
+type: controlMeasure
+syncable: true
+mappings:
+  identifier: 'controlmeasure-{{ .controlMeasure.id }}'
+  metadata:
+    title: '{{ printf "%s control measure %s" .risk.displayId (truncate 8 .controlMeasure.id) | toJSON }}'
+    links: '{{ list (object "title" "Open in P4SaMD" "url" .url) | toJSON }}'
+  spec:
+    p4samdId: '{{ .controlMeasure.id | toJSON }}'
+    title: '{{ printf "%s control measure %s" .risk.displayId (truncate 8 .controlMeasure.id) | toJSON }}'
+    status: '{{ .controlMeasure.status | toJSON }}'
+    url: '{{ .url | toJSON }}'
+    productRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-{{ .product.id }}'
+    versionId: '{{ .version.id | toJSON }}'
+    versionName: '{{ .version.name | toJSON }}'
+    measureType: '{{ .controlMeasure.type | toJSON }}'
+    verified: '{{ .controlMeasure.verified | toJSON }}'
+    riskId: '{{ .risk.id | toJSON }}'
+    riskDisplayId: '{{ .risk.displayId | toJSON }}'
+    riskRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Risk:risk-{{ .risk.id }}'
+    createdTime: '{{ .controlMeasure.createdAt | toJSON }}'
+    updatedTime: '{{ .controlMeasure.updatedAt | toJSON }}'
+  extra:
+    - apiVersion: mia-platform.eu/v1
+      itemFamily: relationships
+      deletePolicy: "none"
+      createIf: '{{ if .container }}true{{ else }}false{{ end }}'
+      identifier: |-
+        {{ $src := printf "urn:mia-platform-catalog:p4samd.mia-care.io:v1:ControlMeasure:controlmeasure-%s" .controlMeasure.id -}}
+        {{- $type := "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu" -}}
+        {{- printf "%s-%s" $src $type | sha256sum }}
+      sourceRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:ControlMeasure:controlmeasure-{{ .controlMeasure.id }}'
+      targetRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:{{ .container.kind }}:{{ lower .container.kind }}-{{ .container.id }}'
+      typeRef: "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"

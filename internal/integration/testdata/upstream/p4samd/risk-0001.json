@@ -1,0 +1,50 @@
+{
+  "data": {
+    "id": "00000021-0000-4000-8000-000000000000",
+    "displayId": "RISK-0001",
+    "title": "Missed alarm",
+    "hazard": "REGULATED-TEXT must never leave P4SaMD",
+    "harm": "REGULATED-TEXT must never leave P4SaMD",
+    "harmCategory": "Patient",
+    "initialSeverity": "S4",
+    "initialProbability": "P3",
+    "initialRiskLevel": "Unacceptable",
+    "residualRiskLevel": "Tolerable",
+    "status": "Under Control",
+    "assignee": {
+      "id": "REGULATED-TEXT must never leave P4SaMD",
+      "name": "REGULATED-TEXT must never leave P4SaMD",
+      "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+    },
+    "updatedAt": "2026-11-15T10:30:00Z",
+    "projectId": "000000a1-0000-4000-8000-000000000000",
+    "versionId": "000000b1-0000-4000-8000-000000000000",
+    "seqNum": 1,
+    "sequenceOfEvents": "REGULATED-TEXT must never leave P4SaMD",
+    "hazardousSituation": "REGULATED-TEXT must never leave P4SaMD",
+    "residualSeverity": "S4",
+    "residualProbability": "P1",
+    "acceptanceRationale": "REGULATED-TEXT must never leave P4SaMD",
+    "transferRationale": "REGULATED-TEXT must never leave P4SaMD",
+    "deprecationRationale": "REGULATED-TEXT must never leave P4SaMD",
+    "sourceRecordId": null,
+    "state": "ACTIVE",
+    "createdAt": "2026-09-01T08:00:00Z",
+    "controlMeasures": [
+      {
+        "id": "00000031-0000-4000-8000-000000000000",
+        "riskId": "00000021-0000-4000-8000-000000000000",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "type": "Protective Measure",
+        "status": "Verified",
+        "verified": true,
+        "verificationReference": "REGULATED-TEXT must never leave P4SaMD",
+        "state": "ACTIVE",
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z",
+        "linkedItems": []
+      }
+    ],
+    "releaseVersions": []
+  }
+}

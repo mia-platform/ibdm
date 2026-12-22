@@ -1,0 +1,61 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "000000a1-0000-4000-8000-000000000000",
+        "name": "cardio-monitor",
+        "display_name": "Cardio Monitor",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "type": "standard",
+        "status": "ACTIVE",
+        "classification": "Class B",
+        "target_market_region": "EU",
+        "regulatory_frameworks": [
+          "IEC 62304",
+          "ISO 14971"
+        ],
+        "is_pinned": false,
+        "active_version": {
+          "id": "000000b1-0000-4000-8000-000000000000",
+          "name": "Workspace 2.0",
+          "type": "workspace",
+          "status": "DRAFT"
+        },
+        "latest_version": {
+          "id": "000000b1-0000-4000-8000-000000000000",
+          "name": "Workspace 2.0",
+          "type": "workspace",
+          "status": "DRAFT"
+        },
+        "compliance_status": "AT_RISK",
+        "product_progression": {
+          "score": 42
+        }
+      },
+      {
+        "id": "000000a2-0000-4000-8000-000000000000",
+        "name": "glucose-tracker",
+        "display_name": "Glucose Tracker",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "type": "standard",
+        "status": "ACTIVE",
+        "classification": "Class B",
+        "target_market_region": "EU",
+        "regulatory_frameworks": [
+          "IEC 62304",
+          "ISO 14971"
+        ],
+        "is_pinned": false,
+        "active_version": null,
+        "latest_version": null,
+        "compliance_status": "AT_RISK",
+        "product_progression": {
+          "score": 42
+        }
+      }
+    ],
+    "total": 2,
+    "page": 1,
+    "page_size": 100
+  }
+}

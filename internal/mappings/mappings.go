@@ -48,6 +48,7 @@ var (
 		"jira":         "jira",
 		"k8s":          "k8s",
 		"nexus":        "nexus",
+		"p4samd":       "p4samd",
 		"sonarqube":    "sonarqube",
 		"sysdig":       "sysdig",
 	}

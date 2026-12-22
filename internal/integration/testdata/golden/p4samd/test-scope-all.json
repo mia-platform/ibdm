@@ -1,0 +1,170 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:TestCase:testcase-00000042-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "36ac49436cd276c60a4161ea2e42743db4ee476a932ec363230b803d186811f7",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:TestCase:testcase-00000043-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "4abf3e2ed7dad8c54196d1055b3a8f071c1b038a2924e2505221af74abfa000a",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:TestCase:testcase-00000041-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "e47d007d2c4509d1e72e689b7712ffa7263825e5d7553ebc3f60c83868601307",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "data": {
+        "createdTime": "2026-09-01T08:00:00Z",
+        "displayId": "TEST-UNIT-0001",
+        "executionMode": "Automated",
+        "externalId": "alarm.AlarmTest.TEST-UNIT-0001",
+        "latestResult": "Passed",
+        "p4samdId": "00000041-0000-4000-8000-000000000000",
+        "productRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "regression": true,
+        "removed": false,
+        "status": "Approved",
+        "tags": [
+          "smoke"
+        ],
+        "testLevel": "Unit",
+        "testType": "Functional",
+        "title": "raises the alarm",
+        "updatedTime": "2026-11-15T10:30:00Z",
+        "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/verification/tests/00000041-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "versionName": "Workspace 2.0"
+      },
+      "itemFamily": "testcases",
+      "metadata": {
+        "links": [
+          {
+            "title": "Open in P4SaMD",
+            "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/verification/tests/00000041-0000-4000-8000-000000000000"
+          }
+        ],
+        "title": "TEST-UNIT-0001"
+      },
+      "name": "testcase-00000041-0000-4000-8000-000000000000",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "data": {
+        "createdTime": "2026-09-01T08:00:00Z",
+        "displayId": "TEST-UNIT-0002",
+        "executionMode": "Automated",
+        "externalId": "alarm.AlarmTest.TEST-UNIT-0002",
+        "latestResult": "Failed",
+        "p4samdId": "00000042-0000-4000-8000-000000000000",
+        "productRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "regression": true,
+        "removed": false,
+        "status": "Approved",
+        "tags": [
+          "smoke"
+        ],
+        "testLevel": "Unit",
+        "testType": "Functional",
+        "title": "formats a label",
+        "updatedTime": "2026-11-15T10:30:00Z",
+        "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/verification/tests/00000042-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "versionName": "Workspace 2.0"
+      },
+      "itemFamily": "testcases",
+      "metadata": {
+        "links": [
+          {
+            "title": "Open in P4SaMD",
+            "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/verification/tests/00000042-0000-4000-8000-000000000000"
+          }
+        ],
+        "title": "TEST-UNIT-0002"
+      },
+      "name": "testcase-00000042-0000-4000-8000-000000000000",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "data": {
+        "createdTime": "2026-09-01T08:00:00Z",
+        "displayId": "TEST-SYS-0001",
+        "executionMode": "Automated",
+        "externalId": "alarm.AlarmTest.TEST-SYS-0001",
+        "latestResult": null,
+        "p4samdId": "00000043-0000-4000-8000-000000000000",
+        "productRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "regression": true,
+        "removed": false,
+        "status": "Approved",
+        "tags": [
+          "smoke"
+        ],
+        "testLevel": "System",
+        "testType": "Functional",
+        "title": "checks a change",
+        "updatedTime": "2026-11-15T10:30:00Z",
+        "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/verification/tests/00000043-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "versionName": "Workspace 2.0"
+      },
+      "itemFamily": "testcases",
+      "metadata": {
+        "links": [
+          {
+            "title": "Open in P4SaMD",
+            "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/verification/tests/00000043-0000-4000-8000-000000000000"
+          }
+        ],
+        "title": "TEST-SYS-0001"
+      },
+      "name": "testcase-00000043-0000-4000-8000-000000000000",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/test-cases",
+      "query": "page=1&pageSize=100&sort=created_at&sortDir=asc&versionId=000000b1-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/token",
+      "body": "client_id=test-client&client_secret=test-secret&grant_type=client_credentials"
+    }
+  ]
+}

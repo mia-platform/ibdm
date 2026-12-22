@@ -1,0 +1,13 @@
+apiVersion: mia-platform.eu/v1
+itemFamily: relationships
+type: requirementParent
+syncable: true
+mappings:
+  identifier: |-
+    {{ $src := printf "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-%s" .requirement.id -}}
+    {{- $type := "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:satisfaction.mia-platform.eu" -}}
+    {{- printf "%s-%s" $src $type | sha256sum }}
+  spec:
+    sourceRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-{{ .requirement.id }}'
+    targetRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-{{ .parent.id }}'
+    typeRef: 'urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:satisfaction.mia-platform.eu'

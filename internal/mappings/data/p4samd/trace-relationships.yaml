@@ -1,0 +1,14 @@
+apiVersion: mia-platform.eu/v1
+itemFamily: relationships
+type: traceLink
+syncable: true
+mappings:
+  identifier: |-
+    {{ $src := printf "urn:mia-platform-catalog:p4samd.mia-care.io:v1:%s:%s-%s" .source.kind (lower .source.kind) .source.id -}}
+    {{- $type := printf "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:%s.mia-platform.eu" .relationshipType -}}
+    {{- $tgt := printf "urn:mia-platform-catalog:p4samd.mia-care.io:v1:%s:%s-%s" .target.kind (lower .target.kind) .target.id -}}
+    {{- printf "%s-%s-%s" $src $type $tgt | sha256sum }}
+  spec:
+    sourceRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:{{ .source.kind }}:{{ lower .source.kind }}-{{ .source.id }}'
+    targetRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:{{ .target.kind }}:{{ lower .target.kind }}-{{ .target.id }}'
+    typeRef: 'urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:{{ .relationshipType }}.mia-platform.eu'

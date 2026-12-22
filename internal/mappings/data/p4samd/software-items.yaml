@@ -1,0 +1,41 @@
+apiVersion: p4samd.mia-care.io/v1
+itemFamily: softwareitems
+type: softwareItem
+syncable: true
+mappings:
+  identifier: 'softwareitem-{{ .softwareItem.id }}'
+  metadata:
+    title: '{{ .softwareItem.name | toJSON }}'
+    links: '{{ list (object "title" "Open in P4SaMD" "url" .url) | toJSON }}'
+  spec:
+    p4samdId: '{{ .softwareItem.id | toJSON }}'
+    title: '{{ .softwareItem.name | toJSON }}'
+    status: '{{ .softwareItem.status | toJSON }}'
+    url: '{{ .url | toJSON }}'
+    productRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-{{ .product.id }}'
+    versionId: '{{ .softwareItem.versionId | toJSON }}'
+    itemType: '{{ .softwareItem.itemType | toJSON }}'
+    safetyClass: '{{ .softwareItem.safetyClass | toJSON }}'
+    securityClassification: '{{ .softwareItem.securityClassification | toJSON }}'
+    version: '{{ .softwareItem.version | toJSON }}'
+    manufacturer: '{{ .softwareItem.manufacturer | toJSON }}'
+    license: '{{ .softwareItem.license | toJSON }}'
+    tags: '{{ .softwareItem.tags | toJSON }}'
+    gitRepositoryUrl: '{{ .softwareItem.gitRepositoryUrl | toJSON }}'
+    designFileCount: '{{ .softwareItem.designFileCount | toJSON }}'
+    missingFields: '{{ with .softwareItem.completeness }}{{ .missingFields | toJSON }}{{ else }}[]{{ end }}'
+    invalidFields: '{{ with .softwareItem.completeness }}{{ .invalidFields | toJSON }}{{ else }}[]{{ end }}'
+    createdTime: '{{ .softwareItem.createdAt | toJSON }}'
+    updatedTime: '{{ .softwareItem.updatedAt | toJSON }}'
+  extra:
+    - apiVersion: mia-platform.eu/v1
+      itemFamily: relationships
+      deletePolicy: "none"
+      createIf: '{{ if .container }}true{{ else }}false{{ end }}'
+      identifier: |-
+        {{ $src := printf "urn:mia-platform-catalog:p4samd.mia-care.io:v1:SoftwareItem:softwareitem-%s" .softwareItem.id -}}
+        {{- $type := "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu" -}}
+        {{- printf "%s-%s" $src $type | sha256sum }}
+      sourceRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:SoftwareItem:softwareitem-{{ .softwareItem.id }}'
+      targetRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:{{ .container.kind }}:{{ lower .container.kind }}-{{ .container.id }}'
+      typeRef: "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"

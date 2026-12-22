@@ -1,0 +1,18 @@
+{
+  "data": [
+    {
+      "id": "00000091-0000-4000-8000-000000000000",
+      "softwareItemId": "00000052-0000-4000-8000-000000000000",
+      "fileName": "alarm-architecture.md",
+      "fileType": "text/markdown",
+      "fileSize": 2048,
+      "uploadedBy": "REGULATED-TEXT must never leave P4SaMD",
+      "uploadedAt": "2026-09-01T08:00:00Z",
+      "uploadedByUser": {
+        "id": "REGULATED-TEXT must never leave P4SaMD",
+        "name": "REGULATED-TEXT must never leave P4SaMD",
+        "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+      }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "00000021-0000-4000-8000-000000000000",
+        "displayId": "RISK-0001",
+        "title": "Missed alarm",
+        "hazard": "REGULATED-TEXT must never leave P4SaMD",
+        "harm": "REGULATED-TEXT must never leave P4SaMD",
+        "harmCategory": "Patient",
+        "initialSeverity": "S4",
+        "initialProbability": "P3",
+        "initialRiskLevel": "Unacceptable",
+        "residualRiskLevel": "Tolerable",
+        "status": "Under Control",
+        "assignee": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "updatedAt": "2026-11-15T10:30:00Z"
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "pageSize": 100,
+    "stats": {}
+  }
+}

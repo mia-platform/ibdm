@@ -1,0 +1,30 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "00000031-0000-4000-8000-000000000000",
+        "riskId": "00000021-0000-4000-8000-000000000000",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "type": "Protective Measure",
+        "status": "Verified",
+        "verified": true,
+        "verificationReference": "REGULATED-TEXT must never leave P4SaMD",
+        "state": "ACTIVE",
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z"
+      },
+      {
+        "id": "0000003f-0000-4000-8000-000000000000",
+        "riskId": "0000002f-0000-4000-8000-000000000000",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "type": "Protective Measure",
+        "status": "Verified",
+        "verified": true,
+        "verificationReference": "REGULATED-TEXT must never leave P4SaMD",
+        "state": "ACTIVE",
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z"
+      }
+    ]
+  }
+}

@@ -1,0 +1,339 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "00000041-0000-4000-8000-000000000000",
+        "projectId": "000000a1-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "testKey": "TEST-UNIT-0001",
+        "externalId": "alarm.AlarmTest.TEST-UNIT-0001",
+        "title": "raises the alarm",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "testLevel": "Unit",
+        "testType": "Functional",
+        "executionMode": "Automated",
+        "status": "Approved",
+        "regression": true,
+        "preconditions": "REGULATED-TEXT must never leave P4SaMD",
+        "testData": "REGULATED-TEXT must never leave P4SaMD",
+        "expectedResults": "REGULATED-TEXT must never leave P4SaMD",
+        "passCriteria": "REGULATED-TEXT must never leave P4SaMD",
+        "steps": [
+          {
+            "action": "REGULATED-TEXT must never leave P4SaMD"
+          }
+        ],
+        "triggerConfig": {
+          "x": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "deprecation": {
+          "rationale": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "tags": [
+          "smoke"
+        ],
+        "results": [
+          {
+            "id": "000000d1-0000-4000-8000-000000000000",
+            "source": "automated",
+            "result": "Passed",
+            "failureMessage": "REGULATED-TEXT must never leave P4SaMD",
+            "failureType": "REGULATED-TEXT must never leave P4SaMD",
+            "durationMs": 12,
+            "executedAt": "2026-11-15T10:30:00Z",
+            "performedByName": "REGULATED-TEXT must never leave P4SaMD",
+            "tags": [],
+            "createdAt": "2026-11-15T10:30:00Z",
+            "createdByUser": {
+              "id": "REGULATED-TEXT must never leave P4SaMD",
+              "name": "REGULATED-TEXT must never leave P4SaMD",
+              "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+            }
+          }
+        ],
+        "latestResult": {
+          "id": "000000d1-0000-4000-8000-000000000000",
+          "source": "automated",
+          "result": "Passed",
+          "failureMessage": "REGULATED-TEXT must never leave P4SaMD",
+          "failureType": "REGULATED-TEXT must never leave P4SaMD",
+          "durationMs": 12,
+          "executedAt": "2026-11-15T10:30:00Z",
+          "performedByName": "REGULATED-TEXT must never leave P4SaMD",
+          "tags": [],
+          "createdAt": "2026-11-15T10:30:00Z",
+          "createdByUser": {
+            "id": "REGULATED-TEXT must never leave P4SaMD",
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+          }
+        },
+        "resultsTotalCount": 1,
+        "assignee": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "createdByUser": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "links": [
+          {
+            "targetType": "requirement",
+            "targetId": "00000013-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": null
+          },
+          {
+            "targetType": "software_item",
+            "targetId": "00000052-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": "software_unit"
+          }
+        ],
+        "swItemLinks": [
+          {
+            "targetType": "requirement",
+            "targetId": "00000013-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": null
+          },
+          {
+            "targetType": "software_item",
+            "targetId": "00000052-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": "software_unit"
+          }
+        ],
+        "otherLinks": [
+          {
+            "targetType": "requirement",
+            "targetId": "00000013-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": null
+          },
+          {
+            "targetType": "software_item",
+            "targetId": "00000052-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": "software_unit"
+          }
+        ],
+        "removed": false,
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z"
+      },
+      {
+        "id": "00000042-0000-4000-8000-000000000000",
+        "projectId": "000000a1-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "testKey": "TEST-UNIT-0002",
+        "externalId": "alarm.AlarmTest.TEST-UNIT-0002",
+        "title": "formats a label",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "testLevel": "Unit",
+        "testType": "Functional",
+        "executionMode": "Automated",
+        "status": "Approved",
+        "regression": true,
+        "preconditions": "REGULATED-TEXT must never leave P4SaMD",
+        "testData": "REGULATED-TEXT must never leave P4SaMD",
+        "expectedResults": "REGULATED-TEXT must never leave P4SaMD",
+        "passCriteria": "REGULATED-TEXT must never leave P4SaMD",
+        "steps": [
+          {
+            "action": "REGULATED-TEXT must never leave P4SaMD"
+          }
+        ],
+        "triggerConfig": {
+          "x": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "deprecation": {
+          "rationale": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "tags": [
+          "smoke"
+        ],
+        "results": [
+          {
+            "id": "000000d1-0000-4000-8000-000000000000",
+            "source": "automated",
+            "result": "Failed",
+            "failureMessage": "REGULATED-TEXT must never leave P4SaMD",
+            "failureType": "REGULATED-TEXT must never leave P4SaMD",
+            "durationMs": 12,
+            "executedAt": "2026-11-15T10:30:00Z",
+            "performedByName": "REGULATED-TEXT must never leave P4SaMD",
+            "tags": [],
+            "createdAt": "2026-11-15T10:30:00Z",
+            "createdByUser": {
+              "id": "REGULATED-TEXT must never leave P4SaMD",
+              "name": "REGULATED-TEXT must never leave P4SaMD",
+              "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+            }
+          }
+        ],
+        "latestResult": {
+          "id": "000000d1-0000-4000-8000-000000000000",
+          "source": "automated",
+          "result": "Failed",
+          "failureMessage": "REGULATED-TEXT must never leave P4SaMD",
+          "failureType": "REGULATED-TEXT must never leave P4SaMD",
+          "durationMs": 12,
+          "executedAt": "2026-11-15T10:30:00Z",
+          "performedByName": "REGULATED-TEXT must never leave P4SaMD",
+          "tags": [],
+          "createdAt": "2026-11-15T10:30:00Z",
+          "createdByUser": {
+            "id": "REGULATED-TEXT must never leave P4SaMD",
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+          }
+        },
+        "resultsTotalCount": 1,
+        "assignee": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "createdByUser": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "links": [
+          {
+            "targetType": "software_item",
+            "targetId": "00000052-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": "software_unit"
+          }
+        ],
+        "swItemLinks": [
+          {
+            "targetType": "software_item",
+            "targetId": "00000052-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": "software_unit"
+          }
+        ],
+        "otherLinks": [
+          {
+            "targetType": "software_item",
+            "targetId": "00000052-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": "software_unit"
+          }
+        ],
+        "removed": false,
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z"
+      },
+      {
+        "id": "00000043-0000-4000-8000-000000000000",
+        "projectId": "000000a1-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "testKey": "TEST-SYS-0001",
+        "externalId": "alarm.AlarmTest.TEST-SYS-0001",
+        "title": "checks a change",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "testLevel": "System",
+        "testType": "Functional",
+        "executionMode": "Automated",
+        "status": "Approved",
+        "regression": true,
+        "preconditions": "REGULATED-TEXT must never leave P4SaMD",
+        "testData": "REGULATED-TEXT must never leave P4SaMD",
+        "expectedResults": "REGULATED-TEXT must never leave P4SaMD",
+        "passCriteria": "REGULATED-TEXT must never leave P4SaMD",
+        "steps": [
+          {
+            "action": "REGULATED-TEXT must never leave P4SaMD"
+          }
+        ],
+        "triggerConfig": {
+          "x": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "deprecation": {
+          "rationale": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "tags": [
+          "smoke"
+        ],
+        "results": [],
+        "latestResult": null,
+        "resultsTotalCount": 0,
+        "assignee": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "createdByUser": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "links": [
+          {
+            "targetType": "change_request",
+            "targetId": "000000c1-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": null
+          }
+        ],
+        "swItemLinks": [
+          {
+            "targetType": "change_request",
+            "targetId": "000000c1-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": null
+          }
+        ],
+        "otherLinks": [
+          {
+            "targetType": "change_request",
+            "targetId": "000000c1-0000-4000-8000-000000000000",
+            "displayId": null,
+            "name": "REGULATED-TEXT must never leave P4SaMD",
+            "linkType": "verifies",
+            "targetItemType": null
+          }
+        ],
+        "removed": false,
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z"
+      }
+    ],
+    "stats": {},
+    "pagination": {
+      "page": 1,
+      "pageSize": 100,
+      "totalPages": 1,
+      "totalItems": 3
+    }
+  }
+}
