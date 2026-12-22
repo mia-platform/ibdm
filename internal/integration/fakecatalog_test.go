@@ -37,6 +37,9 @@ const (
 	catalogAccessToken = "my-catalog-access-token"
 	// catalogTokenLifetime is the lifetime of the access token, in seconds.
 	catalogTokenLifetime = 3600
+	// catalogACLContextHeader is the header that carries the tenant selector of the destination
+	// block.
+	catalogACLContextHeader = "X-Mia-Acl-Context"
 )
 
 // catalogFailure makes the fake Catalog answer status to the items match selects.
@@ -50,10 +53,13 @@ type catalogFailure struct {
 type fakeCatalog struct {
 	server *httptest.Server
 
-	mu         sync.Mutex
-	items      []map[string]any
-	failures   []catalogFailure
-	unexpected []string
+	mu    sync.Mutex
+	items []map[string]any
+	// aclContexts holds the values of the tenant selector header of every item, in the order of
+	// items: nil for an item sent without the header.
+	aclContexts [][]string
+	failures    []catalogFailure
+	unexpected  []string
 	// gate, when set, holds every item request until the test opens it; the item is recorded once
 	// the request is let through.
 	gate *gate
@@ -150,6 +156,14 @@ func (c *fakeCatalog) waitFor(t *testing.T, count int, timeout time.Duration) []
 	return c.received()
 }
 
+// receivedACLContexts returns the values of the tenant selector header of the items received so
+// far, one entry per item in arrival order: nil for an item sent without the header.
+func (c *fakeCatalog) receivedACLContexts() [][]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([][]string(nil), c.aclContexts...)
+}
+
 // unexpectedRequests returns the requests the fake could not record as items.
 func (c *fakeCatalog) unexpectedRequests() []string {
 	c.mu.Lock()
@@ -186,7 +200,7 @@ func (c *fakeCatalog) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status := c.record(item)
+	status := c.record(item, r.Header.Values(catalogACLContextHeader))
 	if status == http.StatusNoContent {
 		w.WriteHeader(status)
 		return
@@ -217,12 +231,14 @@ func (c *fakeCatalog) issueToken(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// record stores item and returns the status to answer.
-func (c *fakeCatalog) record(item map[string]any) int {
+// record stores item, with the values of its tenant selector header, and returns the status to
+// answer.
+func (c *fakeCatalog) record(item map[string]any, aclContext []string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	c.items = append(c.items, item)
+	c.aclContexts = append(c.aclContexts, aclContext)
 	for _, failure := range c.failures {
 		if failure.match(item) {
 			return failure.status

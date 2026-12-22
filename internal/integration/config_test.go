@@ -6,6 +6,7 @@
 package integration
 
 import (
+	"encoding/base64"
 	"errors"
 	"io/fs"
 	"os"
@@ -241,6 +242,54 @@ func TestStdoutDestination(t *testing.T) {
 	}
 	assert.Empty(t, catalog.received(), "nothing must reach the Catalog")
 	assert.NotEmpty(t, upstream.received(), "the source is read")
+}
+
+// TestCatalogTenantSelector covers destination.aclContext: every item carries the tenant selector
+// header, the base64url encoding without padding of the JSON object of the selector, and no item
+// carries it when the document has no selector.
+func TestCatalogTenantSelector(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		aclContext   map[string]any
+		expectedJSON string
+	}{
+		"with a tenant selector": {
+			aclContext:   map[string]any{"organization": "my-org", "tenant": "my-tenant"},
+			expectedJSON: `{"organization":"my-org","tenant":"my-tenant"}`,
+		},
+		"without a tenant selector": {},
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream := newFakeUpstream(t, loadRoutes(t, githubUpstreamDir), githubAPIVersionHeader)
+			catalog := newFakeCatalog(t)
+			doc := githubConfig(upstream, catalog).withMappings(include("repositories"))
+			if test.aclContext != nil {
+				doc.Destination["aclContext"] = test.aclContext
+			}
+
+			result := runIBDM(t, doc, "sync")
+			require.Equal(t, 0, result.exitCode, "stderr:\n%s", result.stderr)
+
+			aclContexts := catalog.receivedACLContexts()
+			require.Len(t, aclContexts, len(githubRepositoryNames), "one item per repository")
+			for _, values := range aclContexts {
+				if test.expectedJSON == "" {
+					assert.Empty(t, values, "no tenant selector header without aclContext")
+					continue
+				}
+				require.Len(t, values, 1, "one tenant selector header per item")
+				assert.NotContains(t, values[0], "=", "the value has no padding")
+				decoded, err := base64.RawURLEncoding.DecodeString(values[0])
+				require.NoError(t, err)
+				assert.Equal(t, test.expectedJSON, string(decoded))
+			}
+		})
+	}
 }
 
 // TestLogLevel covers log.level: the debug records are written only when the document asks for

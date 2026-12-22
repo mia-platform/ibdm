@@ -156,6 +156,19 @@ func TestConfigValidate(t *testing.T) {
 			config:         Config{Endpoint: testEndpoint, Auth: Auth{Method: AuthMethodPrivateKeyJWT, ClientID: "..", PrivateKey: privateKey, Issuer: "https://issuer.example.com"}},
 			expectedErrors: []settings.FieldError{{Path: "/destination/auth/clientId", Message: "must not be . or .."}},
 		},
+		"tenant selector with both fields": {
+			config: Config{Endpoint: testEndpoint, ACLContext: &ACLContext{Organization: "my-org", Tenant: "my-tenant"}, Auth: Auth{Method: AuthMethodNone}},
+		},
+		"tenant selector with the organization only": {
+			config: Config{Endpoint: testEndpoint, ACLContext: &ACLContext{Organization: "my-org"}, Auth: Auth{Method: AuthMethodClientCredentials, ClientID: "my-client", ClientSecret: clientSecret}},
+		},
+		"tenant selector with the tenant only": {
+			config: Config{Endpoint: testEndpoint, ACLContext: &ACLContext{Tenant: "019f1cb8-0000-7000-8000-000000000001"}, Auth: Auth{Method: AuthMethodNone}},
+		},
+		"empty tenant selector": {
+			config:         Config{Endpoint: testEndpoint, ACLContext: &ACLContext{}, Auth: Auth{Method: AuthMethodNone}},
+			expectedErrors: []settings.FieldError{{Path: "/destination/aclContext", Message: "must have organization, tenant or both"}},
+		},
 		"private-key JWT with a client secret": {
 			config:         Config{Endpoint: testEndpoint, Auth: Auth{Method: AuthMethodPrivateKeyJWT, ClientID: "my-client", ClientSecret: clientSecret, PrivateKey: privateKey, Issuer: "https://issuer.example.com"}},
 			expectedErrors: []settings.FieldError{{Path: "/destination/auth/clientSecret", Message: "not used by privateKeyJwt"}},

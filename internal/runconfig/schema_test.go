@@ -56,6 +56,7 @@ func TestSchemaViolations(t *testing.T) {
 			  "destination": {
 			    "type": "catalog",
 			    "endpoint": "https://catalog.example.com",
+			    "aclContext": {"organization": "my-org", "tenant": "my-tenant"},
 			    "auth": {
 			      "method": "privateKeyJwt",
 			      "clientId": "my-client",
@@ -108,8 +109,9 @@ func TestSchemaViolations(t *testing.T) {
 			expected: []settings.FieldError{{Path: "/mappings/include", Message: "must have at most 1 item"}},
 		},
 		"stdout destination takes no other field": {
-			document: `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "stdout", "endpoint": "https://catalog.example.com", "auth": {}}}`,
+			document: `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "stdout", "endpoint": "https://catalog.example.com", "aclContext": {"tenant": "my-tenant"}, "auth": {}}}`,
 			expected: []settings.FieldError{
+				{Path: "/destination/aclContext", Message: "not allowed"},
 				{Path: "/destination/auth", Message: "not allowed"},
 				{Path: "/destination/endpoint", Message: "not allowed"},
 			},
@@ -120,6 +122,28 @@ func TestSchemaViolations(t *testing.T) {
 				{Path: "/destination/auth/clientId", Message: "not allowed"},
 				{Path: "/destination/endpoint", Message: "required"},
 			},
+		},
+		"tenant selector with one field and no credentials": {
+			document: `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "aclContext": {"tenant": "019f1cb8-0000-7000-8000-000000000001"}}}`,
+		},
+		"empty tenant selector": {
+			document: `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "aclContext": {}}}`,
+			expected: []settings.FieldError{{Path: "/destination/aclContext", Message: "must have at least 1 field"}},
+		},
+		"tenant selector with empty values": {
+			document: `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "aclContext": {"organization": "", "tenant": ""}}}`,
+			expected: []settings.FieldError{
+				{Path: "/destination/aclContext/organization", Message: "must not be empty"},
+				{Path: "/destination/aclContext/tenant", Message: "must not be empty"},
+			},
+		},
+		"tenant selector with an unknown field": {
+			document: `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "aclContext": {"tenant": "my-tenant", "project": "my-project"}}}`,
+			expected: []settings.FieldError{{Path: "/destination/aclContext/project", Message: "unknown field"}},
+		},
+		"tenant selector that is not an object": {
+			document: `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "aclContext": "my-tenant"}}`,
+			expected: []settings.FieldError{{Path: "/destination/aclContext", Message: "got string, want object"}},
 		},
 		"client credentials": {
 			document: `{"version": 1, "source": {"type": "example-sync"}, "destination": {"type": "catalog", "endpoint": "https://catalog.example.com", "auth": {"method": "clientCredentials", "clientId": "my-client", "keyId": "my-key"}}}`,

@@ -126,7 +126,19 @@ The HTTP server receives the webhooks and answers the health checks. It is used 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `endpoint` | URL | yes | The publish URL of the Catalog API, without the client id. With `clientCredentials` and `privateKeyJwt`, `ibdm` posts the items to it with `auth.clientId` appended as one escaped path segment, and an `endpoint` whose last path segment is already the client id is an error; with `none` it posts them to `endpoint` as written. |
+| `aclContext` | object | no | Selects the tenant the Catalog publishes the items to, when the account of the connector can publish to several: see below. Without it, `ibdm` sends no selector. |
 | `auth` | object | no | How `ibdm` authenticates to the Catalog. Without it, `ibdm` sends no credentials. |
+
+`aclContext` has at least one of these fields, and no other. It narrows the tenants the account can
+publish to and never adds one; the values are matched exactly, case included, and the Catalog
+answers `403` when they name no tenant the account can publish to. It works with every
+`auth.method`. `ibdm` sends it with every item in the `x-mia-acl-context` header, as the base64url
+encoding without padding of the JSON object of the fields set.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `organization` | non-empty string | The name of the organization. Alone, it selects the tenants of that organization, which is useful only when that leaves one. |
+| `tenant` | non-empty string | The identifier of the tenant, a lowercase UUID; or, when `organization` is set too, the name of the tenant. |
 
 `auth.method` decides which other fields of `auth` are used. A field the method does not use is an
 error: `none` takes no other field.
@@ -163,7 +175,7 @@ A destination using the client credentials flow, which posts the items to
 
 ### `stdout`
 
-`{"type": "stdout"}` takes no other field. It writes a summary of every item to the standard output
+`{"type": "stdout"}` takes no other field, `aclContext` included. It writes a summary of every item to the standard output
 instead of sending it, to try mappings out: see [How to Configure a Destination](../how-to/020_destinations.md).
 
 To run a document written for the Catalog against the standard output, replace its destination on

@@ -17,6 +17,9 @@
       "description": "The publish URL of the Mia-Platform Catalog API, such as https://catalog.example.com/api/publish, without the client id: with the clientCredentials and privateKeyJwt methods ibdm appends auth.clientId to it as one path segment; with none it is used as written.",
       "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
     },
+    "aclContext": {
+      "$ref": "#/$defs/catalogAclContext"
+    },
     "auth": {
       "$ref": "#/$defs/catalogAuth"
     }
@@ -57,12 +60,31 @@
       "then": {
         "properties": {
           "endpoint": false,
+          "aclContext": false,
           "auth": false
         }
       }
     }
   ],
   "$defs": {
+    "catalogAclContext": {
+      "description": "Selects the tenant the Catalog publishes the items to, sent with every item. The Catalog publishes to the tenant the account of the connector can publish to: the selector is needed only when the account can publish to several tenants, and it narrows that choice, never adding a tenant. Values are matched exactly, case included; a selector naming no tenant the account can publish to is answered with status 403. When omitted, no selector is sent.",
+      "type": "object",
+      "properties": {
+        "organization": {
+          "description": "The name of the organization. Alone, it selects the tenants of that organization, which is useful only when that leaves one.",
+          "type": "string",
+          "minLength": 1
+        },
+        "tenant": {
+          "description": "The identifier of the tenant, a lowercase UUID; or the name of the tenant when organization is set too.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
     "catalogAuth": {
       "description": "How ibdm authenticates to the Catalog.",
       "type": "object",

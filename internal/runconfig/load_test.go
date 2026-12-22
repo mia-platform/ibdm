@@ -134,6 +134,7 @@ func TestLoadEveryBlock(t *testing.T) {
 	  "destination": {
 	    "type": "catalog",
 	    "endpoint": "https://catalog.example.com",
+	    "aclContext": {"organization": "my-org", "tenant": "my-tenant"},
 	    "auth": {"method": "privateKeyJwt", "clientId": "my-client", "privateKey": ` + fileSecret(keyPath) + `, "keyId": "my-key", "tokenEndpoint": "https://auth.example.com/token", "scope": "catalog"}
 	  },
 	  "server": {"host": "127.0.0.1", "port": 8080, "maxBodySize": 1024, "disableStartupMessage": false},
@@ -155,6 +156,7 @@ func TestLoadEveryBlock(t *testing.T) {
 	destination := loaded.Document.Destination
 	assert.Equal(t, DestinationTypeCatalog, destination.Type)
 	assert.Equal(t, "https://catalog.example.com", destination.Endpoint)
+	assert.Equal(t, &catalog.ACLContext{Organization: "my-org", Tenant: "my-tenant"}, destination.ACLContext)
 	assert.Equal(t, catalog.AuthMethodPrivateKeyJWT, destination.Auth.Method)
 	assert.Equal(t, "my-client", destination.Auth.ClientID)
 	assert.Equal(t, privateKey, destination.Auth.PrivateKey.Read())

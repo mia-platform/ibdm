@@ -412,6 +412,9 @@ Copying every variable into its field gives the same run, except for the changes
   the file.
 - `auth.discoveryPath` is checked when the document is loaded: a `.` or `..` segment was reported only
   when the first item was sent.
+- New optional `aclContext`: it selects the tenant the Catalog publishes the items to, when the
+  account of the connector can publish to several; without it, no selector is sent. See
+  [Choosing the Tenant](./020_destinations.md#choosing-the-tenant).
 
 ### Microsoft Azure
 

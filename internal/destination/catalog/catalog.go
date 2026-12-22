@@ -70,6 +70,9 @@ type catalogDestination struct {
 	TokenEndpoint string
 	// CustomScope is the scope requested by private-key JWT authentication.
 	CustomScope string
+	// ACLContextHeader is the value of the tenant selector header sent with every item, or empty
+	// to send no such header.
+	ACLContextHeader string
 
 	keys   *jwk.Keys
 	client atomic.Pointer[http.Client]
@@ -96,6 +99,13 @@ func NewDestination(cfg Config) (destination.Sender, error) {
 	dest := &catalogDestination{
 		CatalogEndpoint: publish,
 		AuthEndpoint:    endpointURL.String(),
+	}
+
+	if cfg.ACLContext != nil {
+		dest.ACLContextHeader, err = cfg.ACLContext.headerValue()
+		if err != nil {
+			return nil, handleError(err)
+		}
 	}
 
 	switch cfg.Auth.Method {
@@ -170,6 +180,9 @@ func (d *catalogDestination) handleRequest(ctx context.Context, method string, d
 	request.Header.Set("Accept", "application/json")
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	if d.ACLContextHeader != "" {
+		request.Header.Set(aclContextHeader, d.ACLContextHeader)
 	}
 
 	//nolint:contextcheck // need a new context because it will be used in token requests

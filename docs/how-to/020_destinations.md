@@ -14,6 +14,8 @@ The `destination` block is required: every document has one.
 | --- | --- | --- | --- | --- |
 | `destination.type` | string | | yes | `catalog`. |
 | `destination.endpoint` | URL | | yes | The publish URL of the Mia-Platform Catalog API, such as `https://catalog.example.com/api/publish`, without the client id. With `clientCredentials` and `privateKeyJwt`, `ibdm` appends `auth.clientId` to it; with `none` it is used as written. |
+| `destination.aclContext.organization` | string | | no | The name of the organization of the tenant to publish to. See [Choosing the Tenant](#choosing-the-tenant). |
+| `destination.aclContext.tenant` | string | | no | The identifier of the tenant to publish to, or its name together with `organization`. See [Choosing the Tenant](#choosing-the-tenant). |
 | `destination.auth.method` | string | `none` | no | How `ibdm` authenticates to the Catalog: `none`, `clientCredentials` or `privateKeyJwt`. |
 | `destination.auth.clientId` | string | | with `clientCredentials` and `privateKeyJwt` | The OAuth2 client identifier, available during the integration setup. |
 | `destination.auth.clientSecret` | secret | | with `clientCredentials` | The OAuth2 client secret, available during the integration setup. |
@@ -96,6 +98,42 @@ segment is an error.
 }
 ```
 
+### Choosing the Tenant
+
+The Catalog publishes the items to the tenant the account of the connector can publish to. When the
+account can publish to several tenants, `aclContext` selects one of them: it narrows the choice and
+never adds a tenant the account cannot publish to. Without `aclContext`, `ibdm` sends no selector.
+
+- `organization`: the name of the organization;
+- `tenant`: the identifier of the tenant, a lowercase UUID; or, together with `organization`, the
+  name of the tenant.
+
+Set at least one of them: an empty `aclContext`, or an empty value, is an error. `tenant` alone must
+be the identifier; `organization` alone selects the tenants of that organization, which is useful
+only when that leaves one. The values are matched exactly, case included. `ibdm` does not check them
+otherwise: the Catalog answers `403` to every item when the selector names no tenant the account
+can publish to, and `ibdm` logs the error.
+
+`ibdm` sends the selector with every item, in the `x-mia-acl-context` header: the base64url
+encoding, without padding, of the JSON object of the fields set, such as
+`{"organization":"my-org","tenant":"my-tenant"}`. `aclContext` works with every `auth.method`:
+
+```json
+"destination": {
+  "type": "catalog",
+  "endpoint": "https://catalog.example.com/api/publish",
+  "aclContext": {
+    "organization": "my-org",
+    "tenant": "my-tenant"
+  },
+  "auth": {
+    "method": "clientCredentials",
+    "clientId": "ibdm-github",
+    "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+  }
+}
+```
+
 ### A Complete Document
 
 ```json
@@ -129,7 +167,7 @@ segment is an error.
 ## Standard Output
 
 The `stdout` destination writes every item to the standard output instead of sending it. Use it to
-check external mappings or a new integration. It takes no other field:
+check external mappings or a new integration. It takes no other field, `aclContext` included:
 
 ```json
 "destination": {
