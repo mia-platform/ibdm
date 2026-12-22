@@ -1,0 +1,26 @@
+apiVersion: p4samd.mia-care.io/v1
+itemFamily: products
+type: product
+syncable: true
+mappings:
+  identifier: 'product-{{ .product.id }}'
+  metadata:
+    title: '{{ .product.displayName | toJSON }}'
+    links: '{{ list (object "title" "Open in P4SaMD" "url" .url) | toJSON }}'
+  spec:
+    p4samdId: '{{ .product.id | toJSON }}'
+    title: '{{ .product.displayName | toJSON }}'
+    status: '{{ .product.status | toJSON }}'
+    url: '{{ .url | toJSON }}'
+    productRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-{{ .product.id }}'
+    name: '{{ .product.name | toJSON }}'
+    productType: '{{ .product.type | toJSON }}'
+    classification: '{{ .product.classification | toJSON }}'
+    targetMarketRegion: '{{ .product.targetMarketRegion | toJSON }}'
+    regulatoryFrameworks: '{{ .product.regulatoryFrameworks | toJSON }}'
+    complianceStatus: '{{ .product.complianceStatus | toJSON }}'
+    activeVersionId: '{{ with .product.activeVersion }}{{ .id | toJSON }}{{ else }}null{{ end }}'
+    activeVersionName: '{{ with .product.activeVersion }}{{ .name | toJSON }}{{ else }}null{{ end }}'
+    activeVersionStatus: '{{ with .product.activeVersion }}{{ .status | toJSON }}{{ else }}null{{ end }}'
+    createdTime: '{{ .product.createdAt | toJSON }}'
+    updatedTime: '{{ .product.updatedAt | toJSON }}'

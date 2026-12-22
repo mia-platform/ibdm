@@ -1,0 +1,89 @@
+{
+  "data": {
+    "versionId": "000000b1-0000-4000-8000-000000000000",
+    "items": [
+      {
+        "id": "00001009-0000-4000-8000-000000000000",
+        "itemId": "00000061-0000-4000-8000-000000000000",
+        "itemType": "vulnerability_finding",
+        "targetId": "00000053-0000-4000-8000-000000000000",
+        "targetType": "software_item",
+        "linkType": "related_to",
+        "origin": "link"
+      },
+      {
+        "id": "0000100a-0000-4000-8000-000000000000",
+        "itemId": "00000061-0000-4000-8000-000000000000",
+        "itemType": "vulnerability_finding",
+        "targetId": "00000052-0000-4000-8000-000000000000",
+        "targetType": "software_item",
+        "linkType": "related_to",
+        "origin": "link"
+      },
+      {
+        "id": "0000100b-0000-4000-8000-000000000000",
+        "itemId": "00000013-0000-4000-8000-000000000000",
+        "itemType": "requirement",
+        "targetId": "00000011-0000-4000-8000-000000000000",
+        "targetType": "requirement",
+        "linkType": "related_to",
+        "origin": "link"
+      },
+      {
+        "id": "0000100c-0000-4000-8000-000000000000",
+        "itemId": "00000011-0000-4000-8000-000000000000",
+        "itemType": "requirement",
+        "targetId": "00000013-0000-4000-8000-000000000000",
+        "targetType": "requirement",
+        "linkType": "related_to",
+        "origin": "link"
+      },
+      {
+        "id": "0000100d-0000-4000-8000-000000000000",
+        "itemId": "00000042-0000-4000-8000-000000000000",
+        "itemType": "test",
+        "targetId": "00000052-0000-4000-8000-000000000000",
+        "targetType": "software_item",
+        "linkType": "verifies",
+        "origin": "link"
+      },
+      {
+        "id": "0000100e-0000-4000-8000-000000000000",
+        "itemId": "00000041-0000-4000-8000-000000000000",
+        "itemType": "test",
+        "targetId": "00000052-0000-4000-8000-000000000000",
+        "targetType": "software_item",
+        "linkType": "verifies",
+        "origin": "link"
+      },
+      {
+        "id": "0000100f-0000-4000-8000-000000000000",
+        "itemId": "00000021-0000-4000-8000-000000000000",
+        "itemType": "risk",
+        "targetId": "000000c1-0000-4000-8000-000000000000",
+        "targetType": "change_request",
+        "linkType": "related_to",
+        "origin": "link"
+      },
+      {
+        "id": "00001010-0000-4000-8000-000000000000",
+        "itemId": "00000011-0000-4000-8000-000000000000",
+        "itemType": "requirement",
+        "targetId": "00000012-0000-4000-8000-000000000000",
+        "targetType": "requirement",
+        "linkType": "supersedes",
+        "origin": "link"
+      },
+      {
+        "id": "00001011-0000-4000-8000-000000000000",
+        "itemId": "0000003f-0000-4000-8000-000000000000",
+        "itemType": "control_measure",
+        "targetId": "00000011-0000-4000-8000-000000000000",
+        "targetType": "requirement",
+        "linkType": "implements",
+        "origin": "link"
+      }
+    ],
+    "nextCursor": null
+  }
+}

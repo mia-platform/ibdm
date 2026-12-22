@@ -1,0 +1,158 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "00000010-0000-4000-8000-000000000000",
+        "displayId": "SEC-0001",
+        "externalKey": null,
+        "itemType": "section",
+        "reqType": null,
+        "reqLevel": null,
+        "title": "Alarms",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "acceptanceCriteria": "REGULATED-TEXT must never leave P4SaMD",
+        "mockupRef": "REGULATED-TEXT must never leave P4SaMD",
+        "deprecationRationale": "REGULATED-TEXT must never leave P4SaMD",
+        "priority": null,
+        "status": "Approved",
+        "qualityScore": "High",
+        "qualityScorePending": false,
+        "assignee": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "labels": [],
+        "sortOrder": 0,
+        "parentId": null,
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "releaseVersions": [],
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z",
+        "updatedByUser": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        }
+      },
+      {
+        "id": "00000011-0000-4000-8000-000000000000",
+        "displayId": "REQ-0001",
+        "externalKey": null,
+        "itemType": "requirement",
+        "reqType": "Functional",
+        "reqLevel": "Users",
+        "title": "The clinician is alerted to an arrhythmia",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "acceptanceCriteria": "REGULATED-TEXT must never leave P4SaMD",
+        "mockupRef": "REGULATED-TEXT must never leave P4SaMD",
+        "deprecationRationale": "REGULATED-TEXT must never leave P4SaMD",
+        "priority": "High",
+        "status": "Approved",
+        "qualityScore": "High",
+        "qualityScorePending": false,
+        "assignee": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "labels": [],
+        "sortOrder": 0,
+        "parentId": "00000010-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "releaseVersions": [
+          {
+            "id": "000000b0-0000-4000-8000-000000000000",
+            "name": "1.0"
+          }
+        ],
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z",
+        "updatedByUser": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        }
+      },
+      {
+        "id": "00000012-0000-4000-8000-000000000000",
+        "displayId": "REQ-0002",
+        "externalKey": null,
+        "itemType": "requirement",
+        "reqType": "Functional",
+        "reqLevel": "System",
+        "title": "The system raises an alarm within 5 seconds",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "acceptanceCriteria": "REGULATED-TEXT must never leave P4SaMD",
+        "mockupRef": "REGULATED-TEXT must never leave P4SaMD",
+        "deprecationRationale": "REGULATED-TEXT must never leave P4SaMD",
+        "priority": "High",
+        "status": "Approved",
+        "qualityScore": "High",
+        "qualityScorePending": false,
+        "assignee": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "labels": [],
+        "sortOrder": 0,
+        "parentId": "00000011-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "releaseVersions": [],
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z",
+        "updatedByUser": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        }
+      },
+      {
+        "id": "00000013-0000-4000-8000-000000000000",
+        "displayId": "REQ-0003",
+        "externalKey": null,
+        "itemType": "requirement",
+        "reqType": "Functional",
+        "reqLevel": "Software",
+        "title": "The alarm service classifies: \"critical\" & #urgent",
+        "description": "REGULATED-TEXT must never leave P4SaMD",
+        "acceptanceCriteria": "REGULATED-TEXT must never leave P4SaMD",
+        "mockupRef": "REGULATED-TEXT must never leave P4SaMD",
+        "deprecationRationale": "REGULATED-TEXT must never leave P4SaMD",
+        "priority": "High",
+        "status": "Approved",
+        "qualityScore": "High",
+        "qualityScorePending": false,
+        "assignee": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        },
+        "labels": [
+          "alarms"
+        ],
+        "sortOrder": 0,
+        "parentId": "00000012-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "releaseVersions": [],
+        "createdAt": "2026-09-01T08:00:00Z",
+        "updatedAt": "2026-11-15T10:30:00Z",
+        "updatedByUser": {
+          "id": "REGULATED-TEXT must never leave P4SaMD",
+          "name": "REGULATED-TEXT must never leave P4SaMD",
+          "avatarUrl": "REGULATED-TEXT must never leave P4SaMD"
+        }
+      }
+    ],
+    "total": 4,
+    "page": 1,
+    "pageSize": 100,
+    "stats": {},
+    "meta": {
+      "sort": "display_id",
+      "order": "asc",
+      "applied": "x"
+    }
+  }
+}

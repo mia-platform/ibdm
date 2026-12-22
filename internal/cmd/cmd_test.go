@@ -201,7 +201,7 @@ func TestMappingsListCmd(t *testing.T) {
 func TestIntegrationsMatchInternalMappings(t *testing.T) {
 	t.Parallel()
 
-	syncOnlySources := []string{jenkinsSource}
+	syncOnlySources := []string{jenkinsSource, p4samdSource}
 	eventSources := slices.DeleteFunc(mappings.Sources(), func(name string) bool {
 		return slices.Contains(syncOnlySources, name)
 	})

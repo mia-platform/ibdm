@@ -1,0 +1,37 @@
+apiVersion: p4samd.mia-care.io/v1
+itemFamily: sboms
+type: sbom
+syncable: true
+mappings:
+  identifier: 'sbom-{{ .sbom.id }}'
+  metadata:
+    title: '{{ printf "SBOM of %s" .softwareItem.name | toJSON }}'
+    links: '{{ list (object "title" "Open in P4SaMD" "url" .url) | toJSON }}'
+  spec:
+    p4samdId: '{{ .sbom.id | toJSON }}'
+    title: '{{ printf "SBOM of %s" .softwareItem.name | toJSON }}'
+    status: '{{ .sbom.status | toJSON }}'
+    url: '{{ .url | toJSON }}'
+    productRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-{{ .product.id }}'
+    versionId: '{{ .version.id | toJSON }}'
+    versionName: '{{ .version.name | toJSON }}'
+    softwareItemId: '{{ .softwareItem.id | toJSON }}'
+    sourceType: '{{ .sbom.sourceType | toJSON }}'
+    format: '{{ .sbom.format | toJSON }}'
+    gitRef: '{{ .sbom.gitRef | toJSON }}'
+    gitCommit: '{{ .sbom.gitCommit | toJSON }}'
+    componentCount: '{{ .sbom.componentCount | toJSON }}'
+    completedTime: '{{ .sbom.completedAt | toJSON }}'
+    createdTime: '{{ .sbom.createdAt | toJSON }}'
+  extra:
+    - apiVersion: mia-platform.eu/v1
+      itemFamily: relationships
+      deletePolicy: "none"
+      createIf: '{{ if .container }}true{{ else }}false{{ end }}'
+      identifier: |-
+        {{ $src := printf "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Sbom:sbom-%s" .sbom.id -}}
+        {{- $type := "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu" -}}
+        {{- printf "%s-%s" $src $type | sha256sum }}
+      sourceRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Sbom:sbom-{{ .sbom.id }}'
+      targetRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:{{ .container.kind }}:{{ lower .container.kind }}-{{ .container.id }}'
+      typeRef: "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"

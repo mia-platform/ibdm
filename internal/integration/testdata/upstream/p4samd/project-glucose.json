@@ -1,0 +1,32 @@
+{
+  "data": {
+    "id": "000000a2-0000-4000-8000-000000000000",
+    "name": "glucose-tracker",
+    "display_name": "Glucose Tracker",
+    "description": "REGULATED-TEXT must never leave P4SaMD",
+    "type": null,
+    "status": "ACTIVE",
+    "classification": null,
+    "target_market_region": null,
+    "regulatory_frameworks": [],
+    "is_pinned": false,
+    "active_version": null,
+    "latest_version": null,
+    "compliance_status": null,
+    "product_progression": {
+      "score": 42
+    },
+    "intended_use": "REGULATED-TEXT must never leave P4SaMD",
+    "vulnerability_severity_threshold": "high",
+    "membership": {
+      "role": "viewer"
+    },
+    "sidebar_sections": [],
+    "created_at": "2026-09-01T08:00:00Z",
+    "creator_id": "REGULATED-TEXT must never leave P4SaMD",
+    "creator_name": "REGULATED-TEXT must never leave P4SaMD",
+    "updated_at": "2026-11-15T10:30:00Z",
+    "updater_id": "REGULATED-TEXT must never leave P4SaMD",
+    "updater_name": "REGULATED-TEXT must never leave P4SaMD"
+  }
+}

@@ -1,0 +1,35 @@
+apiVersion: p4samd.mia-care.io/v1
+itemFamily: documents
+type: document
+syncable: true
+mappings:
+  identifier: 'document-{{ .document.id }}'
+  metadata:
+    title: '{{ .document.name | toJSON }}'
+    links: '{{ list (object "title" "Open in P4SaMD" "url" .url) | toJSON }}'
+  spec:
+    p4samdId: '{{ .document.id | toJSON }}'
+    title: '{{ .document.name | toJSON }}'
+    url: '{{ .url | toJSON }}'
+    productRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-{{ .product.id }}'
+    versionId: '{{ .version.id | toJSON }}'
+    versionName: '{{ .version.name | toJSON }}'
+    documentKind: '{{ .document.kind | toJSON }}'
+    format: '{{ .document.format | toJSON }}'
+    sizeBytes: '{{ .document.sizeBytes | toJSON }}'
+    templateName: '{{ .document.templateName | toJSON }}'
+    templateRevision: '{{ .document.templateRevision | toJSON }}'
+    softwareItemId: '{{ .document.softwareItemId | toJSON }}'
+    createdTime: '{{ .document.createdAt | toJSON }}'
+  extra:
+    - apiVersion: mia-platform.eu/v1
+      itemFamily: relationships
+      deletePolicy: "none"
+      createIf: '{{ if .container }}true{{ else }}false{{ end }}'
+      identifier: |-
+        {{ $src := printf "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Document:document-%s" .document.id -}}
+        {{- $type := "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu" -}}
+        {{- printf "%s-%s" $src $type | sha256sum }}
+      sourceRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Document:document-{{ .document.id }}'
+      targetRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:{{ .container.kind }}:{{ lower .container.kind }}-{{ .container.id }}'
+      typeRef: "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"

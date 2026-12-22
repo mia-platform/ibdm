@@ -35,6 +35,8 @@ words:
   - mytoken
   - postgresqldb
   - postgresqldbs
+  - samd
+  - sboms
   - SCTP
   - sonarqube
   - Sonatype
