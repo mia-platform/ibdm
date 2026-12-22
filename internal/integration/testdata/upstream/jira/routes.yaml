@@ -1,0 +1,131 @@
+# Fake Jira Cloud site with two projects:
+#
+#   PROJ (id 10000)  category Platform; components api and web; the Stories PROJ-1, child of the
+#                    epic PROJ-10, and PROJ-2; the open Bugs PROJ-3 (High) and PROJ-4 (Medium);
+#                    the open security Bug PROJ-5 (High); no open critical Bug
+#   OPS  (id 10001)  no category; component infra; the Story OPS-1; no open Bug
+#   OLD  (id 10002)  archived; listed only by the search of every visible project
+#
+# The definitions and the work item query are the defaults of the source. Every query is matched
+# on its jql parameter alone, so one route answers every page size and field list.
+#
+# The bodies carry what Jira returns besides what the built-in mappings read: people,
+# descriptions, comments, free text and user picker fields; people are Atlassian accounts, known
+# by their accountId. Every such value holds the LEAK- marker, which the built-in mappings never
+# send to the Catalog and which never reaches the logs; a mapping that asks for such a field gets
+# it as Jira returns it. The summaries of the Stories are fictional text, read by the built-in
+# issues mapping. The bodies carry the fictional example.atlassian.net URLs: the source only calls
+# JIRA_URL.
+routes:
+  - method: GET
+    path: /rest/api/2/serverInfo
+    body: serverinfo.json
+  - method: GET
+    path: /rest/api/2/field
+    body: fields.json
+  # The configured projects, read with one search asking for every status.
+  - method: GET
+    path: /rest/api/2/project/search
+    query: {keys: OPS, status: live}
+    body: projects.json
+  # Every visible project, read in two pages by the search without keys, asking for every
+  # status, as JIRA_PROJECT_KEYS=* reads them.
+  - method: GET
+    path: /rest/api/2/project/search
+    query: {keys: "", status: live, startAt: "0"}
+    body: projects-all-1.json
+  - method: GET
+    path: /rest/api/2/project/search
+    query: {keys: "", status: live, startAt: "2"}
+    body: projects-all-2.json
+  # PROJ alone, as the webhook reads it to check that it is live.
+  - method: GET
+    path: /rest/api/2/project/search
+    query: {keys: PROJ, status: live}
+    body: projects-proj.json
+  - method: GET
+    path: /rest/api/2/project/PROJ/component
+    query: {componentSource: jira, startAt: "0"}
+    body: components-proj.json
+  - method: GET
+    path: /rest/api/2/project/OPS/component
+    query: {componentSource: jira, startAt: "0"}
+    body: components-ops.json
+
+  # The validation of every distinct query, before the projects are read: one call holds the
+  # queries of every selected mapping, in the order the mappings are resolved, so each set of
+  # mappings has its own answer.
+  - method: POST
+    path: /rest/api/2/jql/parse
+    query: {validation: strict}
+    bodyContains: '{"queries":["issuetype = Story"]}'
+    body: parse-issues.json
+  - method: POST
+    path: /rest/api/2/jql/parse
+    query: {validation: strict}
+    bodyContains: '{"queries":["issuetype = Story","(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)","(issuetype = Bug) AND (statusCategory != Done)","(labels = security OR level is not EMPTY) AND (statusCategory != Done)"]}'
+    body: parse-all.json
+  - method: POST
+    path: /rest/api/2/jql/parse
+    query: {validation: strict}
+    bodyContains: '{"queries":["(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)","(issuetype = Bug) AND (statusCategory != Done)"]}'
+    body: parse-quality.json
+  - method: POST
+    path: /rest/api/2/jql/parse
+    query: {validation: strict}
+    bodyContains: '{"queries":["issuetype = Story","(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)","(issuetype = Bug) AND (statusCategory != Done)"]}'
+    body: parse-issues-quality.json
+  - method: POST
+    path: /rest/api/2/jql/parse
+    query: {validation: strict}
+    bodyContains: '{"queries":["(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)","(issuetype = Bug) AND (statusCategory != Done)","(labels = security OR level is not EMPTY) AND (statusCategory != Done)"]}'
+    body: parse-quality-security.json
+
+  # The work items of the issue data type.
+  - method: GET
+    path: /rest/api/2/search/jql
+    query: {jql: "project = 10000 AND (issuetype = Story)"}
+    body: issues-proj.json
+  - method: GET
+    path: /rest/api/2/search/jql
+    query: {jql: "project = 10001 AND (issuetype = Story)"}
+    body: issues-ops.json
+
+  # The quality signals: one listing answers openBugs and openBugsOutOfSla, and the oldest open
+  # critical Bug is read alone.
+  - method: GET
+    path: /rest/api/2/search/jql
+    query: {jql: "project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done))"}
+    body: bugs-proj.json
+  - method: GET
+    path: /rest/api/2/search/jql
+    query: {jql: "project = 10001 AND ((issuetype = Bug) AND (statusCategory != Done))"}
+    body: search-empty.json
+  - method: GET
+    path: /rest/api/2/search/jql
+    query: {jql: "project = 10000 AND ((issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)) ORDER BY created ASC"}
+    body: search-empty.json
+  - method: GET
+    path: /rest/api/2/search/jql
+    query: {jql: "project = 10001 AND ((issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)) ORDER BY created ASC"}
+    body: search-empty.json
+
+  # The security signals.
+  - method: GET
+    path: /rest/api/2/search/jql
+    query: {jql: "project = 10000 AND ((labels = security OR level is not EMPTY) AND (statusCategory != Done))"}
+    body: security-proj.json
+  - method: GET
+    path: /rest/api/2/search/jql
+    query: {jql: "project = 10001 AND ((labels = security OR level is not EMPTY) AND (statusCategory != Done))"}
+    body: search-empty.json
+
+  # The webhook: PROJ-1 read again, and matched against the work item query by counting the ids
+  # it selects.
+  - method: GET
+    path: /rest/api/2/issue/10001
+    body: issue-proj-1.json
+  - method: GET
+    path: /rest/api/2/search/jql
+    query: {jql: "id = 10001 AND project = 10000 AND (issuetype = Story)", fields: id, maxResults: "5000"}
+    body: count-one.json

@@ -237,7 +237,7 @@ func TestBitbucketWebhook(t *testing.T) {
 			mappings:      includeAll(),
 			eventKey:      "repo:push",
 			payload:       "repo-push-gizmo-service.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "bitbucket/webhook-repo-push",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
@@ -258,7 +258,7 @@ func TestBitbucketWebhook(t *testing.T) {
 			mappings:      include("repositories"),
 			eventKey:      "repo:updated",
 			payload:       "repo-updated-legacy-tool.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "bitbucket/webhook-enrichment-fallback",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
@@ -271,7 +271,7 @@ func TestBitbucketWebhook(t *testing.T) {
 			mappings:     include("pipelines"),
 			eventKey:     "repo:push",
 			payload:      "repo-push-gizmo-service.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 		},
 	}
 

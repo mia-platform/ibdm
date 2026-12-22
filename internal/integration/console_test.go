@@ -282,7 +282,7 @@ func TestConsoleWebhook(t *testing.T) {
 		"a signed project event is written": {
 			mappings:      includeAll(),
 			payload:       "project-created-nested.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "console/webhook-project-created",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream, _ *process) {
@@ -294,7 +294,7 @@ func TestConsoleWebhook(t *testing.T) {
 		"a configuration event fetches the project and its configuration": {
 			mappings:      includeAll(),
 			payload:       "configuration-saved.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1 + 1 + 1 + 1 + 1 + 3 + 2,
 			golden:        "console/webhook-configuration-saved",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream, _ *process) {
@@ -320,17 +320,17 @@ func TestConsoleWebhook(t *testing.T) {
 		"the webhook never produces clusters": {
 			mappings:     include("clusters", "cluster-project-relationships"),
 			payload:      "configuration-saved.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 		},
 		"configuration events are ignored when only projects are selected": {
 			mappings:     include("projects"),
 			payload:      "configuration-saved.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 		},
 		"a flat project event payload cannot render the projects mapping, documentsCurrentBehaviour": {
 			mappings:     include("projects"),
 			payload:      "project-created-flat.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 			check: func(t *testing.T, _ []map[string]any, _ *fakeUpstream, proc *process) {
 				t.Helper()
 				require.Eventually(t, func() bool {

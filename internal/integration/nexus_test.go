@@ -258,7 +258,7 @@ func TestNexusWebhook(t *testing.T) {
 		"a signed CREATED event fetches and writes the component": {
 			secret:        webhookSecret,
 			payload:       "component-created.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "nexus/webhook-component-created",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream, _ *process) {
@@ -270,7 +270,7 @@ func TestNexusWebhook(t *testing.T) {
 		"a signed DELETED event deletes without any fetch": {
 			secret:        webhookSecret,
 			payload:       "component-deleted.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "nexus/webhook-component-deleted",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream, _ *process) {
@@ -296,7 +296,7 @@ func TestNexusWebhook(t *testing.T) {
 		"without a secret an unsigned event is accepted": {
 			payload:       "component-created.json",
 			unsigned:      true,
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "nexus/webhook-component-created",
 			check: func(t *testing.T, items []map[string]any, _ *fakeUpstream, _ *process) {
@@ -312,7 +312,7 @@ func TestNexusWebhook(t *testing.T) {
 		"a non-docker component event is ignored": {
 			secret:       webhookSecret,
 			payload:      "component-created-maven.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 			check: func(t *testing.T, _ []map[string]any, upstream *fakeUpstream, _ *process) {
 				t.Helper()
 				assert.Empty(t, upstream.received(), "the component is not fetched")
@@ -321,7 +321,7 @@ func TestNexusWebhook(t *testing.T) {
 		"an event without a timestamp is skipped": {
 			secret:       webhookSecret,
 			payload:      "component-created-no-timestamp.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 			check: func(t *testing.T, _ []map[string]any, _ *fakeUpstream, proc *process) {
 				t.Helper()
 				require.Eventually(t, func() bool {

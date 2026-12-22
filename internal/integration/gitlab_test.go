@@ -236,7 +236,7 @@ func TestGitLabWebhook(t *testing.T) {
 			mappings:      includeAll(),
 			event:         "Pipeline Hook",
 			payload:       "pipeline-hook.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 3,
 			golden:        "gitlab/webhook-pipeline-hook",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream, _ *process) {
@@ -256,7 +256,7 @@ func TestGitLabWebhook(t *testing.T) {
 			mappings:      includeAll(),
 			event:         "Push Hook",
 			payload:       "push-hook.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "gitlab/webhook-push-hook",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream, _ *process) {
@@ -281,7 +281,7 @@ func TestGitLabWebhook(t *testing.T) {
 			mappings:     include("projects"),
 			event:        "Pipeline Hook",
 			payload:      "pipeline-hook.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 			check: func(t *testing.T, _ []map[string]any, upstream *fakeUpstream, _ *process) {
 				t.Helper()
 				require.Eventually(t, func() bool {
@@ -293,7 +293,7 @@ func TestGitLabWebhook(t *testing.T) {
 			mappings:     include("pipelines"),
 			event:        "Pipeline Hook",
 			payload:      "pipeline-hook.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 		},
 	}
 

@@ -1,0 +1,55 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "itemFamily": "projects",
+      "name": "<jira-id project OPS>",
+      "operation": "delete",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "itemFamily": "qualitysignals",
+      "name": "<jira-id quality signals OPS>",
+      "operation": "delete",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "jira.mia-platform.eu/v1",
+      "itemFamily": "securitysignals",
+      "name": "<jira-id security signals OPS>",
+      "operation": "delete",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "itemFamily": "relationships",
+      "name": "<jira-part-of quality signals OPS>",
+      "operation": "delete",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "itemFamily": "relationships",
+      "name": "<jira-part-of security signals OPS>",
+      "operation": "delete",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/rest/api/2/field"
+    },
+    {
+      "method": "GET",
+      "path": "/rest/api/2/serverInfo"
+    },
+    {
+      "method": "POST",
+      "path": "/rest/api/2/jql/parse",
+      "query": "validation=strict",
+      "body": "{\"queries\":[\"(issuetype = Bug) AND (statusCategory != Done) AND (priority = Highest)\",\"(issuetype = Bug) AND (statusCategory != Done)\",\"(labels = security OR level is not EMPTY) AND (statusCategory != Done)\"]}"
+    }
+  ]
+}

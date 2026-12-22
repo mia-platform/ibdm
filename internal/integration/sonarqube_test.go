@@ -217,7 +217,7 @@ func TestSonarQubeWebhook(t *testing.T) {
 		"a signed successful analysis records the run and its issues": {
 			mappings:      includeAll(),
 			payload:       "analysis-success.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1 + 2 + 2,
 			golden:        "sonarqube/webhook-analysis-success",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
@@ -236,7 +236,7 @@ func TestSonarQubeWebhook(t *testing.T) {
 		"a failed analysis records only its run": {
 			mappings:      includeAll(),
 			payload:       "analysis-failed.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "sonarqube/webhook-analysis-failed",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
@@ -249,7 +249,7 @@ func TestSonarQubeWebhook(t *testing.T) {
 		"issues alone ignore a failed analysis": {
 			mappings:     include("issues"),
 			payload:      "analysis-failed.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 		},
 		"a badly signed delivery is refused": {
 			mappings:     includeAll(),
@@ -268,7 +268,7 @@ func TestSonarQubeWebhook(t *testing.T) {
 			configure:     sonarqubeUnsignedWebhook,
 			payload:       "analysis-success.json",
 			unsigned:      true,
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "sonarqube/webhook-unsigned-runs",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
