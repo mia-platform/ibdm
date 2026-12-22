@@ -31,24 +31,29 @@ func TestLoadConfigFromEnv(t *testing.T) {
 	}{
 		"defaults": {
 			expected: config{
-				URL:            "https://p4samd.example.com",
-				PublicURL:      "https://p4samd.example.com",
-				ClientID:       "test-client",
-				ClientSecret:   "test-secret",
-				ProjectIDs:     []string{},
-				TestScope:      testScopeLinked,
-				HTTPTimeout:    30 * time.Second,
-				MaxConcurrency: 4,
+				URL:             "https://p4samd.example.com",
+				PublicURL:       "https://p4samd.example.com",
+				ClientID:        "test-client",
+				ClientSecret:    "test-secret",
+				ProjectIDs:      []string{},
+				TestScope:       testScopeLinked,
+				HTTPTimeout:     30 * time.Second,
+				MaxConcurrency:  4,
+				WebhookPath:     "/p4samd/webhook",
+				WebhookDebounce: 2 * time.Second,
 			},
 		},
 		"every variable, normalised": {
 			env: map[string]string{
-				"P4SAMD_URL":             " http://p4samd:8080/base/ ",
-				"P4SAMD_PUBLIC_URL":      "https://public.example.com/",
-				"P4SAMD_PROJECT_IDS":     " 000000A1-0000-4000-8000-000000000000 ,, 000000a1-0000-4000-8000-000000000000,000000a2-0000-4000-8000-000000000000",
-				"P4SAMD_TEST_SCOPE":      " ALL",
-				"P4SAMD_HTTP_TIMEOUT":    "5s",
-				"P4SAMD_MAX_CONCURRENCY": "1",
+				"P4SAMD_URL":              " http://p4samd:8080/base/ ",
+				"P4SAMD_PUBLIC_URL":       "https://public.example.com/",
+				"P4SAMD_PROJECT_IDS":      " 000000A1-0000-4000-8000-000000000000 ,, 000000a1-0000-4000-8000-000000000000,000000a2-0000-4000-8000-000000000000",
+				"P4SAMD_TEST_SCOPE":       " ALL",
+				"P4SAMD_HTTP_TIMEOUT":     "5s",
+				"P4SAMD_MAX_CONCURRENCY":  "1",
+				"P4SAMD_WEBHOOK_SECRET":   " " + webhookTestSecret + " ",
+				"P4SAMD_WEBHOOK_PATH":     "/hooks/p4samd",
+				"P4SAMD_WEBHOOK_DEBOUNCE": "0s",
 			},
 			expected: config{
 				URL:            "http://p4samd:8080/base",
@@ -59,6 +64,8 @@ func TestLoadConfigFromEnv(t *testing.T) {
 				TestScope:      testScopeAll,
 				HTTPTimeout:    5 * time.Second,
 				MaxConcurrency: 1,
+				WebhookSecret:  webhookTestSecret,
+				WebhookPath:    "/hooks/p4samd",
 			},
 		},
 	}
@@ -120,6 +127,15 @@ func TestNewSource(t *testing.T) {
 		},
 		"a product id that is not a UUID": {
 			env: map[string]string{"P4SAMD_PROJECT_IDS": "cardio"}, expected: ErrInvalidEnvVariable, message: "P4SAMD_PROJECT_IDS",
+		},
+		"a webhook secret without the prefix": {
+			env: map[string]string{"P4SAMD_WEBHOOK_SECRET": "aGlkZGVu"}, expected: ErrInvalidEnvVariable, message: "P4SAMD_WEBHOOK_SECRET",
+		},
+		"a webhook secret that is not base64": {
+			env: map[string]string{"P4SAMD_WEBHOOK_SECRET": "whsec_hidden!"}, expected: ErrInvalidEnvVariable, message: "P4SAMD_WEBHOOK_SECRET",
+		},
+		"a negative webhook debounce": {
+			env: map[string]string{"P4SAMD_WEBHOOK_DEBOUNCE": "-1s"}, expected: ErrInvalidEnvVariable, message: "P4SAMD_WEBHOOK_DEBOUNCE",
 		},
 		"a value of the wrong type": {
 			env: map[string]string{"P4SAMD_MAX_CONCURRENCY": "many"}, message: "MaxConcurrency",

@@ -161,6 +161,16 @@ func (i *inventory) resolveLinks(stored []traceabilityLink) ([]traceLink, []stri
 // canonicalLink returns the relationship stored states, in its canonical direction. It reports
 // false when the link type is unknown.
 func (i *inventory) canonicalLink(stored traceabilityLink) (traceLink, bool) {
+	link, known := canonicalForm(stored)
+	if known && link.linkType == linkRelatedTo && i.affects(link.target, link.source) {
+		return link.asAffect(), true
+	}
+	return link, known
+}
+
+// canonicalForm returns what stored states, in its canonical direction, whatever its ends are. It
+// reports false when the link type is unknown.
+func canonicalForm(stored traceabilityLink) (traceLink, bool) {
 	link := traceLink{
 		source:   itemRef{kind: linkItemKinds[stored.ItemType], id: stored.ItemID},
 		target:   itemRef{kind: linkItemKinds[stored.TargetType], id: stored.TargetID},
@@ -178,21 +188,31 @@ func (i *inventory) canonicalLink(stored traceabilityLink) (traceLink, bool) {
 	}
 	link.relationshipType = relationshipType
 
-	if link.linkType == linkRelatedTo {
-		// The link reads the same from both ends, so the order is fixed by kind and id. A
-		// software item sorts before a finding, but a finding affects the software item.
-		if link.source.compare(link.target) > 0 {
-			link.source, link.target = link.target, link.source
-		}
-		if i.affects(link.target, link.source) {
-			link.source, link.target = link.target, link.source
-			link.relationshipType = affectRelationship
-		}
+	if link.linkType == linkRelatedTo && link.source.compare(link.target) > 0 {
+		// The link reads the same from both ends, so the order is fixed by kind and id.
+		link.source, link.target = link.target, link.source
 	}
 	return link, true
 }
 
-// affects reports whether a related_to link says that the finding from is in the SOUP to. It is
+// asAffect returns the relationship to write for a related_to link between a SOUP and a finding,
+// given in its canonical form: the software item sorts first, but it is the finding that affects it.
+func (l traceLink) asAffect() traceLink {
+	l.source, l.target = l.target, l.source
+	l.relationshipType = affectRelationship
+	return l
+}
+
+// variants returns every relationship that l, in its canonical form, can have been written as. The
+// type of the one between a finding and a software item depends on what they were at that time.
+func (l traceLink) variants() []traceLink {
+	if l.linkType == linkRelatedTo && l.source.kind == kindSoftwareItem && l.target.kind == kindFinding {
+		return []traceLink{l, l.asAffect()}
+	}
+	return []traceLink{l}
+}
+
+// affects reports whether a link between the two says that the finding from is in the SOUP to. It is
 // false for the item the finding was found in: that relationship is written with the finding, and
 // the link remains a generic one.
 func (i *inventory) affects(from, to itemRef) bool {

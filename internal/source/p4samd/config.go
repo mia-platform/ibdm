@@ -53,6 +53,13 @@ type config struct {
 	HTTPTimeout time.Duration `env:"P4SAMD_HTTP_TIMEOUT" envDefault:"30s"`
 	// MaxConcurrency bounds the requests to P4SaMD in flight.
 	MaxConcurrency int `env:"P4SAMD_MAX_CONCURRENCY" envDefault:"4"`
+	// WebhookSecret is the signing secret of the P4SaMD webhook, in the whsec_ form. Only ibdm run
+	// needs it.
+	WebhookSecret string `env:"P4SAMD_WEBHOOK_SECRET"`
+	// WebhookPath is the path the webhook is served at.
+	WebhookPath string `env:"P4SAMD_WEBHOOK_PATH" envDefault:"/p4samd/webhook"`
+	// WebhookDebounce is how long the changes of a product are collected before they are read.
+	WebhookDebounce time.Duration `env:"P4SAMD_WEBHOOK_DEBOUNCE" envDefault:"2s"`
 }
 
 // loadConfigFromEnv parses the configuration from the environment variables, normalises it and
@@ -65,6 +72,7 @@ func loadConfigFromEnv() (config, error) {
 
 	cfg.URL = strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
 	cfg.PublicURL = strings.TrimRight(strings.TrimSpace(cfg.PublicURL), "/")
+	cfg.WebhookSecret = strings.TrimSpace(cfg.WebhookSecret)
 	cfg.TestScope = strings.ToLower(strings.TrimSpace(cfg.TestScope))
 
 	if err := cfg.validate(); err != nil {
@@ -116,6 +124,14 @@ func (c config) validate() error {
 	}
 	if c.MaxConcurrency < 1 {
 		return fmt.Errorf("%w: P4SAMD_MAX_CONCURRENCY must be at least 1, got %d", ErrInvalidEnvVariable, c.MaxConcurrency)
+	}
+	if c.WebhookSecret != "" {
+		if _, err := signingKey(c.WebhookSecret); err != nil {
+			return fmt.Errorf("%w: P4SAMD_WEBHOOK_SECRET %w", ErrInvalidEnvVariable, err)
+		}
+	}
+	if c.WebhookDebounce < 0 {
+		return fmt.Errorf("%w: P4SAMD_WEBHOOK_DEBOUNCE must not be negative, got %s", ErrInvalidEnvVariable, c.WebhookDebounce)
 	}
 
 	return nil

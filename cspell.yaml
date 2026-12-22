@@ -47,6 +47,7 @@ words:
   - upserts
   - uuidv
   - wfapi
+  - whsec
   - xmia
 ignoreWords:
   - Dsonar

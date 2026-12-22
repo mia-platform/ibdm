@@ -5,10 +5,26 @@ package p4samd
 
 import (
 	"context"
+	"slices"
 
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
 )
+
+// emitFunc passes one item, or its deletion, on to the pipeline, giving up when ctx is done.
+type emitFunc func(ctx context.Context, data source.Data) error
+
+// sendTo returns the function that pushes onto results.
+func sendTo(results chan<- source.Data) emitFunc {
+	return func(ctx context.Context, data source.Data) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case results <- data:
+			return nil
+		}
+	}
+}
 
 // emit sends the requested types: the items first, then the relationships between them.
 func (p *productSync) emit(ctx context.Context) error {
@@ -35,8 +51,7 @@ func (p *productSync) emit(ctx context.Context) error {
 	return nil
 }
 
-// send pushes one upsert onto the results, giving up when ctx is done. A type that is not
-// requested is dropped.
+// send emits one upsert, giving up when ctx is done. A type that is not requested is dropped.
 func (p *productSync) send(ctx context.Context, dataType string, values map[string]any) error {
 	if !p.wants(dataType) {
 		return nil
@@ -46,17 +61,12 @@ func (p *productSync) send(ctx context.Context, dataType string, values map[stri
 		return err
 	}
 
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case p.results <- source.Data{
+	return p.emitData(ctx, source.Data{
 		Type:      dataType,
 		Operation: source.DataOperationUpsert,
 		Values:    generic,
 		Time:      p.readAt,
-	}:
-		return nil
-	}
+	})
 }
 
 // emitAll sends the values of every item when dataType is requested.
@@ -162,6 +172,11 @@ func (p *productSync) emitTraceLinks(ctx context.Context) error {
 	links, unknown := p.inventory.resolveLinks(p.links)
 	for _, linkType := range unknown {
 		logger.FromContext(ctx).WithName(loggerName).Warn("skipping the trace links of an unknown type", "product", p.productID(), "linkType", linkType)
+	}
+	if p.testLinksOnly {
+		links = slices.DeleteFunc(links, func(link traceLink) bool {
+			return link.source.kind != kindTestCase && link.target.kind != kindTestCase
+		})
 	}
 	return emitAll(ctx, p, traceLinkType, links, traceLinkValues)
 }

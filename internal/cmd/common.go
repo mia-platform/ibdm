@@ -78,6 +78,7 @@ var (
 		jiraSource:        jiraDescription,
 		k8sSource:         k8sDescription,
 		nexusSource:       nexusDescription,
+		p4samdSource:      p4samdDescription,
 		sonarqubeSource:   sonarqubeDescription,
 		sysdigSource:      sysdigDescription,
 	}

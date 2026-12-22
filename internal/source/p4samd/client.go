@@ -62,6 +62,8 @@ type client struct {
 	retry      retryPolicy
 	// slots bounds the requests in flight.
 	slots chan struct{}
+	// turns, when set, bounds how many requests wait for a slot. See [client.inBackground].
+	turns chan struct{}
 }
 
 // newClient builds a client from the source configuration. The access token is requested when the
@@ -79,6 +81,15 @@ func newClient(cfg config) *client {
 		retry:      newRetryPolicy(),
 		slots:      make(chan struct{}, cfg.MaxConcurrency),
 	}
+}
+
+// inBackground returns a client for long reads that run beside others. It shares the slots of c, but
+// waits for them with fewer requests than there are slots: the slots are given in the order they
+// are asked for, so the requests of c would otherwise wait for all those of the long read.
+func (c *client) inBackground() *client {
+	background := *c
+	background.turns = make(chan struct{}, max(1, cap(c.slots)-1))
+	return &background
 }
 
 // refuseRedirect makes a redirect an error. Following one would send the token, or the
@@ -116,10 +127,23 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("P4SaMD API %s returned status %d (%s)", e.path, e.statusCode, e.code)
 }
 
-// isNotFound reports whether err is a 404 answer of P4SaMD.
+// isNotFound reports whether err is a 404 answer of P4SaMD: what was asked for is not there.
 func isNotFound(err error) bool {
+	return isAnswer(err, http.StatusNotFound)
+}
+
+// isForbidden reports whether err is a 403 answer of P4SaMD: the service account cannot read it.
+func isForbidden(err error) bool {
+	return isAnswer(err, http.StatusForbidden)
+}
+
+// isAnswer reports whether err is P4SaMD refusing to read something with statusCode. It leaves out
+// the refusals of the token endpoint, and those without the error code that P4SaMD always sends: they
+// come from what stands in front of it, such as a proxy during a restart, and say nothing of what was
+// asked for.
+func isAnswer(err error, statusCode int) bool {
 	var refused *apiError
-	return errors.As(err, &refused) && refused.statusCode == http.StatusNotFound
+	return errors.As(err, &refused) && refused.statusCode == statusCode && refused.path != tokenPath && refused.code != ""
 }
 
 // envelope wraps every successful response of the API.
@@ -166,11 +190,15 @@ func get[T any](ctx context.Context, c *client, path string, query url.Values) (
 // request is refused it returns an [apiError] and the wait P4SaMD asks for, zero when it asks for
 // none.
 func (c *client) attempt(ctx context.Context, path string, query url.Values, out any) (time.Duration, error) {
-	select {
-	case c.slots <- struct{}{}:
-		defer func() { <-c.slots }()
-	case <-ctx.Done():
-		return 0, fmt.Errorf("waiting to call %s: %w", path, ctx.Err())
+	for _, semaphore := range []chan struct{}{c.turns, c.slots} {
+		if semaphore == nil {
+			continue
+		}
+		release, err := acquire(ctx, semaphore)
+		if err != nil {
+			return 0, fmt.Errorf("waiting to call %s: %w", path, err)
+		}
+		defer release()
 	}
 
 	rawURL := c.apiRoot + path
@@ -379,8 +407,36 @@ func (c *client) listRisks(ctx context.Context, projectID, versionID string) ([]
 }
 
 // getRisk returns the risk with id.
-func (c *client) getRisk(ctx context.Context, projectID, id string) (risk, error) {
-	return get[risk](ctx, c, projectPath(projectID, "risks", id), nil)
+func (c *client) getRisk(ctx context.Context, projectID, id string) (versioned[risk], error) {
+	return get[versioned[risk]](ctx, c, projectPath(projectID, "risks", id), nil)
+}
+
+// getRequirement returns the requirement, or the section, with id.
+func (c *client) getRequirement(ctx context.Context, projectID, id string) (versioned[requirement], error) {
+	return get[versioned[requirement]](ctx, c, projectPath(projectID, "requirements", id), nil)
+}
+
+// getTestCase returns the test case with id.
+func (c *client) getTestCase(ctx context.Context, projectID, id string) (versioned[testCase], error) {
+	return get[versioned[testCase]](ctx, c, projectPath(projectID, "test-cases", id), nil)
+}
+
+// getSoftwareItem returns the software item with id.
+func (c *client) getSoftwareItem(ctx context.Context, projectID, id string) (softwareItem, error) {
+	return get[softwareItem](ctx, c, projectPath(projectID, "software-items", id), nil)
+}
+
+// listItemLinks returns the trace links that have an item at one end, in the direction they are
+// stored. P4SaMD returns them even when an end was deleted.
+func (c *client) listItemLinks(ctx context.Context, projectID, itemType, id string) ([]traceabilityLink, error) {
+	return listItems[traceabilityLink](ctx, c, projectPath(projectID, "traceability-links"), url.Values{
+		"itemType": {itemType}, "itemId": {id}, "direction": {"both"},
+	})
+}
+
+// listRiskControlMeasures returns the control measures of one risk, even when it was deleted.
+func (c *client) listRiskControlMeasures(ctx context.Context, projectID, versionID, riskID string) ([]controlMeasure, error) {
+	return listItems[controlMeasure](ctx, c, projectPath(projectID, "control-measures"), url.Values{versionParam: {versionID}, "riskId": {riskID}})
 }
 
 // listControlMeasures returns the control measures of a version, those of its deleted risks

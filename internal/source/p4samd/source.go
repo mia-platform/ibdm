@@ -53,9 +53,12 @@ var (
 	}
 )
 
-var _ source.SyncableSource = &Source{}
+var (
+	_ source.SyncableSource = &Source{}
+	_ source.WebhookSource  = &Source{}
+)
 
-// Source implements [source.SyncableSource] for one P4SaMD installation.
+// Source implements [source.SyncableSource] and [source.WebhookSource] for one P4SaMD installation.
 type Source struct {
 	config config
 	client *client
