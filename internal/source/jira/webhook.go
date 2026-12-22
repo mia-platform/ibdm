@@ -41,9 +41,6 @@ const (
 )
 
 var (
-	// errMissingWebhookSecret is returned when the webhook is set up without a secret: every
-	// delivery is signed, and the route has no other authentication.
-	errMissingWebhookSecret = fmt.Errorf("%w: %s: the webhook secret is required to verify the deliveries", ErrMissingEnvVariable, webhookSecretEnvName)
 	// errInvalidSignature is returned for a delivery whose signature is missing or does not
 	// match its body.
 	errInvalidSignature = errors.New("missing or invalid webhook signature")
@@ -108,8 +105,9 @@ func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source
 func (s *Source) startWebhookStream(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (*webhookStream, error) {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
+	// Every delivery is signed, and the route has no other authentication.
 	if s.webhook.secret.isEmpty() {
-		return nil, fmt.Errorf("%w: %w: %w", ErrJiraSource, ErrInvalidSettings, errMissingWebhookSecret)
+		return nil, fmt.Errorf("%w: %w", ErrJiraSource, webhookSecretError())
 	}
 
 	s.logScope(log)

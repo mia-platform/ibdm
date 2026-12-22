@@ -288,6 +288,34 @@ keep them: see [Variables Still Read](#variables-still-read).
 | `JENKINS_API_TOKEN` | `/source/connection/secrets/api-token` | **secret** |
 | `JENKINS_HTTP_TIMEOUT` | `/source/httpTimeout` | |
 
+### Jira Cloud (`jira`)
+
+| Variable | Field | Notes |
+| --- | --- | --- |
+| `JIRA_URL` | `/source/connection/parameters/base-url` | |
+| `JIRA_AUTH_METHOD` | `/source/connection/authMethod` | Required: write `api-token`, the default of the variable, when it was not set |
+| `JIRA_EMAIL` | `/source/connection/secrets/email` | **secret**; `authMethod` `api-token` |
+| `JIRA_CLOUD_ID` | `/source/connection/parameters/cloud-id` | `authMethod` `scoped-token` |
+| `JIRA_TOKEN` | `/source/connection/secrets/token` | **secret** |
+| `JIRA_PROJECT_KEYS` | `/source/projectKeys` | An array instead of a comma-separated list: `["PROJ", "OPS"]`, or `["*"]` |
+| `JIRA_DEFINITIONS` | `/source/definitions` | An object instead of a JSON object written in a string |
+| `JIRA_PRIORITIES` | `/source/priorities` | An array instead of a comma-separated list |
+| `JIRA_SLA_DAYS` | `/source/slaDays` | An object instead of a JSON object written in a string |
+| `JIRA_ISSUES_JQL` | `/source/issues/jql` | |
+| `JIRA_ISSUES_FIELDS` | `/source/issues/fields` | An array instead of a comma-separated list |
+| `JIRA_HOURS_ENABLED` | `/source/hours/enabled` | |
+| `JIRA_HOURS_TIME_ZONE` | `/source/hours/timeZone` | |
+| `JIRA_HOURS_CLOSE_DAY` | `/source/hours/closeDay` | |
+| `JIRA_HOURS_CATEGORIES` | `/source/hours/categories` | An object instead of a JSON object written in a string |
+| `JIRA_WEBHOOK_PATH` | `/source/webhook/path` | |
+| `JIRA_WEBHOOK_SECRET` | `/source/webhook/secret` | **secret** |
+| `JIRA_WEBHOOK_RECOMPUTE_DELAY` | `/source/webhook/recomputeDelay` | |
+| `JIRA_HTTP_TIMEOUT` | `/source/httpTimeout` | |
+| `JIRA_PAGE_SIZE` | `/source/pageSize` | |
+| `JIRA_MAX_CONCURRENCY` | `/source/maxConcurrency` | |
+| `JIRA_RETRY_MAX_ATTEMPTS` | `/source/retry/maxAttempts` | |
+| `JIRA_RETRY_MAX_WAIT` | `/source/retry/maxWait` | |
+
 ### Kubernetes (`k8s`)
 
 | Variable | Field | Notes |
@@ -451,6 +479,24 @@ Copying every variable into its field gives the same run, except for the changes
 ### Jenkins
 
 - `ibdm run` with a Jenkins document fails with `jenkins does not support run: it supports sync only`.
+
+### Jira Cloud
+
+- **`authMethod` is required.** `JIRA_AUTH_METHOD` defaulted to `api-token`; the document names the
+  method, `api-token` or `scoped-token`.
+- **Lists and objects are JSON.** `projectKeys`, `priorities` and `issues.fields` are arrays, and
+  `definitions`, `slaDays` and `hours.categories` are objects, instead of strings holding a
+  comma-separated list or a JSON object.
+- **Values are used as written.** Spaces around the project keys, the priorities, the fields, the
+  site URL, the cloud id, the time zone and the method are no longer removed: `"PROJ "` is
+  rejected. The email, the token and the webhook secret are no longer trimmed either: a secret read
+  from a file loses one trailing newline, as in every integration, and nothing else.
+- Errors name the field and, in a list, its position from `0`, such as `/source/projectKeys/1`,
+  instead of the variable and an item counted from `1`. A connection check whose credentials Jira
+  refuses names `/source/connection/secrets/token` instead of `JIRA_TOKEN`.
+- The names of definitions, of `slaDays` priorities and of hour categories that break a rule are
+  reported on the whole object, such as `/source/definitions`, so that the error does not quote
+  them.
 
 ### Kubernetes
 

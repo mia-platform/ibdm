@@ -83,42 +83,42 @@ func TestNewSourceDeduplicatesThePriorities(t *testing.T) {
 func TestNewSourceInvalidSettings(t *testing.T) {
 	t.Parallel()
 
-	valid := func() settings {
+	valid := func() sourceSettings {
 		return newSettings("https://jira.example.com", testAuth(), testProjectKey)
 	}
 
-	testCases := map[string]func(*settings){
-		"site URL with user and password": func(s *settings) { s.siteURL = "https://my-user:my-password@jira.example.com" },
-		"site URL with user only":         func(s *settings) { s.siteURL = "https://my-password@jira.example.com" },
-		"site URL with another scheme":    func(s *settings) { s.siteURL = "ftp://jira.example.com" },
-		"site URL without scheme":         func(s *settings) { s.siteURL = "jira.example.com" },
-		"site URL without host":           func(s *settings) { s.siteURL = "https:///jira" },
-		"site URL with a query":           func(s *settings) { s.siteURL = "https://jira.example.com?my-password=1" },
-		"site URL with an empty query":    func(s *settings) { s.siteURL = "https://jira.example.com?" },
-		"site URL with a fragment":        func(s *settings) { s.siteURL = "https://jira.example.com#my-password" },
-		"site URL not parsable":           func(s *settings) { s.siteURL = "https://jira.example.com/%zz-my-password" },
-		"empty site URL":                  func(s *settings) { s.siteURL = "" },
-		"empty token":                     func(s *settings) { s.auth.token = newCredential("") },
-		"missing token":                   func(s *settings) { s.auth.token = credential{} },
-		"missing email":                   func(s *settings) { s.auth.email = credential{} },
-		"scoped token without cloud id":   func(s *settings) { s.auth = newScopedTokenAuth("", newCredential(testToken)) },
-		"gateway URL with credentials": func(s *settings) {
+	testCases := map[string]func(*sourceSettings){
+		"site URL with user and password": func(s *sourceSettings) { s.siteURL = "https://my-user:my-password@jira.example.com" },
+		"site URL with user only":         func(s *sourceSettings) { s.siteURL = "https://my-password@jira.example.com" },
+		"site URL with another scheme":    func(s *sourceSettings) { s.siteURL = "ftp://jira.example.com" },
+		"site URL without scheme":         func(s *sourceSettings) { s.siteURL = "jira.example.com" },
+		"site URL without host":           func(s *sourceSettings) { s.siteURL = "https:///jira" },
+		"site URL with a query":           func(s *sourceSettings) { s.siteURL = "https://jira.example.com?my-password=1" },
+		"site URL with an empty query":    func(s *sourceSettings) { s.siteURL = "https://jira.example.com?" },
+		"site URL with a fragment":        func(s *sourceSettings) { s.siteURL = "https://jira.example.com#my-password" },
+		"site URL not parsable":           func(s *sourceSettings) { s.siteURL = "https://jira.example.com/%zz-my-password" },
+		"empty site URL":                  func(s *sourceSettings) { s.siteURL = "" },
+		"empty token":                     func(s *sourceSettings) { s.auth.token = newCredential("") },
+		"missing token":                   func(s *sourceSettings) { s.auth.token = credential{} },
+		"missing email":                   func(s *sourceSettings) { s.auth.email = credential{} },
+		"scoped token without cloud id":   func(s *sourceSettings) { s.auth = newScopedTokenAuth("", newCredential(testToken)) },
+		"gateway URL with credentials": func(s *sourceSettings) {
 			s.auth = newScopedTokenAuth(testCloudID, newCredential(testToken))
 			s.gatewayURL = "https://my-user:my-password@api.example.com"
 		},
-		"zero timeout":                   func(s *settings) { s.httpTimeout = 0 },
-		"zero page size":                 func(s *settings) { s.pageSize = 0 },
-		"zero concurrency":               func(s *settings) { s.maxConcurrency = 0 },
-		"zero attempts":                  func(s *settings) { s.retry.maxAttempts = 0 },
-		"negative maximum wait":          func(s *settings) { s.retry.maxWait = -time.Second },
-		"no project key":                 func(s *settings) { s.projectKeys = nil },
-		"empty project key":              func(s *settings) { s.projectKeys = []string{testProjectKey, ""} },
-		"definition name not a word":     func(s *settings) { s.definitions = map[string]string{"my-password": "labels = x"} },
-		"empty definition":               func(s *settings) { s.definitions = map[string]string{"bug": " "} },
-		"definition with a placeholder":  func(s *settings) { s.definitions = map[string]string{"bug": "${open} AND my-password"} },
-		"empty priority":                 func(s *settings) { s.priorities = []string{"High", ""} },
-		"threshold of an empty priority": func(s *settings) { s.slaDays = map[string]int{"": 2} },
-		"threshold below one day":        func(s *settings) { s.slaDays = map[string]int{"High": 2, "Low": 0} },
+		"zero timeout":                   func(s *sourceSettings) { s.httpTimeout = 0 },
+		"zero page size":                 func(s *sourceSettings) { s.pageSize = 0 },
+		"zero concurrency":               func(s *sourceSettings) { s.maxConcurrency = 0 },
+		"zero attempts":                  func(s *sourceSettings) { s.retry.maxAttempts = 0 },
+		"negative maximum wait":          func(s *sourceSettings) { s.retry.maxWait = -time.Second },
+		"no project key":                 func(s *sourceSettings) { s.projectKeys = nil },
+		"empty project key":              func(s *sourceSettings) { s.projectKeys = []string{testProjectKey, ""} },
+		"definition name not a word":     func(s *sourceSettings) { s.definitions = map[string]string{"my-password": "labels = x"} },
+		"empty definition":               func(s *sourceSettings) { s.definitions = map[string]string{"bug": " "} },
+		"definition with a placeholder":  func(s *sourceSettings) { s.definitions = map[string]string{"bug": "${open} AND my-password"} },
+		"empty priority":                 func(s *sourceSettings) { s.priorities = []string{"High", ""} },
+		"threshold of an empty priority": func(s *sourceSettings) { s.slaDays = map[string]int{"": 2} },
+		"threshold below one day":        func(s *sourceSettings) { s.slaDays = map[string]int{"High": 2, "Low": 0} },
 	}
 
 	for name, change := range testCases {

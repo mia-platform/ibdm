@@ -222,6 +222,7 @@ integration, described in its how-to page.
 | `github` | `sync`, `run` | `connection` | `pat` | [GitHub](../how-to/100_github-source.md) |
 | `gitlab` | `sync`, `run` | `connection` | `pat` | [GitLab](../how-to/070_gitlab-source.md) |
 | `jenkins` | `sync` | `connection` | `api-token` | [Jenkins](../how-to/140_jenkins-source.md) |
+| `jira` | `sync`, `run` | `connection` | `api-token`, `scoped-token` | [Jira Cloud](../how-to/150_jira-source.md) |
 | `k8s` | `sync`, `run` | `connection` | `service-account-token`, `kubeconfig`, `in-cluster` | [Kubernetes](../how-to/130_k8s-source.md) |
 | `nexus` | `sync`, `run` | `connection` | `user-token` | [Sonatype Nexus Repository Manager](../how-to/090_nexus-source.md) |
 | `sonarqube` | `sync`, `run` | `connection` | `token` | [SonarQube](../how-to/120_sonarqube-source.md) |

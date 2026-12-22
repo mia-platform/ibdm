@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:jira",
+  "title": "Jira source",
+  "description": "The projects of a Jira Cloud site, with their components, a selection of their work items, quality and security signals computed on the work items and the hours logged on them, read through the Jira REST API version 2 and kept current through the Jira webhook.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "jira"
+    },
+    "connection": {
+      "description": "The Jira Cloud site and the credentials ibdm reads it with. Each authentication method takes its own parameters and secrets.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: api-token sends the email secret and the token secret with HTTP basic authentication to the site URL; scoped-token sends the token secret, a scoped API token, as a bearer token to the Atlassian API gateway, which reaches the site by its cloud-id.",
+          "enum": [
+            "api-token",
+            "scoped-token"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "base-url": {
+              "description": "The site URL, such as \"https://my-site.atlassian.net\", for every authentication method: it identifies the site in the Catalog and builds the links to it. It must use https; plain http is accepted for a loopback IP address only.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            },
+            "cloud-id": {
+              "description": "The cloud id of the site, a UUID. Required by the scoped-token method, not allowed by the api-token method.",
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "base-url"
+          ],
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "email": {
+              "description": "The email of the account the API token belongs to. Required by the api-token method, not allowed by the scoped-token method.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            },
+            "token": {
+              "description": "The API token, or the scoped API token with the scoped-token method.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "required": [
+            "token"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod",
+        "parameters",
+        "secrets"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "api-token"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "cloud-id": false
+                }
+              },
+              "secrets": {
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "scoped-token"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "required": [
+                  "cloud-id"
+                ]
+              },
+              "secrets": {
+                "properties": {
+                  "email": false
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "projectKeys": {
+      "description": "The keys of the projects to read, such as [\"PROJ\", \"OPS\"]: an uppercase letter followed by uppercase letters, digits or underscores, each listed once. Or [\"*\"] alone, to read every project the account may browse.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(\\*|[A-Z][A-Z0-9_]*)$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "definitions": {
+      "description": "Named JQL fragments, merged over the built-in ones. A name starts with a letter and holds only letters and digits. The built-in fragments are bug (issuetype = Bug), open (statusCategory != Done), critical (priority = Highest) and security (labels = security OR level is not EMPTY). The queries of the mappings refer to them with ${name} placeholders; a fragment cannot hold one.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "priorities": {
+      "description": "The priorities of the site. A metric grouped by priority reports each of them, zero included.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "default": [
+        "Highest",
+        "High",
+        "Medium",
+        "Low",
+        "Lowest"
+      ]
+    },
+    "slaDays": {
+      "description": "The days a work item of a priority may stay open before it is out of its service level, by priority name, such as {\"Highest\": 2, \"High\": 7}. A priority without an entry has no threshold.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "issues": {
+      "description": "The work item selection of the issue data type used when a mapping does not choose its own.",
+      "type": "object",
+      "properties": {
+        "jql": {
+          "description": "The query selecting the work items of a project; it may hold ${name} placeholders.",
+          "type": "string",
+          "minLength": 1,
+          "default": "issuetype = Story"
+        },
+        "fields": {
+          "description": "Fields read for every work item besides the fixed ones, by id or by name, for every mapping of the issue data type.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "hours": {
+      "description": "The monthly worklog totals of the worklogTotal data type.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Read the worklogTotal data type. When false, it is never read, even when a mapping selects it.",
+          "type": "boolean",
+          "default": false
+        },
+        "timeZone": {
+          "description": "The IANA time zone the months are cut in, such as \"Europe/Rome\". When omitted, the time zone of the site.",
+          "type": "string",
+          "minLength": 1
+        },
+        "closeDay": {
+          "description": "The day of the next month after which the hours of a month are frozen.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 28,
+          "default": 5
+        },
+        "categories": {
+          "description": "Hour categories: a name, starting with a lowercase letter and made of letters and digits, mapped to the JQL selecting its work items.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "httpTimeout": {
+      "description": "The timeout of every request to Jira.",
+      "$ref": "urn:ibdm:config:v1#/$defs/duration",
+      "default": "30s"
+    },
+    "pageSize": {
+      "description": "The number of work items asked for per page of a listing with fields. Jira may serve fewer, depending on the fields read.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5000,
+      "default": 100
+    },
+    "maxConcurrency": {
+      "description": "The number of requests in flight at once. It also bounds the projects read at once.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16,
+      "default": 4
+    },
+    "retry": {
+      "description": "The retries of the requests Jira refuses for a burst rate limit.",
+      "type": "object",
+      "properties": {
+        "maxAttempts": {
+          "description": "The attempts of a request, the first included.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 5
+        },
+        "maxWait": {
+          "description": "The longest Retry-After waited for: a longer one stops the work. \"0s\" stops it at the first Retry-After.",
+          "$ref": "urn:ibdm:config:v1#/$defs/duration",
+          "default": "60s"
+        }
+      },
+      "additionalProperties": false
+    },
+    "webhook": {
+      "description": "The webhook Jira calls in run mode.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The path the webhook is served on.",
+          "type": "string",
+          "pattern": "^/",
+          "default": "/jira/webhook"
+        },
+        "secret": {
+          "description": "The secret configured on the Jira webhook, which signs every delivery. Required in run mode.",
+          "$ref": "urn:ibdm:config:v1#/$defs/secret"
+        },
+        "recomputeDelay": {
+          "description": "How long the changes of a project are gathered before its signals and hours are recomputed, from 5s to 15m.",
+          "$ref": "urn:ibdm:config:v1#/$defs/duration",
+          "default": "60s"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "connection",
+    "projectKeys"
+  ],
+  "additionalProperties": false
+}

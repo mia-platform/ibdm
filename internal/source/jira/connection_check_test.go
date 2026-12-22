@@ -160,7 +160,7 @@ func TestCheckConnectionThroughTheGateway(t *testing.T) {
 
 		err := src.CheckConnection(t.Context())
 		require.ErrorIs(t, err, ErrJiraSource)
-		assert.Contains(t, err.Error(), "the scoped API token in JIRA_TOKEN cannot read jira")
+		assert.Contains(t, err.Error(), "the scoped API token in /source/connection/secrets/token cannot read jira")
 		assert.NotContains(t, err.Error(), testToken)
 	})
 }
@@ -168,7 +168,7 @@ func TestCheckConnectionThroughTheGateway(t *testing.T) {
 func TestCheckConnectionFailures(t *testing.T) {
 	t.Parallel()
 
-	const refusedCredentials = "the API token in JIRA_TOKEN with the email in JIRA_EMAIL cannot read jira"
+	const refusedCredentials = "the API token in /source/connection/secrets/token with the email in /source/connection/secrets/email cannot read jira"
 
 	testCases := map[string]struct {
 		serverInfo fakeResponse

@@ -257,7 +257,7 @@ const testGatewayPrefix = "/ex/jira/" + testCloudID
 // withScopedToken is an option of newTestSource that authenticates with a scoped token through
 // the gateway: the test server becomes the gateway and the site URL is testCloudSiteURL. The handler
 // of the test server must strip testGatewayPrefix.
-func withScopedToken(s *settings) {
+func withScopedToken(s *sourceSettings) {
 	s.auth = newScopedTokenAuth(testCloudID, newCredential(testToken))
 	s.gatewayURL = s.siteURL
 	s.siteURL = testCloudSiteURL
@@ -318,7 +318,7 @@ func (s *recordingSleeper) recordedWaits() []time.Duration {
 // newTestSource returns a Source reading a test server serving handler, with the settings
 // changed by options. Its retry policy runs on testFixedTime, records its waits in the returned
 // sleeper instead of waiting, and applies no jitter.
-func newTestSource(t *testing.T, handler http.Handler, options ...func(*settings)) (*Source, *recordingSleeper) {
+func newTestSource(t *testing.T, handler http.Handler, options ...func(*sourceSettings)) (*Source, *recordingSleeper) {
 	t.Helper()
 
 	server := httptest.NewServer(handler)

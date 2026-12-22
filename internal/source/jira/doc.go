@@ -26,23 +26,19 @@
 // without it, and the server time zone is unknown. The check then performs an authenticated read
 // of the field list, so that refused credentials stop the start at once.
 //
-// NewSource reads the configuration from the JIRA_* environment variables. JIRA_URL, the site
-// URL, JIRA_TOKEN, the API token, and JIRA_PROJECT_KEYS are always required. JIRA_PROJECT_KEYS
-// lists the keys of the projects to read, or is * alone to read every project the account may
-// browse: the scope is then whatever the permissions of the account let it see. JIRA_URL must use
-// https; plain http is accepted only for a loopback address, such as a local test server.
-// JIRA_AUTH_METHOD chooses the authentication method, api-token by default or scoped-token: with
-// api-token, JIRA_EMAIL, the email of the account, is required and JIRA_CLOUD_ID must not be set;
-// with scoped-token, JIRA_CLOUD_ID, the cloud id of the site as a UUID, is required and
-// JIRA_EMAIL must not be set. The other variables have defaults and bounds; JIRA_PAGE_SIZE, the
-// page size of the reads with fields, is 100 by default, from 1 to 5000. Lists are comma
-// separated; JIRA_DEFINITIONS, JIRA_SLA_DAYS and JIRA_HOURS_CATEGORIES hold JSON objects, because
-// their JQL values contain commas, colons and quotes. JIRA_WEBHOOK_SECRET is required by the
-// webhook only, so a sync runs without it. A configuration error names the variable, never its
-// value.
+// NewSource takes the Config of the source block of the configuration document, its secrets
+// resolved, and validates it. The connection always needs the site URL (base-url) and the token;
+// the api-token method also needs the email of the account, and the scoped-token method the cloud
+// id of the site, a UUID; a parameter or secret of the other method is refused. The site URL must
+// use https; plain http is accepted only for a loopback IP address, such as a local test server.
+// projectKeys lists the keys of the projects to read, or is ["*"] alone to read every project the
+// account may browse: the scope is then whatever the permissions of the account let it see. The
+// other settings have defaults and bounds; pageSize, the page size of the reads with fields, is
+// 100 by default, from 1 to 5000. The webhook secret is required in run mode only, so a sync runs
+// without it. A configuration error names the field with its JSON Pointer, never its value.
 //
 // A sync reads the configured projects with the project search, 50 keys per call, asking for
-// every status. With JIRA_PROJECT_KEYS=*, it runs the project search without keys, asking for
+// every status. With every project selected, it runs the project search without keys, asking for
 // every status, 50 projects per page, following startAt until Jira reports the last page or
 // serves an empty one; a project listed twice is read once. It emits these data types, each
 // carrying the site reference (site.key and site.url):
@@ -53,7 +49,7 @@
 //     it. A configured key the search does not return is not found or not visible to the
 //     account, a failure of the sync. When Jira refuses the status filter of the search, which it
 //     documents as experimental, the configured projects are read one by one instead; with
-//     JIRA_PROJECT_KEYS=*, the search runs again without the filter, which returns the live
+//     every project selected, the search runs again without the filter, which returns the live
 //     projects only, and a warning says that archived projects and those in the recycle bin are
 //     not seen in that run. A page of the search that cannot be read is a failure of the sync,
 //     and the projects of the earlier pages are read.
@@ -155,7 +151,7 @@
 // retried or repeated delivery is handled as the first one: every event reads the current state
 // again. A change whose deliveries all fail, for instance while the webhook is down for longer
 // than the retries last, waits for the next sync. Only the events of the configured projects, or of
-// every project with JIRA_PROJECT_KEYS=*, are handled, whatever the scope of the webhook
+// every project when every project is selected, are handled, whatever the scope of the webhook
 // registered in Jira:
 //
 //   - project_created, project_updated, project_archived, project_restored_archived,

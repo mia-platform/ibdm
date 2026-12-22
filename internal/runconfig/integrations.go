@@ -16,6 +16,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/source/github"
 	"github.com/mia-platform/ibdm/internal/source/gitlab"
 	"github.com/mia-platform/ibdm/internal/source/jenkins"
+	"github.com/mia-platform/ibdm/internal/source/jira"
 	"github.com/mia-platform/ibdm/internal/source/k8s"
 	"github.com/mia-platform/ibdm/internal/source/nexus"
 	"github.com/mia-platform/ibdm/internal/source/sonarqube"
@@ -98,6 +99,15 @@ func builtinIntegrations() []Integration {
 			Schema:       jenkins.ConfigSchema,
 		}, jenkins.DefaultConfig, jenkins.Config.Validate, func(_ context.Context, cfg jenkins.Config) (*jenkins.Source, error) {
 			return jenkins.NewSource(cfg)
+		}),
+		withTypedConfig(Integration{
+			Name:         "jira",
+			Description:  "Jira Cloud integration",
+			SupportsSync: true,
+			SupportsRun:  true,
+			Schema:       jira.ConfigSchema,
+		}, jira.DefaultConfig, jira.Config.Validate, func(_ context.Context, cfg jira.Config) (*jira.Source, error) {
+			return jira.NewSource(cfg)
 		}),
 		withTypedConfig(Integration{
 			Name:         "k8s",

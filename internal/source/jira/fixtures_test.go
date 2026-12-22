@@ -156,13 +156,13 @@ func withRoutes(base, overrides map[string][]fakeResponse) map[string][]fakeResp
 }
 
 // withProjects sets the project keys of the settings.
-func withProjects(keys ...string) func(*settings) {
-	return func(s *settings) { s.projectKeys = keys }
+func withProjects(keys ...string) func(*sourceSettings) {
+	return func(s *sourceSettings) { s.projectKeys = keys }
 }
 
 // withConcurrency sets the maximum concurrency of the settings.
-func withConcurrency(limit int) func(*settings) {
-	return func(s *settings) { s.maxConcurrency = limit }
+func withConcurrency(limit int) func(*sourceSettings) {
+	return func(s *sourceSettings) { s.maxConcurrency = limit }
 }
 
 // typesOf returns the types to sync requesting every type in types without mappings.
@@ -244,7 +244,7 @@ type syncResult struct {
 // runSync runs a sync of typesToSync against routes, with the settings changed by options,
 // and returns what it emitted, logged and returned. The results channel is closed once the sync
 // returns, so a worker still sending would make the test panic.
-func runSync(t *testing.T, routes map[string][]fakeResponse, typesToSync map[string]source.MappingExtras, options ...func(*settings)) syncResult {
+func runSync(t *testing.T, routes map[string][]fakeResponse, typesToSync map[string]source.MappingExtras, options ...func(*sourceSettings)) syncResult {
 	t.Helper()
 
 	fake := newFakeJira(routes)
@@ -252,10 +252,10 @@ func runSync(t *testing.T, routes map[string][]fakeResponse, typesToSync map[str
 }
 
 // runSyncWith runs a sync as runSync does, against handler, recording through fake.
-func runSyncWith(t *testing.T, handler http.Handler, fake *fakeJira, typesToSync map[string]source.MappingExtras, options ...func(*settings)) syncResult {
+func runSyncWith(t *testing.T, handler http.Handler, fake *fakeJira, typesToSync map[string]source.MappingExtras, options ...func(*sourceSettings)) syncResult {
 	t.Helper()
 
-	src, _ := newTestSource(t, handler, append([]func(*settings){withProjects(testProjectKey, testOtherKey)}, options...)...)
+	src, _ := newTestSource(t, handler, append([]func(*sourceSettings){withProjects(testProjectKey, testOtherKey)}, options...)...)
 
 	ctx, logs := contextWithLogger(t)
 	results := make(chan source.Data)

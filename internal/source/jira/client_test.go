@@ -63,7 +63,7 @@ func TestGetJSONWithWrongTokenIsRefused(t *testing.T) {
 	fake := newFakeJira(map[string][]fakeResponse{
 		getRoute("/field", nil): {{body: okBody}},
 	})
-	src, _ := newTestSource(t, fake, func(s *settings) { s.auth.token = newCredential("my-other-token") })
+	src, _ := newTestSource(t, fake, func(s *sourceSettings) { s.auth.token = newCredential("my-other-token") })
 
 	var out namedValue
 	err := src.client.getJSON(t.Context(), "/field", nil, &out)
@@ -137,7 +137,7 @@ func TestGetJSONRetries(t *testing.T) {
 			t.Parallel()
 
 			fake := newFakeJira(map[string][]fakeResponse{getRoute("/field", nil): tc.responses})
-			src, sleeper := newTestSource(t, fake, func(s *settings) {
+			src, sleeper := newTestSource(t, fake, func(s *sourceSettings) {
 				if tc.maxAttempts > 0 {
 					s.retry.maxAttempts = tc.maxAttempts
 				}
@@ -163,7 +163,7 @@ func TestGetJSONAttemptsExhausted(t *testing.T) {
 	fake := newFakeJira(map[string][]fakeResponse{
 		getRoute("/search", testQuery()): {{status: http.StatusTooManyRequests, body: tooManyBody}},
 	})
-	src, sleeper := newTestSource(t, fake, func(s *settings) { s.retry.maxAttempts = 3 })
+	src, sleeper := newTestSource(t, fake, func(s *sourceSettings) { s.retry.maxAttempts = 3 })
 
 	var out namedValue
 	err := src.client.getJSON(t.Context(), "/search", testQuery(), &out)
@@ -277,7 +277,7 @@ func TestGetJSONCancelledDuringWait(t *testing.T) {
 func TestGetJSONCancelledBeforeASlotIsFree(t *testing.T) {
 	t.Parallel()
 
-	src, _ := newTestSource(t, newFakeJira(nil), func(s *settings) { s.maxConcurrency = 1 })
+	src, _ := newTestSource(t, newFakeJira(nil), func(s *sourceSettings) { s.maxConcurrency = 1 })
 	src.client.slots <- struct{}{}
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -325,7 +325,7 @@ func TestGetJSONPeakConcurrency(t *testing.T) {
 		getRoute("/field", nil): {{body: okBody}},
 	})
 	fake.hold = make(chan struct{})
-	src, _ := newTestSource(t, fake, func(s *settings) { s.maxConcurrency = maxConcurrency })
+	src, _ := newTestSource(t, fake, func(s *sourceSettings) { s.maxConcurrency = maxConcurrency })
 
 	var wg sync.WaitGroup
 	errs := make(chan error, requests)
@@ -358,7 +358,7 @@ func TestGetJSONReleasesTheSlotWhileWaiting(t *testing.T) {
 		},
 		getRoute("/field", nil): {{body: okBody}},
 	})
-	src, _ := newTestSource(t, fake, func(s *settings) { s.maxConcurrency = 1 })
+	src, _ := newTestSource(t, fake, func(s *sourceSettings) { s.maxConcurrency = 1 })
 
 	// While the first request waits to retry, a second request must get the only slot.
 	var otherErr error
@@ -484,7 +484,7 @@ func TestGetJSONTransportErrorsLeaveTheQueryOut(t *testing.T) {
 		})
 		fake.hold = make(chan struct{})
 		t.Cleanup(func() { close(fake.hold) })
-		src, _ := newTestSource(t, fake, func(s *settings) { s.httpTimeout = 50 * time.Millisecond })
+		src, _ := newTestSource(t, fake, func(s *sourceSettings) { s.httpTimeout = 50 * time.Millisecond })
 
 		var out namedValue
 		err := src.client.getJSON(t.Context(), "/search", testQuery(), &out)

@@ -379,7 +379,7 @@ func TestStartSyncProcessListsEveryWorkItem(t *testing.T) {
 	fake := newFakeJira(syncRoutes())
 	result := runSyncWith(t, manyIssues(t, fake, count, 4000), fake, typesOf(issueType),
 		withProjects(testProjectKey),
-		func(s *settings) { s.pageSize = 5000 },
+		func(s *sourceSettings) { s.pageSize = 5000 },
 	)
 	require.NoError(t, result.err)
 
@@ -611,7 +611,7 @@ func TestStartSyncProcessReturnsClientTimeouts(t *testing.T) {
 		fake.ServeHTTP(w, r)
 	})
 
-	result := runSyncWith(t, slow, fake, typesOf(projectType, componentType), func(s *settings) { s.httpTimeout = clientTimeout })
+	result := runSyncWith(t, slow, fake, typesOf(projectType, componentType), func(s *sourceSettings) { s.httpTimeout = clientTimeout })
 
 	require.ErrorIs(t, result.err, ErrJiraSource)
 	require.ErrorIs(t, result.err, context.DeadlineExceeded)
@@ -797,7 +797,7 @@ func TestStartSyncProcessRefusesANonNumericProjectID(t *testing.T) {
 func TestStartSyncProcessInvalidConfigurationWithoutMappings(t *testing.T) {
 	t.Parallel()
 
-	result := runSync(t, syncRoutes(), typesOf(projectType, issueType), func(s *settings) {
+	result := runSync(t, syncRoutes(), typesOf(projectType, issueType), func(s *sourceSettings) {
 		s.issues.jql = "issuetype = Story ORDER BY created"
 	})
 

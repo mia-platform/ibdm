@@ -64,7 +64,7 @@ func TestStringList(t *testing.T) {
 func TestResolveIssueQuery(t *testing.T) {
 	t.Parallel()
 
-	src, _ := newTestSource(t, http.NotFoundHandler(), func(s *settings) {
+	src, _ := newTestSource(t, http.NotFoundHandler(), func(s *sourceSettings) {
 		s.issues = issueSettings{jql: "${bug}", fields: []string{"Story Points"}}
 	})
 	src.fields = newTestCatalogue(t)
@@ -208,7 +208,7 @@ func TestParseJQLFailures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			src, _ := newTestSource(t, newFakeJira(map[string][]fakeResponse{parseRoute: {tc.response}}), func(s *settings) {
+			src, _ := newTestSource(t, newFakeJira(map[string][]fakeResponse{parseRoute: {tc.response}}), func(s *sourceSettings) {
 				s.retry.maxAttempts = 1
 			})
 

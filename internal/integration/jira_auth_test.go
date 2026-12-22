@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestJiraAuthentication covers the authentication methods of ibdm sync jira, as the
-// "Authentication" section of docs/how-to/150_jira-source.md describes them.
+// TestJiraAuthentication covers the authentication methods of ibdm sync with a Jira document, as
+// the "Authentication" section of docs/how-to/150_jira-source.md describes them.
 func TestJiraAuthentication(t *testing.T) {
 	t.Parallel()
 
@@ -24,7 +24,7 @@ func TestJiraAuthentication(t *testing.T) {
 		upstream := newFakeUpstream(t, jiraRoutes(t), "Authorization")
 		catalog := newFakeCatalog(t)
 
-		run := runIBDM(t, jiraEnv(upstream, catalog), "sync", "jira", "--include-internal-mappings=projects")
+		run := runIBDM(t, jiraConfig(upstream, catalog).withMappings(include("projects")), "sync")
 		require.Equal(t, 0, run.exitCode, "stderr:\n%s", run.stderr)
 
 		items := catalog.received()
@@ -45,13 +45,15 @@ func TestJiraAuthentication(t *testing.T) {
 
 		upstream := newFakeUpstream(t, jiraRoutes(t))
 		catalog := newFakeCatalog(t)
-		env := jiraEnv(upstream, catalog)
-		env["JIRA_AUTH_METHOD"] = "scoped-token"
-		delete(env, "JIRA_EMAIL")
+		doc := jiraConfig(upstream, catalog).withMappings(include("projects"))
+		connection := doc.connection()
+		connection["authMethod"] = "scoped-token"
+		delete(object(connection, "secrets"), "email")
+		delete(doc.env, "JIRA_EMAIL")
 
-		run := runIBDM(t, env, "sync", "jira", "--include-internal-mappings=projects")
+		run := runIBDM(t, doc, "sync")
 		assert.NotZero(t, run.exitCode, "stderr:\n%s", run.stderr)
-		assert.Contains(t, run.stderr, "JIRA_CLOUD_ID")
+		assert.Contains(t, run.stderr, "/source/connection/parameters/cloud-id: required")
 		assert.NotContains(t, run.stderr, jiraToken, "the token reached the logs")
 		assert.Empty(t, upstream.received(), "no request is sent")
 		assert.Empty(t, catalog.received())

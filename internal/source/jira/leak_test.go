@@ -352,7 +352,7 @@ func TestSyncLeaksNoString(t *testing.T) {
 		},
 		http.MethodGet + " " + testAPIRoot + searchPath: {{body: issuePage}},
 	})
-	src, _ := newTestSource(t, fake, withProjects(testProjectKey, testOtherKey), func(s *settings) {
+	src, _ := newTestSource(t, fake, withProjects(testProjectKey, testOtherKey), func(s *sourceSettings) {
 		s.definitions["secret"] = secretDefinition
 	})
 
@@ -428,7 +428,7 @@ func TestSignalsLeakNoString(t *testing.T) {
 		},
 		http.MethodGet + " " + testAPIRoot + searchPath: {{body: issuePage}},
 	})
-	src, _ := newTestSource(t, fake, func(s *settings) {
+	src, _ := newTestSource(t, fake, func(s *sourceSettings) {
 		s.definitions["secret"] = secretDefinition
 		s.slaDays = map[string]int{"High": 1}
 	})
@@ -522,7 +522,7 @@ func TestHoursLeakNoString(t *testing.T) {
 	}))
 	src, _ := newTestSource(t, fake, withProjects(testProjectKey, testOtherKey), withConcurrency(1),
 		withHours(defaultHoursCloseDay, map[string]string{"secret": "${secret}"}),
-		func(s *settings) { s.definitions["secret"] = secretDefinition })
+		func(s *sourceSettings) { s.definitions["secret"] = secretDefinition })
 
 	typesToSync := map[string]source.MappingExtras{worklogTotalType: {
 		"configured": {},
@@ -607,7 +607,7 @@ func TestWebhookLeaksNoString(t *testing.T) {
 		qualitySignalsType: {"quality": {"metrics": []any{map[string]any{"name": "secret", "jql": "${secret}", "aggregation": "count", "groupBy": "label"}}}},
 		worklogTotalType:   {"hours": {}},
 	}
-	h := newWebhookHarness(t, routes, typesToStream, func(s *settings) {
+	h := newWebhookHarness(t, routes, typesToStream, func(s *sourceSettings) {
 		s.definitions["secret"] = secretDefinition
 		s.hours.timeZone = testTimeZone
 	})

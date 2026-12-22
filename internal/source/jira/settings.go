@@ -87,10 +87,10 @@ type authMethod string
 const (
 	// authMethodAPIToken sends the email of the account and its API token with HTTP basic
 	// authentication to the site URL.
-	authMethodAPIToken authMethod = "api-token"
+	authMethodAPIToken authMethod = AuthMethodAPIToken
 	// authMethodScopedToken sends a scoped API token, typically of a service account, as a
 	// bearer token to the Atlassian API gateway, which reaches the site by its cloud id.
-	authMethodScopedToken authMethod = "scoped-token"
+	authMethodScopedToken authMethod = AuthMethodScopedToken
 )
 
 // authSettings holds the credentials of the source and the way they are sent.
@@ -143,8 +143,8 @@ func (a authSettings) validate() error {
 	return nil
 }
 
-// settings holds the resolved configuration of the source.
-type settings struct {
+// sourceSettings holds the resolved configuration of the source.
+type sourceSettings struct {
 	// siteURL is the URL of the Jira Cloud site, as people reach it in a browser. It identifies
 	// the site and builds the links shown to people, and it is the API root of authMethodAPIToken.
 	siteURL string
@@ -229,8 +229,8 @@ type retrySettings struct {
 
 // newSettings returns the settings for the projects with projectKeys of the site at siteURL read
 // with auth, with the default gateway, limits, definitions and work item selection.
-func newSettings(siteURL string, auth authSettings, projectKeys ...string) settings {
-	return settings{
+func newSettings(siteURL string, auth authSettings, projectKeys ...string) sourceSettings {
+	return sourceSettings{
 		siteURL:        siteURL,
 		gatewayURL:     defaultGatewayURL,
 		auth:           auth,
@@ -253,7 +253,7 @@ func newSettings(siteURL string, auth authSettings, projectKeys ...string) setti
 
 // validate reports the first invalid value of s. The errors never contain a URL or a credential:
 // a URL could carry credentials.
-func (s settings) validate() error {
+func (s sourceSettings) validate() error {
 	if err := validateURL("site URL", s.siteURL); err != nil {
 		return err
 	}
@@ -411,7 +411,7 @@ func urlProblem(rawURL string) string {
 
 // apiRoot returns the root URL of the REST API: under the site URL for authMethodAPIToken, under
 // the path of the site on the gateway for authMethodScopedToken.
-func (s settings) apiRoot() string {
+func (s sourceSettings) apiRoot() string {
 	if s.auth.method == authMethodScopedToken {
 		return strings.TrimRight(s.gatewayURL, "/") + gatewayJiraPath + url.PathEscape(s.auth.cloudID) + apiRootPath
 	}
@@ -438,14 +438,6 @@ func (c credential) reveal() string {
 		return ""
 	}
 	return *c.value
-}
-
-// UnmarshalText implements encoding.TextUnmarshaler, so a credential is read straight from its
-// environment variable. Surrounding whitespace, like the trailing newline of a value read from a
-// file, is dropped.
-func (c *credential) UnmarshalText(text []byte) error {
-	*c = newCredential(strings.TrimSpace(string(text)))
-	return nil
 }
 
 // isEmpty reports whether the credential holds no value.

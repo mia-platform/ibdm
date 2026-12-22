@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mia-platform/ibdm/internal/inflight"
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -69,21 +70,21 @@ type Source struct {
 	syncLock sync.Mutex
 }
 
-// NewSource returns a Source configured by the JIRA_* environment variables. It returns an error
-// wrapping ErrJiraSource and ErrMissingEnvVariable or ErrInvalidEnvVariable when a variable is
-// missing or invalid; the error names the variable, never its value. JIRA_WEBHOOK_SECRET is not
-// required here: GetWebhook requires it, so a sync runs without it.
-func NewSource() (*Source, error) {
-	s, err := loadSettingsFromEnv()
-	if err != nil {
+// NewSource validates cfg with the rules common to every mode and returns the Source it
+// describes. Its secrets must be resolved. It returns an error wrapping ErrJiraSource and
+// settings.ErrMissingSetting or settings.ErrInvalidSetting when cfg is not valid; the error names
+// the field, never its value. The webhook secret is not required here: GetWebhook requires it, so
+// a sync runs without it.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
 		return nil, handleErr(err)
 	}
-	return newSource(s)
+	return newSource(cfg.resolve())
 }
 
 // newSource returns a Source configured by s. It returns an error wrapping ErrJiraSource and
 // ErrInvalidSettings when s is invalid.
-func newSource(s settings) (*Source, error) {
+func newSource(s sourceSettings) (*Source, error) {
 	if err := s.validate(); err != nil {
 		return nil, handleErr(err)
 	}
