@@ -73,7 +73,7 @@ several of them needs no `mappings.allowSharedItemTypes`.
 The `source` block of the configuration document configures the integration. The fields below are
 relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
 [Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
-version with environment variables, see [Upgrading to v0.21.0](./005_upgrading-to-v0.21.0.md).
+version with environment variables, see [Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
 The source connects to the cluster with one of three authentication methods, selected by
 `connection.authMethod`. The connection is used in both sync and run modes.

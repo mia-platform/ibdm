@@ -176,6 +176,6 @@ get completion and checks while you write the document.
 Every field is described in the [Configuration Document reference](../reference/30_configuration.md).
 The how-to page of each integration lists the fields of its `source` block, with a complete example.
 If you configured an earlier version of `ibdm` with environment variables and flags, see
-[Upgrading to v0.21.0](./005_upgrading-to-v0.21.0.md).
+[Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
 [Golang]: https://go.dev/

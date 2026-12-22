@@ -2,7 +2,7 @@
 
 ## How To Guides
 
-- [How to Upgrade to v0.21.0](./how-to/005_upgrading-to-v0.21.0.md)
+- [How to Upgrade to v1.0.0](./how-to/005_upgrading-to-v1.0.0.md)
 - [How to Install `ibdm`](./how-to/010_installation.md)
 - [How to Use Internal and External Mappings](./how-to/015_internal-and-external-mappings.md)
 - [How to Configure a Destination](./how-to/020_destinations.md)

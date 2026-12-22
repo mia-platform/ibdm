@@ -372,7 +372,7 @@ They take no other flag and no argument: the integration is `source.type`. Witho
 with no file at the default path, they fail with:
 
 ```text
-no configuration document at /etc/ibdm/config.json; pass --config <file>; ibdm reads a JSON document since v0.21.0, see <link to the upgrade page>
+no configuration document at /etc/ibdm/config.json; pass --config <file>; ibdm reads a JSON document since v1.0.0, see <link to the upgrade page>
 ```
 
 ### `ibdm config schema`

@@ -26,10 +26,10 @@ const (
 	stdinPath = "-"
 
 	// documentSinceVersion is the first release of ibdm configured by a document.
-	documentSinceVersion = "v0.21.0"
+	documentSinceVersion = "v1.0.0"
 	// upgradePageURL is the page that maps the environment variables and flags of the releases
 	// before documentSinceVersion to the fields of the document.
-	upgradePageURL = "https://github.com/mia-platform/ibdm/blob/main/docs/how-to/005_upgrading-to-v0.21.0.md"
+	upgradePageURL = "https://github.com/mia-platform/ibdm/blob/v1/main/docs/how-to/005_upgrading-to-v1.0.0.md"
 )
 
 var errMissingDocument = errors.New("no configuration document")

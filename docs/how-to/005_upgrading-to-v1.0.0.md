@@ -1,10 +1,10 @@
-# How to Upgrade to v0.21.0
+# How to Upgrade to v1.0.0
 
-Since v0.21.0, `ibdm run` and `ibdm sync` read their configuration from one JSON document instead of
+Since v1.0.0, `ibdm run` and `ibdm sync` read their configuration from one JSON document instead of
 environment variables and flags. This page lists what to change to move a setup of an earlier
-release to v0.21.0.
+release to v1.0.0.
 
-It describes v0.21.0 and is not updated for later releases: a later change of the configuration
+It describes v1.0.0 and is not updated for later releases: a later change of the configuration
 document gets its own page. The current shape of the document is described in the
 [Configuration Document](../reference/30_configuration.md) reference.
 
@@ -46,13 +46,13 @@ document gets its own page. The current shape of the document is described in th
 Without `--config` and with no file at the default path, `ibdm run` and `ibdm sync` stop with:
 
 ```text
-no configuration document at /etc/ibdm/config.json; pass --config <file>; ibdm reads a JSON document since v0.21.0, see https://github.com/mia-platform/ibdm/blob/main/docs/how-to/005_upgrading-to-v0.21.0.md
+no configuration document at /etc/ibdm/config.json; pass --config <file>; ibdm reads a JSON document since v1.0.0, see https://github.com/mia-platform/ibdm/blob/v1/main/docs/how-to/005_upgrading-to-v1.0.0.md
 ```
 
 ## Before and After
 
 A sync of GitHub, with every internal mapping and a directory of external mappings, sent to the
-Catalog with a private key. Before v0.21.0:
+Catalog with a private key. Before v1.0.0:
 
 ```sh
 docker run --rm \
@@ -69,7 +69,7 @@ docker run --rm \
   ibdm sync github --include-internal-mappings=all --mapping-file /mappings --log-level debug
 ```
 
-Since v0.21.0, the same run is described by `config.json`:
+Since v1.0.0, the same run is described by `config.json`:
 
 ```json
 {
@@ -113,7 +113,7 @@ docker run --rm \
   -v "$PWD/config.json:/etc/ibdm/config.json:ro" \
   -v "$PWD/private-key.pem:/keys/private-key.pem:ro" \
   -v "$PWD/mappings:/mappings:ro" \
-  ghcr.io/mia-platform/ibdm:v0.21.0 \
+  ghcr.io/mia-platform/ibdm:v1.0.0 \
   sync
 ```
 
@@ -127,7 +127,7 @@ mounted as files: see [How to Install `ibdm`](./010_installation.md).
 
 ## Removed Flags and Arguments
 
-| Before | Since v0.21.0 |
+| Before | Since v1.0.0 |
 | --- | --- |
 | The integration argument, as in `ibdm sync github` | `source.type` |
 | `--mapping-file`, `-f` | `mappings.files`: an array of absolute paths |
@@ -154,7 +154,7 @@ exits with status `1`.
 
 ## Variables and Their Fields
 
-Every environment variable `ibdm` read before v0.21.0, and the field of the document that replaces
+Every environment variable `ibdm` read before v1.0.0, and the field of the document that replaces
 it. Fields are written as JSON Pointers, the form `ibdm` uses in its errors: `/source/webhook/secret`
 is the `secret` field of the `webhook` object of `source`. The fields marked **secret** take a
 [secret](../reference/30_configuration.md#secrets): to keep reading the same variable, write
@@ -549,7 +549,7 @@ Copying every variable into its field gives the same run, except for the changes
 
 ## Mapping Fixes
 
-v0.21.0 also fixes internal mappings. These change what the Catalog receives for some items.
+v1.0.0 also fixes internal mappings. These change what the Catalog receives for some items.
 
 **Breaking**: the values marked below change type in the items of the `azure`, `bitbucket` and
 `sysdig` integrations, and the compute instances of the `gcp` integration move to another item type.

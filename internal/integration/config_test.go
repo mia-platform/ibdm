@@ -21,7 +21,7 @@ const (
 	// defaultConfigPath is where ibdm reads its configuration document without --config.
 	defaultConfigPath = "/etc/ibdm/config.json"
 	// upgradePageURL is the page the missing-document error points to.
-	upgradePageURL = "https://github.com/mia-platform/ibdm/blob/main/docs/how-to/005_upgrading-to-v0.21.0.md"
+	upgradePageURL = "https://github.com/mia-platform/ibdm/blob/v1/main/docs/how-to/005_upgrading-to-v1.0.0.md"
 
 	validLine = "the configuration document is valid\n"
 
@@ -57,7 +57,7 @@ func TestMissingDocument(t *testing.T) {
 			result := runCommand(t, nil, args...)
 			require.Equal(t, 1, result.exitCode, "stderr:\n%s", result.stderr)
 			assert.Equal(t, "no configuration document at "+defaultConfigPath+"; pass --config <file>; "+
-				"ibdm reads a JSON document since v0.21.0, see "+upgradePageURL+"\n", result.stderr)
+				"ibdm reads a JSON document since v1.0.0, see "+upgradePageURL+"\n", result.stderr)
 			assert.Empty(t, result.stdout)
 		})
 	}

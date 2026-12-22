@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// repositoryFileURLPrefix is the prefix of the URL of a file of the repository on its default
-// branch.
-const repositoryFileURLPrefix = "https://github.com/mia-platform/ibdm/blob/main/"
+// repositoryFileURLPrefix is the prefix of the URL of a file of the repository on the branch the
+// v1 releases are tagged from.
+const repositoryFileURLPrefix = "https://github.com/mia-platform/ibdm/blob/v1/main/"
 
 // TestUpgradePageExists checks that the page the missing-document error links to exists in the
 // repository and is about the release the error names.

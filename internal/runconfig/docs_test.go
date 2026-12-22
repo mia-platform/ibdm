@@ -23,7 +23,7 @@ var (
 	docsDir = filepath.Join("..", "..", "docs")
 	// upgradePage maps the environment variables of the releases configured by them to the fields
 	// of the configuration document.
-	upgradePage = filepath.Join(docsDir, "how-to", "005_upgrading-to-v0.21.0.md")
+	upgradePage = filepath.Join(docsDir, "how-to", "005_upgrading-to-v1.0.0.md")
 	// configurationPage is the reference page of the configuration document.
 	configurationPage = filepath.Join(docsDir, "reference", "30_configuration.md")
 

@@ -109,7 +109,7 @@ func TestPipelineCmds(t *testing.T) {
 			defaultPath := missingPath(t)
 			output := executeCommand(t, newCommand(defaultPath), "")
 			require.ErrorIs(t, output.err, errMissingDocument)
-			assert.Equal(t, "no configuration document at "+defaultPath+"; pass --config <file>; ibdm reads a JSON document since v0.21.0, "+
+			assert.Equal(t, "no configuration document at "+defaultPath+"; pass --config <file>; ibdm reads a JSON document since v1.0.0, "+
 				"see "+upgradePageURL+"\n", output.stderr)
 			assert.Empty(t, output.stdout, "no usage")
 		})

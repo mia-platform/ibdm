@@ -125,7 +125,7 @@ func TestConfigValidateCmdDocumentSources(t *testing.T) {
 	defaultPath := missingPath(t)
 	output := executeCommand(t, newConfigCmd(defaultPath), "", "validate")
 	require.ErrorIs(t, output.err, errMissingDocument)
-	assert.Equal(t, "no configuration document at "+defaultPath+"; pass --config <file>; ibdm reads a JSON document since v0.21.0, "+
+	assert.Equal(t, "no configuration document at "+defaultPath+"; pass --config <file>; ibdm reads a JSON document since v1.0.0, "+
 		"see "+upgradePageURL+"\n", output.stderr)
 
 	output = executeCommand(t, newConfigCmd(writeDocument(t, githubTestDocument)), "", "validate")
