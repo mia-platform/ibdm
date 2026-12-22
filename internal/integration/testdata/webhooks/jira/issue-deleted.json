@@ -1,0 +1,16 @@
+{
+  "timestamp": 1768471200000,
+  "webhookEvent": "jira:issue_deleted",
+  "matchedWebhookIds": [1],
+  "user": {"accountId": "LEAK-user-account-id", "displayName": "LEAK-user-display-name"},
+  "issue": {
+    "id": "10002",
+    "self": "https://example.atlassian.net/rest/api/2/issue/10002",
+    "key": "PROJ-2",
+    "fields": {
+      "summary": "LEAK-deleted-summary",
+      "reporter": {"accountId": "LEAK-deleted-reporter"},
+      "project": {"self": "https://example.atlassian.net/rest/api/2/project/10000", "id": "10000", "key": "PROJ", "name": "My Project"}
+    }
+  }
+}

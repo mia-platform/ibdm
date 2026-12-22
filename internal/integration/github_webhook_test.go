@@ -38,7 +38,7 @@ func TestGitHubWebhook(t *testing.T) {
 			args:          []string{"--include-internal-mappings=all"},
 			event:         "repository",
 			payload:       "repository-created.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "github/webhook-repository-created",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
@@ -51,7 +51,7 @@ func TestGitHubWebhook(t *testing.T) {
 			args:          []string{"--include-internal-mappings=all"},
 			event:         "repository",
 			payload:       "repository-deleted.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 1,
 			golden:        "github/webhook-repository-deleted",
 			check: func(t *testing.T, items []map[string]any, _ *fakeUpstream) {
@@ -71,13 +71,13 @@ func TestGitHubWebhook(t *testing.T) {
 			args:         []string{"--include-internal-mappings=repositories"},
 			event:        "workflow_run",
 			payload:      "workflow-run-completed.json",
-			expectedCode: http.StatusNoContent,
+			expectedCode: http.StatusOK,
 		},
 		"an external mapping on an internal type fans out": {
 			args:          []string{"--include-internal-mappings=repositories", "-f", githubMapping("fanout")},
 			event:         "repository",
 			payload:       "repository-created.json",
-			expectedCode:  http.StatusNoContent,
+			expectedCode:  http.StatusOK,
 			expectedItems: 2,
 			golden:        "github/webhook-fanout",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {

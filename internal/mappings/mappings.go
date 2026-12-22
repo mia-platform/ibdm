@@ -45,6 +45,7 @@ var (
 		"github":       "github",
 		"gitlab":       "gitlab",
 		"jenkins":      "jenkins",
+		"jira":         "jira",
 		"k8s":          "k8s",
 		"nexus":        "nexus",
 		"sonarqube":    "sonarqube",

@@ -20,6 +20,7 @@ const urnPrefix = "urn:mia-platform-catalog:"
 var itemKinds = map[string]string{
 	"accesstokens":         "AccessToken",
 	"clusters":             "Cluster",
+	"components":           "Component",
 	"credentials":          "Credential",
 	"customresources":      "CustomResource",
 	"dockerimages":         "DockerImage",
@@ -40,15 +41,18 @@ var itemKinds = map[string]string{
 	"pipelines":            "Pipeline",
 	"plugins":              "Plugin",
 	"projects":             "Project",
+	"qualitysignals":       "QualitySignal",
 	"repositories":         "Repository",
 	"revisions":            "Revision",
 	"runs":                 "Run",
+	"securitysignals":      "SecuritySignal",
 	"services":             "Service",
 	"sharedlibraries":      "SharedLibrary",
 	"traefikingressroutes": "TraefikIngressRoute",
 	"vulnerabilities":      "Vulnerability",
 	"workflowruns":         "WorkflowRun",
 	"workflows":            "Workflow",
+	"worklogtotals":        "WorklogTotal",
 }
 
 // itemURN builds the URN a relationship uses to point at item.
