@@ -13,7 +13,7 @@ The `destination` block is required: every document has one.
 | Field | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `destination.type` | string | | yes | `catalog`. |
-| `destination.endpoint` | URL | | yes | The base URL of the Mia-Platform Catalog API that receives the items, available during the integration setup. |
+| `destination.endpoint` | URL | | yes | The publish URL of the Mia-Platform Catalog API, such as `https://catalog.example.com/api/publish`, without the client id. With `clientCredentials` and `privateKeyJwt`, `ibdm` appends `auth.clientId` to it; with `none` it is used as written. |
 | `destination.auth.method` | string | `none` | no | How `ibdm` authenticates to the Catalog: `none`, `clientCredentials` or `privateKeyJwt`. |
 | `destination.auth.clientId` | string | | with `clientCredentials` and `privateKeyJwt` | The OAuth2 client identifier, available during the integration setup. |
 | `destination.auth.clientSecret` | secret | | with `clientCredentials` | The OAuth2 client secret, available during the integration setup. |
@@ -34,9 +34,16 @@ secret.
 A field that the selected `auth.method` does not use is an error: for example a `clientSecret` with
 `privateKeyJwt`, or any credential with `none`.
 
+With `clientCredentials` and `privateKeyJwt`, `ibdm` posts the items to `endpoint` followed by
+`clientId` as one path segment, with any reserved character escaped: with the examples below, to
+`https://catalog.example.com/api/publish/ibdm-github`. Write `endpoint` without the client id: an
+`endpoint` whose last path segment is the client id is an error. A client id of `.` or `..` is an
+error too.
+
 ### No Authentication
 
-Without `auth`, or with `"method": "none"`, `ibdm` sends no credentials:
+Without `auth`, or with `"method": "none"`, `ibdm` sends no credentials and posts the items to
+`endpoint` as written:
 
 ```json
 "destination": {

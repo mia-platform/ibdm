@@ -17,7 +17,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/settings"
 )
 
-const testEndpoint = "https://catalog.example.com/api/items"
+const testEndpoint = "https://catalog.example.com/api/publish"
 
 // testSecret returns a secret.Ref holding value, as a plain string in a document decodes to.
 func testSecret(t *testing.T, value string) secret.Ref {
@@ -126,6 +126,36 @@ func TestConfigValidate(t *testing.T) {
 			}},
 			expectedErrors: []settings.FieldError{{Path: "/destination/auth/discoveryPath", Message: "must not contain . or .. segments"}},
 		},
+		"client credentials with an endpoint ending with the client id": {
+			config:         Config{Endpoint: testEndpoint + "/my-client", Auth: Auth{Method: AuthMethodClientCredentials, ClientID: "my-client", ClientSecret: clientSecret}},
+			expectedErrors: []settings.FieldError{{Path: "/destination/endpoint", Message: "must not end with the client id: remove it, ibdm appends auth.clientId"}},
+		},
+		"client credentials with an endpoint ending with the client id and a slash": {
+			config:         Config{Endpoint: testEndpoint + "/my-client/", Auth: Auth{Method: AuthMethodClientCredentials, ClientID: "my-client", ClientSecret: clientSecret}},
+			expectedErrors: []settings.FieldError{{Path: "/destination/endpoint", Message: "must not end with the client id: remove it, ibdm appends auth.clientId"}},
+		},
+		"client credentials with an endpoint ending with the escaped client id": {
+			config:         Config{Endpoint: testEndpoint + "/my%20client", Auth: Auth{Method: AuthMethodClientCredentials, ClientID: "my client", ClientSecret: clientSecret}},
+			expectedErrors: []settings.FieldError{{Path: "/destination/endpoint", Message: "must not end with the client id: remove it, ibdm appends auth.clientId"}},
+		},
+		"private-key JWT with an endpoint ending with the client id": {
+			config:         Config{Endpoint: testEndpoint + "/my-client", Auth: Auth{Method: AuthMethodPrivateKeyJWT, ClientID: "my-client", PrivateKey: privateKey, Issuer: "https://issuer.example.com"}},
+			expectedErrors: []settings.FieldError{{Path: "/destination/endpoint", Message: "must not end with the client id: remove it, ibdm appends auth.clientId"}},
+		},
+		"client credentials with an endpoint ending with a longer segment": {
+			config: Config{Endpoint: testEndpoint + "/my-client-v2", Auth: Auth{Method: AuthMethodClientCredentials, ClientID: "my-client", ClientSecret: clientSecret}},
+		},
+		"no credentials with an endpoint ending with any segment": {
+			config: Config{Endpoint: testEndpoint + "/my-client", Auth: Auth{Method: AuthMethodNone}},
+		},
+		"client credentials with a dot client id": {
+			config:         Config{Endpoint: testEndpoint, Auth: Auth{Method: AuthMethodClientCredentials, ClientID: ".", ClientSecret: clientSecret}},
+			expectedErrors: []settings.FieldError{{Path: "/destination/auth/clientId", Message: "must not be . or .."}},
+		},
+		"private-key JWT with a dot-dot client id": {
+			config:         Config{Endpoint: testEndpoint, Auth: Auth{Method: AuthMethodPrivateKeyJWT, ClientID: "..", PrivateKey: privateKey, Issuer: "https://issuer.example.com"}},
+			expectedErrors: []settings.FieldError{{Path: "/destination/auth/clientId", Message: "must not be . or .."}},
+		},
 		"private-key JWT with a client secret": {
 			config:         Config{Endpoint: testEndpoint, Auth: Auth{Method: AuthMethodPrivateKeyJWT, ClientID: "my-client", ClientSecret: clientSecret, PrivateKey: privateKey, Issuer: "https://issuer.example.com"}},
 			expectedErrors: []settings.FieldError{{Path: "/destination/auth/clientSecret", Message: "not used by privateKeyJwt"}},
@@ -194,6 +224,7 @@ func TestNewDestinationFromConfig(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "my-client", catalogDestination.ClientID)
 		assert.Equal(t, "my-client-secret", catalogDestination.ClientSecret)
+		assert.Equal(t, testEndpoint+"/my-client", catalogDestination.CatalogEndpoint)
 		assert.Equal(t, "https://catalog.example.com/oauth/token", catalogDestination.AuthEndpoint)
 	})
 
@@ -232,6 +263,7 @@ func TestNewDestinationFromConfig(t *testing.T) {
 		assert.Equal(t, "https://issuer.example.com", catalogDestination.Issuer)
 		assert.Equal(t, "catalog:write", catalogDestination.CustomScope)
 		assert.Equal(t, "custom/discovery", catalogDestination.DiscoveryPath)
+		assert.Equal(t, testEndpoint+"/my-client", catalogDestination.CatalogEndpoint)
 		assert.Empty(t, catalogDestination.ClientSecret)
 	})
 
@@ -284,7 +316,7 @@ func TestPrivateKeyJWTFlowWithCustomDiscoveryPath(t *testing.T) {
 				"token_type":   "Bearer",
 				"expires_in":   3600,
 			}))
-		case r.Method == http.MethodPost && r.URL.Path == "/":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/publish/my-client":
 			assert.Equal(t, "Bearer generated-jwt-bearer-token", r.Header.Get("Authorization"))
 			w.WriteHeader(http.StatusNoContent)
 		default:
@@ -293,7 +325,7 @@ func TestPrivateKeyJWTFlowWithCustomDiscoveryPath(t *testing.T) {
 	}))
 	t.Cleanup(testServer.Close)
 
-	dest, err := NewDestination(Config{Endpoint: testServer.URL + "/", Auth: Auth{
+	dest, err := NewDestination(Config{Endpoint: testServer.URL + "/api/publish", Auth: Auth{
 		Method: AuthMethodPrivateKeyJWT, ClientID: "my-client", PrivateKey: testSecret(t, encodePKCS8PEM(t, generateTestRSAKey(t))),
 		Issuer: testServer.URL + "/realms/my-realm", DiscoveryPath: discoveryPath,
 	}})

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/mia-platform/secret-go/secret"
 
@@ -54,12 +55,16 @@ const (
 	msgIssuerRequired = AuthMethodPrivateKeyJWT + " needs one of issuer, issuerMetadata or tokenEndpoint"
 	msgDotSegment     = "must not contain . or .. segments"
 	msgNotPrivateKey  = "must hold a PEM private key"
+	msgDotClientID    = "must not be . or .."
+	msgEndsWithClient = "must not end with the client id: remove it, ibdm appends auth.clientId"
 )
 
 // Config is the configuration of the Catalog destination: the fields of the destination block of
 // the configuration document other than its type.
 type Config struct {
-	// Endpoint is the URL of the Catalog API that receives the items.
+	// Endpoint is the publish URL of the Catalog API. With AuthMethodClientCredentials and
+	// AuthMethodPrivateKeyJWT the items are posted to Endpoint with Auth.ClientID appended as one
+	// escaped path segment; with AuthMethodNone they are posted to Endpoint as written.
 	Endpoint string `json:"endpoint,omitempty"`
 	// Auth is how ibdm authenticates to the Catalog.
 	Auth Auth `json:"auth"`
@@ -105,18 +110,50 @@ func DefaultConfig() Config {
 }
 
 // Validate checks that the configuration has the fields its authentication method needs, and none
-// of the credentials of another method, that its URLs parse and that the private key of
+// of the credentials of another method, that its URLs parse, that the client id can be appended to
+// the endpoint and is not already its last path segment, and that the private key of
 // AuthMethodPrivateKeyJWT is a PEM private key. It reads the secrets, so they must be resolved
 // first. Every error matches settings.ErrMissingSetting or settings.ErrInvalidSetting
 // and carries a settings.FieldError naming the field.
 func (c Config) Validate() error {
-	errs := []error{validateURL(endpointPath, c.Endpoint, true)}
+	errs := []error{validateURL(endpointPath, c.Endpoint, true), c.validateEndpointClientID()}
 	errs = append(errs, c.Auth.validate()...)
 	return errors.Join(append(errs,
 		validateURL(tokenEndpointPath, c.Auth.TokenEndpoint, false),
 		validateURL(issuerPath, c.Auth.Issuer, false),
 		validateURL(issuerMetadataPath, c.Auth.IssuerMetadata, false),
 	)...)
+}
+
+// validateEndpointClientID rejects an endpoint whose last path segment, ignoring a trailing slash,
+// is already the client id that the destination appends to it.
+func (c Config) validateEndpointClientID() error {
+	if c.Auth.Method == AuthMethodNone || c.Auth.ClientID == "" {
+		return nil
+	}
+	endpoint, err := url.Parse(c.Endpoint)
+	if err != nil {
+		return nil // reported by validateURL
+	}
+
+	escapedPath := strings.TrimSuffix(endpoint.EscapedPath(), "/")
+	lastSegment := escapedPath[strings.LastIndex(escapedPath, "/")+1:]
+	if unescaped, err := url.PathUnescape(lastSegment); err == nil && unescaped == c.Auth.ClientID {
+		return fieldError(settings.ErrInvalidSetting, endpointPath, msgEndsWithClient)
+	}
+	return nil
+}
+
+// validateClientID checks that the client id, when set, can be appended to the endpoint as a path
+// segment.
+func (a Auth) validateClientID() error {
+	if a.ClientID == "" {
+		return nil
+	}
+	if _, err := urlpath.Join(&url.URL{}, a.ClientID); err != nil {
+		return fieldError(settings.ErrInvalidSetting, clientIDPath, msgDotClientID)
+	}
+	return nil
 }
 
 // validate checks the fields of the authentication method.
@@ -131,12 +168,14 @@ func (a Auth) validate() []error {
 	case AuthMethodClientCredentials:
 		return []error{
 			requiredBy(clientIDPath, a.ClientID == "", a.Method),
+			a.validateClientID(),
 			requiredBy(clientSecretPath, a.ClientSecret.Read() == "", a.Method),
 			notUsedBy(privateKeyPath, !a.PrivateKey.IsZero(), a.Method),
 		}
 	case AuthMethodPrivateKeyJWT:
 		errs := []error{
 			requiredBy(clientIDPath, a.ClientID == "", a.Method),
+			a.validateClientID(),
 			a.validatePrivateKey(),
 			notUsedBy(clientSecretPath, !a.ClientSecret.IsZero(), a.Method),
 		}

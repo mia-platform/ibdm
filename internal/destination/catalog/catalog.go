@@ -15,6 +15,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/destination"
 	"github.com/mia-platform/ibdm/internal/info"
 	"github.com/mia-platform/ibdm/internal/jwk"
+	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
 // defaultAuthEndpointPath is the path of the default token endpoint of the client credentials
@@ -47,7 +48,8 @@ func (e *CatalogError) Is(target error) bool {
 
 // catalogDestination implements destination.Sender against the Mia-Platform Catalog API.
 type catalogDestination struct {
-	// CatalogEndpoint is the URL of the Catalog API that receives the items.
+	// CatalogEndpoint is the URL the items are posted to: the endpoint of the configuration, with
+	// the client id appended as one escaped path segment when the authentication method has one.
 	CatalogEndpoint string
 	// ClientID is the OAuth2 client identifier of the client credentials flow or of private-key
 	// JWT authentication.
@@ -80,6 +82,11 @@ func NewDestination(cfg Config) (destination.Sender, error) {
 		return nil, handleError(err)
 	}
 
+	publish, err := publishURL(cfg)
+	if err != nil {
+		return nil, handleError(err)
+	}
+
 	endpointURL, err := url.Parse(cfg.Endpoint)
 	if err != nil {
 		return nil, handleError(err)
@@ -87,7 +94,7 @@ func NewDestination(cfg Config) (destination.Sender, error) {
 	endpointURL.Path = defaultAuthEndpointPath
 
 	dest := &catalogDestination{
-		CatalogEndpoint: cfg.Endpoint,
+		CatalogEndpoint: publish,
 		AuthEndpoint:    endpointURL.String(),
 	}
 
@@ -113,6 +120,25 @@ func NewDestination(cfg Config) (destination.Sender, error) {
 	}
 
 	return dest, nil
+}
+
+// publishURL returns the URL the items are posted to: the endpoint of cfg with its client id
+// appended as one escaped path segment, or the endpoint as written when the authentication method
+// has no client id.
+func publishURL(cfg Config) (string, error) {
+	if cfg.Auth.Method == AuthMethodNone || cfg.Auth.ClientID == "" {
+		return cfg.Endpoint, nil
+	}
+
+	endpoint, err := url.Parse(cfg.Endpoint)
+	if err != nil {
+		return "", err
+	}
+	joined, err := urlpath.Join(endpoint, cfg.Auth.ClientID)
+	if err != nil {
+		return "", err
+	}
+	return joined.String(), nil
 }
 
 // SendData implements destination.Sender.

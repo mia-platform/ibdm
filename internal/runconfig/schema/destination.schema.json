@@ -14,7 +14,7 @@
       ]
     },
     "endpoint": {
-      "description": "The base URL of the Mia-Platform Catalog API.",
+      "description": "The publish URL of the Mia-Platform Catalog API, such as https://catalog.example.com/api/publish, without the client id: with the clientCredentials and privateKeyJwt methods ibdm appends auth.clientId to it as one path segment; with none it is used as written.",
       "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
     },
     "auth": {

@@ -91,7 +91,7 @@ Since v0.21.0, the same run is described by `config.json`:
   },
   "destination": {
     "type": "catalog",
-    "endpoint": "https://catalog.example.com/api/publish/my-connector",
+    "endpoint": "https://catalog.example.com/api/publish",
     "auth": {
       "method": "privateKeyJwt",
       "clientId": "my-connector",
@@ -116,6 +116,10 @@ docker run --rm \
   ghcr.io/mia-platform/ibdm:v0.21.0 \
   sync
 ```
+
+`endpoint` is `MIA_CATALOG_ENDPOINT` without its trailing `/my-connector`: `ibdm` appends the
+client id from `auth.clientId`, and still posts the items to
+`https://catalog.example.com/api/publish/my-connector`.
 
 `GITHUB_URL` was not set, so the document sets no `base-url` either: both default to GitHub.com.
 In Kubernetes, the document usually comes from a ConfigMap and the secrets from a Secret, both
@@ -170,7 +174,7 @@ A few fields have no variable: set them from the value of the variables, as the 
 
 | Variable | Field | Notes |
 | --- | --- | --- |
-| `MIA_CATALOG_ENDPOINT` | `/destination/endpoint` | |
+| `MIA_CATALOG_ENDPOINT` | `/destination/endpoint` | **Breaking**: drop the trailing `/<client id>`; with `clientCredentials` and `privateKeyJwt`, `ibdm` appends it from `auth.clientId` |
 | `MIA_CATALOG_CLIENT_ID` | `/destination/auth/clientId` | |
 | `MIA_CATALOG_CLIENT_SECRET` | `/destination/auth/clientSecret` | **secret**; `auth.method` `clientCredentials` |
 | `MIA_CATALOG_AUTH_ENDPOINT` | `/destination/auth/tokenEndpoint` | `auth.method` `clientCredentials` |
@@ -369,6 +373,11 @@ Copying every variable into its field gives the same run, except for the changes
 
 ### Destination
 
+- **Breaking**: `endpoint` is the publish URL without the client id, such as
+  `https://catalog.example.com/api/publish`: with `clientCredentials` and `privateKeyJwt`, `ibdm`
+  appends `auth.clientId` to it as one path segment. `MIA_CATALOG_ENDPOINT` ended with the client
+  id: drop the trailing `/<client id>` when copying it. An `endpoint` whose last path segment is the
+  client id is rejected. With `none`, `endpoint` is used as written.
 - `auth.method` names the authentication method; it was inferred from the variables set. A field of
   another method is rejected: `clientSecret` with `privateKeyJwt`, or any credential with `none`.
 - `auth.privateKey` is the private key itself, read from a file reference, instead of the path of

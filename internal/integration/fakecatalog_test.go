@@ -16,9 +16,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// catalogPath is the path the fake Catalog accepts items on. The Catalog destination posts every
-// upsert and delete to exactly the endpoint of the destination block.
-const catalogPath = "/items"
+// The fake Catalog serves the token endpoint of the client credentials flow and accepts items on
+// the publish path followed by the client id: the Catalog destination posts every upsert and delete
+// to the endpoint of the destination block with auth.clientId appended, after requesting a token
+// from the /oauth/token path on the host of the endpoint.
+const (
+	// catalogPublishPath is the path of the endpoint of the destination block.
+	catalogPublishPath = "/api/publish"
+	// catalogClientID is the client id of the destination block.
+	catalogClientID = "my-connector"
+	// catalogPath is the path the fake Catalog accepts items on.
+	catalogPath = catalogPublishPath + "/" + catalogClientID
+	// catalogTokenPath is the token endpoint the destination derives from the endpoint.
+	catalogTokenPath = "/oauth/token"
+	// catalogClientSecretVariable is the variable that holds the client secret.
+	catalogClientSecretVariable = "CATALOG_CLIENT_SECRET"
+	// catalogClientSecret is the fictional client secret the fake accepts.
+	catalogClientSecret = "my-connector-secret"
+	// catalogAccessToken is the fictional access token the fake issues and requires on items.
+	catalogAccessToken = "my-catalog-access-token"
+	// catalogTokenLifetime is the lifetime of the access token, in seconds.
+	catalogTokenLifetime = 3600
+)
 
 // catalogFailure makes the fake Catalog answer status to the items match selects.
 type catalogFailure struct {
@@ -62,15 +81,29 @@ func startFakeCatalog() *fakeCatalog {
 	return catalog
 }
 
-// endpoint is the endpoint of the destination block for the fake.
+// endpoint is the endpoint of the destination block for the fake: the publish URL, without the
+// client id.
 func (c *fakeCatalog) endpoint() string {
+	return c.server.URL + catalogPublishPath
+}
+
+// itemsURL is the URL the fake accepts items on.
+func (c *fakeCatalog) itemsURL() string {
 	return c.server.URL + catalogPath
 }
 
-// destination returns the destination block that points the Catalog destination at the fake, with
-// no authentication.
-func (c *fakeCatalog) destination() map[string]any {
-	return map[string]any{"type": "catalog", "endpoint": c.endpoint()}
+// destination returns the destination block that points the Catalog destination of doc at the
+// fake, authenticated with the client credentials flow; the client secret is a variable of doc.
+func (c *fakeCatalog) destination(doc *configDocument) map[string]any {
+	return map[string]any{
+		"type":     "catalog",
+		"endpoint": c.endpoint(),
+		"auth": map[string]any{
+			"method":       "clientCredentials",
+			"clientId":     catalogClientID,
+			"clientSecret": doc.envSecret(catalogClientSecretVariable, catalogClientSecret),
+		},
+	}
 }
 
 // failOn makes the fake answer status, with a JSON error message, to every item match selects.
@@ -124,11 +157,20 @@ func (c *fakeCatalog) unexpectedRequests() []string {
 	return append([]string(nil), c.unexpected...)
 }
 
-// handle records one item, or the reason the request is not one.
+// handle issues a token, or records one item, or the reason the request is neither.
 func (c *fakeCatalog) handle(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == catalogTokenPath {
+		c.issueToken(w, r)
+		return
+	}
 	if r.Method != http.MethodPost || r.URL.Path != catalogPath {
 		c.recordUnexpected(r.Method + " " + r.URL.String())
 		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if r.Header.Get("Authorization") != "Bearer "+catalogAccessToken {
+		c.recordUnexpected("item without the access token")
+		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 
@@ -154,6 +196,25 @@ func (c *fakeCatalog) handle(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(status)
 	// A failed write only loses the error message, which the test does not need.
 	_ = json.NewEncoder(w).Encode(map[string]string{"message": "fake Catalog failure"})
+}
+
+// issueToken answers a token request of the client credentials flow made with the credentials of
+// the destination block, or records it as unexpected.
+func (c *fakeCatalog) issueToken(w http.ResponseWriter, r *http.Request) {
+	clientID, clientSecret, ok := r.BasicAuth()
+	if !ok || clientID != catalogClientID || clientSecret != catalogClientSecret || r.PostFormValue("grant_type") != "client_credentials" {
+		c.recordUnexpected("token request without the client credentials")
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	// A failed write makes the destination fail to authenticate, which the test reports.
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"access_token": catalogAccessToken,
+		"token_type":   "Bearer",
+		"expires_in":   catalogTokenLifetime,
+	})
 }
 
 // record stores item and returns the status to answer.

@@ -43,7 +43,7 @@ environment variables and from files mounted next to the document:
   },
   "destination": {
     "type": "catalog",
-    "endpoint": "https://catalog.example.com/api/publish/my-connector",
+    "endpoint": "https://catalog.example.com/api/publish",
     "auth": {
       "method": "privateKeyJwt",
       "clientId": "my-connector",
@@ -125,7 +125,7 @@ The HTTP server receives the webhooks and answers the health checks. It is used 
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `endpoint` | URL | yes | The URL of the Catalog API that receives the items. |
+| `endpoint` | URL | yes | The publish URL of the Catalog API, without the client id. With `clientCredentials` and `privateKeyJwt`, `ibdm` posts the items to it with `auth.clientId` appended as one escaped path segment, and an `endpoint` whose last path segment is already the client id is an error; with `none` it posts them to `endpoint` as written. |
 | `auth` | object | no | How `ibdm` authenticates to the Catalog. Without it, `ibdm` sends no credentials. |
 
 `auth.method` decides which other fields of `auth` are used. A field the method does not use is an
@@ -134,7 +134,7 @@ error: `none` takes no other field.
 | Field | Type | Default | Used by | Description |
 | --- | --- | --- | --- | --- |
 | `method` | string | `none` | every method | `none` sends no credentials; `clientCredentials` uses the OAuth2 client credentials flow; `privateKeyJwt` authenticates the client with a JWT signed by its private key. |
-| `clientId` | string | | `clientCredentials`, `privateKeyJwt` (required by both) | The OAuth2 client identifier. |
+| `clientId` | string | | `clientCredentials`, `privateKeyJwt` (required by both) | The OAuth2 client identifier, appended to `endpoint` as one path segment. It must not be `.` or `..`. |
 | `clientSecret` | secret | | `clientCredentials` (required) | The OAuth2 client secret. |
 | `tokenEndpoint` | URL | | `clientCredentials`, `privateKeyJwt` | The token endpoint. For `clientCredentials` it defaults to the `/oauth/token` path on the host of `endpoint`; for `privateKeyJwt` it skips the OIDC discovery. |
 | `privateKey` | secret | | `privateKeyJwt` (required) | The PEM private key that signs the client assertion, usually a file reference. |
@@ -146,12 +146,13 @@ error: `none` takes no other field.
 
 `privateKeyJwt` needs one of `issuer`, `issuerMetadata` or `tokenEndpoint`.
 
-A destination using the client credentials flow:
+A destination using the client credentials flow, which posts the items to
+`https://catalog.example.com/api/publish/my-connector`:
 
 ```json
 {
   "type": "catalog",
-  "endpoint": "https://catalog.example.com/api/publish/my-connector",
+  "endpoint": "https://catalog.example.com/api/publish",
   "auth": {
     "method": "clientCredentials",
     "clientId": "my-connector",

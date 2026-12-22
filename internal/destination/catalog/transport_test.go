@@ -401,7 +401,7 @@ func TestPrivateKeyJWTFlowThroughNewDestination(t *testing.T) {
 				"expires_in":   3600,
 			})
 			require.NoError(t, err)
-		case r.Method == http.MethodPost && r.URL.Path == "/":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/publish/test-client-id":
 			assert.Equal(t, "Bearer generated-jwt-bearer-token", r.Header.Get("Authorization"))
 			w.WriteHeader(http.StatusNoContent)
 		default:
@@ -411,7 +411,7 @@ func TestPrivateKeyJWTFlowThroughNewDestination(t *testing.T) {
 	defer testServer.Close()
 
 	cfg := DefaultConfig()
-	cfg.Endpoint = testServer.URL + "/"
+	cfg.Endpoint = testServer.URL + "/api/publish"
 	cfg.Auth.Method = AuthMethodPrivateKeyJWT
 	cfg.Auth.ClientID = "test-client-id"
 	cfg.Auth.PrivateKey = testSecret(t, encodePKCS8PEM(t, generateTestRSAKey(t)))

@@ -105,6 +105,13 @@ func TestInvalidDocuments(t *testing.T) {
 			configure:      withNotPEMPrivateKey,
 			expectedStderr: notPEMKeyStderr,
 		},
+		"an endpoint ending with the client id": {
+			command: "sync",
+			configure: func(doc *configDocument) {
+				doc.Destination["endpoint"] = doc.Destination["endpoint"].(string) + "/" + catalogClientID + "/"
+			},
+			expectedStderr: "invalid configuration: invalid setting: /destination/endpoint: must not end with the client id: remove it, ibdm appends auth.clientId\n",
+		},
 	}
 
 	for name, test := range testCases {
@@ -160,8 +167,8 @@ func TestConfigValidate(t *testing.T) {
 				doc.env = map[string]string{}
 			},
 			expectedExitCode: 1,
-			expectedStderr: "invalid configuration: /source/connection/secrets/token: variable not set; " +
-				"/source/webhook/secret: variable not set\n",
+			expectedStderr: "invalid configuration: /destination/auth/clientSecret: variable not set; " +
+				"/source/connection/secrets/token: variable not set; /source/webhook/secret: variable not set\n",
 		},
 		"in sync mode a private key that is not PEM is an error": {
 			configure:        withNotPEMPrivateKey,

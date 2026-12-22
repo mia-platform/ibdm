@@ -41,16 +41,17 @@ type mappingsBlock struct {
 	AllowSharedItemTypes bool     `json:"allowSharedItemTypes,omitempty"`
 }
 
-// newDocument returns a document of the integration sourceType that writes to catalog and logs at
-// debug level, so failures are easy to diagnose. The test fills the rest of the source block.
+// newDocument returns a document of the integration sourceType that writes to catalog, with the
+// client credentials flow, and logs at debug level, so failures are easy to diagnose. The test fills the rest of the source block.
 func newDocument(sourceType string, catalog *fakeCatalog) *configDocument {
-	return &configDocument{
-		Version:     1,
-		Source:      map[string]any{"type": sourceType},
-		Destination: catalog.destination(),
-		Log:         map[string]any{"level": levelDebug},
-		env:         map[string]string{},
+	doc := &configDocument{
+		Version: 1,
+		Source:  map[string]any{"type": sourceType},
+		Log:     map[string]any{"level": levelDebug},
+		env:     map[string]string{},
 	}
+	doc.Destination = catalog.destination(doc)
+	return doc
 }
 
 // envSecret returns a secret reading the variable name, which is set to value in the environment

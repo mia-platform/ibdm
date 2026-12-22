@@ -29,7 +29,7 @@ type variableTarget struct {
 // checks that every field exists.
 var variableTargets = map[string]variableTarget{
 	// destination
-	"MIA_CATALOG_ENDPOINT":         {path: "/destination/endpoint"},
+	"MIA_CATALOG_ENDPOINT":         {path: "/destination/endpoint", note: "without the trailing client id, which ibdm appends from auth.clientId"},
 	"MIA_CATALOG_CLIENT_ID":        {path: "/destination/auth/clientId"},
 	"MIA_CATALOG_CLIENT_SECRET":    {path: "/destination/auth/clientSecret", note: "auth.method clientCredentials"},
 	"MIA_CATALOG_PRIVATE_KEY_PATH": {path: "/destination/auth/privateKey", note: "auth.method privateKeyJwt; the key is a secret, usually a file reference"},
