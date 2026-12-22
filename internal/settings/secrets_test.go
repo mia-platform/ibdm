@@ -342,7 +342,7 @@ func TestSecretShapesDecode(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tc.expectedType, target.Secret.Type)
+			assert.Equal(t, tc.expectedType, target.Secret.Type())
 			assert.Equal(t, tc.literal, target.Secret.IsLiteral())
 		})
 	}
