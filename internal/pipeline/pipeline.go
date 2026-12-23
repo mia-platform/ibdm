@@ -152,12 +152,18 @@ func (p *Pipeline) eventStream(drain *drainer, srv server.Server, streamSource s
 // webhook returns the data pipeline of a webhook source: the server serves the webhook until
 // intake is cancelled or the server fails, then it is stopped, waiting for the webhook work it
 // tracks within the grace period, which a server failure starts too; the failure is also stored in
-// serverFailure. The channel can be closed only when all that work has ended.
+// serverFailure. The channel can be closed only when all that work has ended. A setup interrupted by
+// the cancellation of intake returns that cancellation, and the server does not start.
 func (p *Pipeline) webhook(drain *drainer, srv server.Server, webhookSource source.WebhookSource, serverFailure *atomic.Pointer[error]) dataPipeline {
 	log := logger.FromContext(drain.ctx).WithName(loggerName)
 
 	return func(intake context.Context, channel chan<- source.Data) (bool, error) {
 		webhook, err := webhookSource.GetWebhook(intake, p.mapperTypes, channel)
+		if intake.Err() != nil && errors.Is(err, context.Canceled) {
+			// the source wraps the cancellation in its own error, which isCanceled takes for a failure
+			log.Debug("webhook setup interrupted", "error", err)
+			return true, intake.Err()
+		}
 		if err != nil {
 			return true, err
 		}
