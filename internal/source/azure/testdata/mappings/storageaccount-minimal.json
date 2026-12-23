@@ -1,0 +1,7 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Storage/storageAccounts/storage002",
+  "name": "storage002",
+  "type": "microsoft.storage/storageaccounts",
+  "location": "westeurope",
+  "properties": {"provisioningState": "Succeeded", "primaryLocation": "WestEurope", "statusOfPrimary": "Unavailable"}
+}

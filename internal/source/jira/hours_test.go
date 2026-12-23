@@ -45,8 +45,8 @@ func testMonth(t *testing.T, year int, month time.Month) hoursMonth {
 }
 
 // withHours enables hours with closeDay and categories.
-func withHours(closeDay int, categories map[string]string) func(*settings) {
-	return func(s *settings) {
+func withHours(closeDay int, categories map[string]string) func(*sourceSettings) {
+	return func(s *sourceSettings) {
 		s.hours.enabled = true
 		s.hours.closeDay = closeDay
 		if categories != nil {
@@ -152,7 +152,7 @@ func TestHoursDisabledReadNoWorklog(t *testing.T) {
 
 		typesToSync := hoursMapping(source.MappingExtras{"worklogtotals": {"categories": map[string]any{"training": "labels = training"}}})
 		typesToSync[projectType] = source.MappingExtras{}
-		result := runSync(t, hoursRoutes(), typesToSync, withHours(defaultHoursCloseDay, nil), func(s *settings) { s.hours.enabled = false })
+		result := runSync(t, hoursRoutes(), typesToSync, withHours(defaultHoursCloseDay, nil), func(s *sourceSettings) { s.hours.enabled = false })
 
 		require.NoError(t, result.err)
 		assert.Equal(t, map[string]int{projectType: 2}, countByType(result.data))
@@ -576,7 +576,7 @@ func TestHoursNeedATimeZone(t *testing.T) {
 				maps.Copy(routes, monthSelections(testProjectID, tc.month, "", nil, nil))
 			}
 			result := runSync(t, routes, hoursMapping(source.MappingExtras{"worklogtotals": {}}), withProjects(testProjectKey),
-				withHours(defaultHoursCloseDay, nil), func(s *settings) { s.hours.timeZone = tc.timeZone })
+				withHours(defaultHoursCloseDay, nil), func(s *sourceSettings) { s.hours.timeZone = tc.timeZone })
 
 			if tc.expectedError != nil {
 				require.ErrorIs(t, result.err, ErrJiraSource)

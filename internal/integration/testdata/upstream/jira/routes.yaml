@@ -15,7 +15,7 @@
 # send to the Catalog and which never reaches the logs; a mapping that asks for such a field gets
 # it as Jira returns it. The summaries of the Stories are fictional text, read by the built-in
 # issues mapping. The bodies carry the fictional example.atlassian.net URLs: the source only calls
-# JIRA_URL.
+# the base-url of the connection.
 routes:
   - method: GET
     path: /rest/api/2/serverInfo
@@ -29,7 +29,7 @@ routes:
     query: {keys: OPS, status: live}
     body: projects.json
   # Every visible project, read in two pages by the search without keys, asking for every
-  # status, as JIRA_PROJECT_KEYS=* reads them.
+  # status, as projectKeys ["*"] reads them.
   - method: GET
     path: /rest/api/2/project/search
     query: {keys: "", status: live, startAt: "0"}

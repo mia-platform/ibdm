@@ -20,10 +20,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/caarlos0/env/v11"
-
 	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -50,7 +49,8 @@ var _ source.ClosableSource = &Source{}
 
 // Source implement both source.WebhookSource and source.SyncableSource for Azure DevOps.
 type Source struct {
-	config
+	api     apiSettings
+	webhook webhookSettings
 
 	syncContext atomic.Pointer[processContext]
 	syncLock    sync.Mutex
@@ -61,16 +61,23 @@ type processContext struct {
 	cancel context.CancelFunc
 }
 
-// NewSource creates a new Azure DevOps Source reading the needed configuration from the env variables.
-func NewSource() (*Source, error) {
-	config, err := env.ParseAs[config]()
-	if err != nil {
+// NewSource constructs a Source from cfg, which it validates first (see Config.Validate). The
+// secrets of cfg must be resolved. It returns ErrDevOpsSource if the configuration is invalid.
+// The settings a sync or the webhook needs are checked again when the sync starts or the webhook
+// is requested.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
 		return nil, handleErr(err)
 	}
+	return newSource(cfg.resolve()), nil
+}
 
+// newSource constructs a Source from settings.
+func newSource(cfg sourceSettings) *Source {
 	return &Source{
-		config: config,
-	}, nil
+		api:     cfg.API,
+		webhook: cfg.Webhook,
+	}
 }
 
 // StartSyncProcess implement source.SyncableSource interface.
@@ -88,11 +95,11 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToFilter map[string]
 	}
 	defer s.syncLock.Unlock()
 
-	if err := s.validateForSync(); err != nil {
+	if err := s.api.syncError(); err != nil {
 		return handleErr(err)
 	}
 
-	client, err := s.client()
+	client, err := s.api.client()
 	if err != nil {
 		return handleErr(err)
 	}
@@ -118,13 +125,13 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToFilter map[string]
 
 // GetWebhook implement source.WebhookSource interface.
 func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
-	if err := s.validateForWebhook(); err != nil {
+	if err := s.webhook.webhookError(); err != nil {
 		return source.Webhook{}, handleErr(err)
 	}
 
 	return source.Webhook{
 		Method:  http.MethodPost,
-		Path:    s.WebhookPath,
+		Path:    s.webhook.WebhookPath,
 		Handler: s.webhookHandler(typesToStream, results),
 	}, nil
 }
@@ -271,7 +278,7 @@ func eventNamesContain(extra source.Extra, eventType string) bool {
 func (s *Source) webhookValidation(headers http.Header) error {
 	authHeader, found := headers["Authorization"]
 	switch {
-	case !found && len(s.WebhookUser) == 0 && len(s.WebhookPassword) == 0:
+	case !found && len(s.webhook.WebhookUser) == 0 && len(s.webhook.WebhookPassword) == 0:
 		return nil
 	case !found:
 		return fmt.Errorf("%w: %w", ErrNoAuthenticationHeaderFound, ErrUnauthorized)
@@ -286,7 +293,7 @@ func (s *Source) webhookValidation(headers http.Header) error {
 	}
 
 	buffer := new(bytes.Buffer)
-	fmt.Fprintf(buffer, "%s:%s", s.WebhookUser, s.WebhookPassword)
+	fmt.Fprintf(buffer, "%s:%s", s.webhook.WebhookUser, s.webhook.WebhookPassword)
 	expectedAuthentication := base64.StdEncoding.AppendEncode([]byte{}, buffer.Bytes())
 	expectedAuthenticationHash := sha256.Sum256(expectedAuthentication)
 	authenticationHash := sha256.Sum256([]byte(parts[1]))

@@ -26,19 +26,14 @@ const (
 
 // ConsoleService implements consoleServiceInterface against the Mia-Platform Console API.
 type ConsoleService struct {
-	config
+	settings Settings
 
 	client atomic.Pointer[http.Client]
 }
 
-func NewConsoleService() (*ConsoleService, error) {
-	config, err := loadConfigFromEnv()
-	if err != nil {
-		return nil, handleError(err)
-	}
-	return &ConsoleService{
-		config: *config,
-	}, nil
+// NewConsoleService returns a ConsoleService that calls the Console API with settings.
+func NewConsoleService(settings Settings) *ConsoleService {
+	return &ConsoleService{settings: settings}
 }
 
 func (c *ConsoleService) GetProjects(ctx context.Context) ([]map[string]any, error) {
@@ -73,7 +68,7 @@ func (c *ConsoleService) GetClusters(ctx context.Context, tenantID string) ([]ma
 
 func doRequest[T []map[string]any | map[string]any](ctx context.Context, c *ConsoleService, requestPath string) (T, error) {
 	var nilValue T
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.ConsoleEndpoint+requestPath, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.settings.Endpoint+requestPath, nil)
 	if err != nil {
 		return nilValue, handleError(err)
 	}
@@ -130,8 +125,10 @@ func (c *ConsoleService) getClient(ctx context.Context) *http.Client {
 		return client
 	}
 
-	client = &http.Client{}
-	client.Transport = newTransport(ctx, c.AuthEndpoint, c.ClientID, c.ClientSecret)
+	client = &http.Client{
+		Transport: newTransport(ctx, c.settings),
+		Timeout:   c.settings.HTTPTimeout,
+	}
 	c.client.Store(client)
 	return client
 }

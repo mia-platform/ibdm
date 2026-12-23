@@ -4,12 +4,12 @@
 package cmd
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mia-platform/ibdm/internal/config"
@@ -71,19 +71,12 @@ func setupKubernetesVolumeMountTestFileStructure(tb testing.TB, baseDir string) 
 	}
 }
 
-// return a fake source getter for testing purposes.
-func testSourceGetter(tb testing.TB) func(string) (any, error) {
+// testNewSource returns a source constructor building a fake source.
+func testNewSource(tb testing.TB) func(context.Context) (any, error) {
 	tb.Helper()
 
-	return func(integrationName string) (any, error) {
-		switch integrationName {
-		case "fake":
-			return fake.NewFakeSourceWithError(tb, nil), nil
-		case "unsupported":
-			return "unsupported source type", nil
-		}
-
-		return nil, assert.AnError
+	return func(context.Context) (any, error) {
+		return fake.NewFakeSourceWithError(tb, nil), nil
 	}
 }
 

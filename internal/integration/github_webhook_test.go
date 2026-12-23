@@ -25,7 +25,7 @@ func TestGitHubWebhook(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args          []string
+		mappings      mappingsBlock
 		event         string
 		payload       string
 		secret        string
@@ -35,7 +35,7 @@ func TestGitHubWebhook(t *testing.T) {
 		check         func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"a signed repository event is written": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			event:         "repository",
 			payload:       "repository-created.json",
 			expectedCode:  http.StatusOK,
@@ -48,7 +48,7 @@ func TestGitHubWebhook(t *testing.T) {
 			},
 		},
 		"a repository deleted event deletes the item": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			event:         "repository",
 			payload:       "repository-deleted.json",
 			expectedCode:  http.StatusOK,
@@ -61,20 +61,20 @@ func TestGitHubWebhook(t *testing.T) {
 			},
 		},
 		"a badly signed event is refused": {
-			args:         []string{"--include-internal-mappings=all"},
+			mappings:     includeAll(),
 			event:        "repository",
 			payload:      "repository-created.json",
 			secret:       "not-the-webhook-secret",
 			expectedCode: http.StatusInternalServerError,
 		},
 		"an event of a type no selected mapping handles is ignored": {
-			args:         []string{"--include-internal-mappings=repositories"},
+			mappings:     include("repositories"),
 			event:        "workflow_run",
 			payload:      "workflow-run-completed.json",
 			expectedCode: http.StatusOK,
 		},
 		"an external mapping on an internal type fans out": {
-			args:          []string{"--include-internal-mappings=repositories", "-f", githubMapping("fanout")},
+			mappings:      include("repositories").withFiles(t, githubMapping("fanout")),
 			event:         "repository",
 			payload:       "repository-created.json",
 			expectedCode:  http.StatusOK,
@@ -95,7 +95,7 @@ func TestGitHubWebhook(t *testing.T) {
 
 			upstream := newFakeUpstream(t, loadRoutes(t, githubUpstreamDir), githubAPIVersionHeader)
 			catalog := newFakeCatalog(t)
-			proc := startIBDM(t, githubEnv(upstream, catalog), append([]string{"run", "github"}, test.args...)...)
+			proc := startIBDM(t, githubConfig(upstream, catalog).withMappings(test.mappings))
 
 			secret := test.secret
 			if secret == "" {

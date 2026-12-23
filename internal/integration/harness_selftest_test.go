@@ -39,13 +39,18 @@ func doRequest(t *testing.T, method, url string, body []byte, header http.Header
 	return resp.StatusCode, string(content), resp.Header
 }
 
+// catalogItemHeader returns the header the Catalog destination sends with an item.
+func catalogItemHeader() http.Header {
+	return http.Header{"Content-Type": {"application/json"}, "Authorization": {"Bearer " + catalogAccessToken}}
+}
+
 // postItem sends item to the fake Catalog as the Catalog destination does, and returns the status.
 func postItem(t *testing.T, catalog *fakeCatalog, item map[string]any) int {
 	t.Helper()
 
 	body, err := json.Marshal(item)
 	require.NoError(t, err)
-	status, _, _ := doRequest(t, http.MethodPost, catalog.endpoint(), body, http.Header{"Content-Type": {"application/json"}})
+	status, _, _ := doRequest(t, http.MethodPost, catalog.itemsURL(), body, catalogItemHeader())
 	return status
 }
 
@@ -111,8 +116,9 @@ func TestFakeCatalog(t *testing.T) {
 
 	// A late item, as a webhook produces: the post runs off the test goroutine, so it cannot use
 	// require, and a failure shows as the wait timing out.
-	late, err := http.NewRequestWithContext(t.Context(), http.MethodPost, catalog.endpoint(), strings.NewReader(`{"name": "sprocket", "operation": "delete"}`))
+	late, err := http.NewRequestWithContext(t.Context(), http.MethodPost, catalog.itemsURL(), strings.NewReader(`{"name": "sprocket", "operation": "delete"}`))
 	require.NoError(t, err)
+	late.Header = catalogItemHeader()
 	go func() {
 		time.Sleep(100 * time.Millisecond)
 		if resp, err := http.DefaultClient.Do(late); err == nil {
@@ -127,12 +133,17 @@ func TestFakeCatalog(t *testing.T) {
 	}, items, "failed items are recorded too, in arrival order")
 	assert.Empty(t, catalog.unexpectedRequests())
 
-	status, _, _ := doRequest(t, http.MethodGet, catalog.endpoint(), nil, nil)
+	status, _, _ := doRequest(t, http.MethodGet, catalog.itemsURL(), nil, nil)
 	assert.Equal(t, http.StatusNotFound, status)
-	status, _, _ = doRequest(t, http.MethodPost, catalog.endpoint(), []byte("not json"), nil)
+	status, _, _ = doRequest(t, http.MethodPost, catalog.itemsURL(), []byte("not json"), catalogItemHeader())
 	assert.Equal(t, http.StatusBadRequest, status)
-	require.Len(t, catalog.unexpectedRequests(), 2, "a request that is not an item is reported")
+	status, _, _ = doRequest(t, http.MethodPost, catalog.endpoint(), []byte(`{"name": "gizmo"}`), catalogItemHeader())
+	assert.Equal(t, http.StatusNotFound, status, "the publish path without the client id is not where items go")
+	status, _, _ = doRequest(t, http.MethodPost, catalog.itemsURL(), []byte(`{"name": "gizmo"}`), nil)
+	assert.Equal(t, http.StatusUnauthorized, status)
+	require.Len(t, catalog.unexpectedRequests(), 4, "a request that is not an item is reported")
 	assert.Equal(t, "GET "+catalogPath, catalog.unexpectedRequests()[0])
+	assert.Equal(t, "POST "+catalogPublishPath, catalog.unexpectedRequests()[2])
 }
 
 // TestGoldenNormalisation proves that the golden content does not depend on arrival order, times

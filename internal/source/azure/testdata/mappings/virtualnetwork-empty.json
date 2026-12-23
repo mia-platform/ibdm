@@ -1,0 +1,7 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Network/virtualNetworks/my-empty-network",
+  "name": "my-empty-network",
+  "type": "microsoft.network/virtualnetworks",
+  "location": "westeurope",
+  "properties": {"provisioningState": "Succeeded", "addressSpace": {"addressPrefixes": ["10.1.0.0/16", "fd00::/48"]}, "subnets": []}
+}

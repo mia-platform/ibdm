@@ -24,7 +24,7 @@ const (
 )
 
 // withAllProjects makes the settings read every project the account may browse.
-func withAllProjects(s *settings) {
+func withAllProjects(s *sourceSettings) {
 	s.projectKeys = nil
 	s.allProjects = true
 }

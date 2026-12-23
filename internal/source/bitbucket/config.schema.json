@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:bitbucket",
+  "title": "Bitbucket source",
+  "description": "The repositories and pipelines of Bitbucket Cloud workspaces, read through the Bitbucket REST API, and the repository events Bitbucket delivers through a webhook.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "bitbucket"
+    },
+    "connection": {
+      "description": "The Bitbucket REST API and the credentials ibdm reads it with. Each authentication method takes its own parameters and secrets.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: access-token sends the access-token secret as a bearer token; api-token sends the username parameter and the api-token secret with HTTP basic authentication.",
+          "enum": [
+            "access-token",
+            "api-token"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "api-url": {
+              "description": "The root of the REST API every request path, such as /2.0/repositories, is appended to. For every authentication method. It must not hold the version of the API: a path that is, ends in or goes below /2.0 is rejected.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl",
+              "default": "https://api.bitbucket.org"
+            },
+            "username": {
+              "description": "The username sent with the api-token secret. Required by the api-token method, not allowed by the access-token method.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "access-token": {
+              "description": "A repository, project or workspace access token. Required by the access-token method, not allowed by the api-token method.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            },
+            "api-token": {
+              "description": "The token sent with the username, such as an API token or an app password. Required by the api-token method, not allowed by the access-token method.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod",
+        "secrets"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "access-token"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "username": false
+                }
+              },
+              "secrets": {
+                "properties": {
+                  "api-token": false
+                },
+                "required": [
+                  "access-token"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "api-token"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "required": [
+                  "username"
+                ]
+              },
+              "secrets": {
+                "properties": {
+                  "access-token": false
+                },
+                "required": [
+                  "api-token"
+                ]
+              }
+            },
+            "required": [
+              "parameters"
+            ]
+          }
+        }
+      ]
+    },
+    "workspace": {
+      "description": "The slug of the only workspace a sync reads. When omitted, a sync reads every workspace the credentials can list.",
+      "type": "string",
+      "minLength": 1
+    },
+    "httpTimeout": {
+      "description": "The timeout of every request to the REST API.",
+      "$ref": "urn:ibdm:config:v1#/$defs/duration",
+      "default": "30s"
+    },
+    "webhook": {
+      "description": "The webhook Bitbucket calls in run mode.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The path the webhook is served on.",
+          "type": "string",
+          "pattern": "^/",
+          "default": "/bitbucket/webhook"
+        },
+        "secret": {
+          "description": "The secret of the webhook, which signs every delivery. Required in run mode.",
+          "$ref": "urn:ibdm:config:v1#/$defs/secret"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "connection"
+  ],
+  "additionalProperties": false
+}

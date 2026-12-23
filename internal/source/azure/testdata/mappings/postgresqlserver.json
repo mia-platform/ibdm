@@ -1,0 +1,14 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/my-postgres",
+  "name": "my-postgres",
+  "type": "Microsoft.DBforPostgreSQL/flexibleServers",
+  "location": "westeurope",
+  "properties": {
+    "state": "Ready",
+    "version": "16",
+    "minorVersion": "4",
+    "fullyQualifiedDomainName": "my-postgres.postgres.database.azure.com",
+    "network": {"publicNetworkAccess": "Disabled"}
+  },
+  "tags": {}
+}

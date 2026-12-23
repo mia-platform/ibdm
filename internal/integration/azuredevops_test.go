@@ -30,13 +30,24 @@ const (
 	azuredevopsWebhookPassword = "test-hook-password"
 )
 
-// azuredevopsEnv points the Azure DevOps source at the organization acme-widgets of upstream,
+// azuredevopsConfig points the Azure DevOps source at the organization acme-widgets of upstream,
 // and the Catalog destination at catalog.
-func azuredevopsEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["AZURE_DEVOPS_ORGANIZATION_URL"] = upstream.baseURL() + "/acme-widgets"
-	env["AZURE_DEVOPS_PERSONAL_TOKEN"] = "test-token"
-	return env
+func azuredevopsConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("azure-devops", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "pat",
+		"parameters": map[string]any{"organization-url": upstream.baseURL() + "/acme-widgets"},
+		"secrets":    map[string]any{"personal-token": doc.envSecret("AZURE_DEVOPS_PERSONAL_TOKEN", "test-token")},
+	}
+	return doc
+}
+
+// azuredevopsWebhookAuth makes the webhook require the test user and password.
+func azuredevopsWebhookAuth(doc *configDocument) {
+	doc.Source["webhook"] = map[string]any{
+		"user":     azuredevopsWebhookUser,
+		"password": doc.envSecret("AZURE_DEVOPS_WEBHOOK_PASSWORD", azuredevopsWebhookPassword),
+	}
 }
 
 // azuredevopsBasicAuth returns the Authorization header value Azure DevOps sends for a webhook
@@ -57,13 +68,13 @@ func TestAzureDevOpsSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args   []string
-		golden string
-		check  func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
+		mappings mappingsBlock
+		golden   string
+		check    func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings, over two continuation pages": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "azuredevops/all",
+			mappings: includeAll(),
+			golden:   "azuredevops/all",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{
@@ -79,8 +90,8 @@ func TestAzureDevOpsSync(t *testing.T) {
 			},
 		},
 		"teams alone read only the teams": {
-			args:   []string{"--include-internal-mappings=teams"},
-			golden: "azuredevops/teams-only",
+			mappings: include("teams"),
+			golden:   "azuredevops/teams-only",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{azuredevopsAPIVersion + " teams": 2}, countItems(items))
@@ -96,7 +107,7 @@ func TestAzureDevOpsSync(t *testing.T) {
 			upstream := newFakeUpstream(t, loadRoutes(t, azuredevopsUpstreamDir), "Accept")
 			catalog := newFakeCatalog(t)
 
-			result := runIBDM(t, azuredevopsEnv(upstream, catalog), append([]string{"sync", "azure-devops"}, test.args...)...)
+			result := runIBDM(t, azuredevopsConfig(upstream, catalog).withMappings(test.mappings), "sync")
 			require.Equal(t, 0, result.exitCode, "stderr:\n%s", result.stderr)
 			assert.Zero(t, countLogsAtLevel(result.logs, levelError), "stderr:\n%s", result.stderr)
 
@@ -122,12 +133,12 @@ func TestAzureDevOpsSyncErrorStatus(t *testing.T) {
 	}
 
 	testCases := map[string]struct {
-		args   []string
-		golden string
-		check  func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
+		mappings mappingsBlock
+		golden   string
+		check    func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"teams alone write nothing": {
-			args: []string{"--include-internal-mappings=teams"},
+			mappings: include("teams"),
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Empty(t, items)
@@ -135,8 +146,8 @@ func TestAzureDevOpsSyncErrorStatus(t *testing.T) {
 			},
 		},
 		"all internal mappings still write the repositories": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "azuredevops/teams-failure",
+			mappings: includeAll(),
+			golden:   "azuredevops/teams-failure",
 			check: func(t *testing.T, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{azuredevopsAPIVersion + " gitrepositories": 3}, countItems(items),
@@ -153,7 +164,7 @@ func TestAzureDevOpsSyncErrorStatus(t *testing.T) {
 			upstream := newFakeUpstream(t, append([]route{teamsUnauthorized}, loadRoutes(t, azuredevopsUpstreamDir)...), "Accept")
 			catalog := newFakeCatalog(t)
 
-			result := runIBDM(t, azuredevopsEnv(upstream, catalog), append([]string{"sync", "azure-devops"}, test.args...)...)
+			result := runIBDM(t, azuredevopsConfig(upstream, catalog).withMappings(test.mappings), "sync")
 
 			require.Equal(t, 1, result.exitCode, "the 401 fails the sync; stderr:\n%s", result.stderr)
 			require.Equal(t, 1, countLogsAtLevel(result.logs, levelError), "stderr:\n%s", result.stderr)
@@ -180,14 +191,9 @@ func TestAzureDevOpsSyncErrorStatus(t *testing.T) {
 func TestAzureDevOpsWebhook(t *testing.T) {
 	t.Parallel()
 
-	authEnv := map[string]string{
-		"AZURE_DEVOPS_WEBHOOK_USER":     azuredevopsWebhookUser,
-		"AZURE_DEVOPS_WEBHOOK_PASSWORD": azuredevopsWebhookPassword,
-	}
-
 	testCases := map[string]struct {
-		args          []string
-		env           map[string]string
+		mappings      mappingsBlock
+		configure     func(*configDocument)
 		authorization string
 		payload       string
 		expectedCode  int
@@ -196,8 +202,8 @@ func TestAzureDevOpsWebhook(t *testing.T) {
 		check         func(t *testing.T, items []map[string]any)
 	}{
 		"an authenticated git.repo.created event is written, and teams do not receive it": {
-			args:          []string{"--include-internal-mappings=all"},
-			env:           authEnv,
+			mappings:      includeAll(),
+			configure:     azuredevopsWebhookAuth,
 			authorization: azuredevopsBasicAuth(azuredevopsWebhookUser, azuredevopsWebhookPassword),
 			payload:       "git-repo-created.json",
 			expectedCode:  http.StatusOK,
@@ -212,7 +218,7 @@ func TestAzureDevOpsWebhook(t *testing.T) {
 			},
 		},
 		"a git.repo.deleted event deletes the item": {
-			args:          []string{"--include-internal-mappings=gitrepositories"},
+			mappings:      include("gitrepositories"),
 			payload:       "git-repo-deleted.json",
 			expectedCode:  http.StatusOK,
 			expectedItems: 1,
@@ -224,20 +230,20 @@ func TestAzureDevOpsWebhook(t *testing.T) {
 			},
 		},
 		"wrong credentials are refused": {
-			args:          []string{"--include-internal-mappings=all"},
-			env:           authEnv,
+			mappings:      includeAll(),
+			configure:     azuredevopsWebhookAuth,
 			authorization: azuredevopsBasicAuth(azuredevopsWebhookUser, "not-the-password"),
 			payload:       "git-repo-created.json",
 			expectedCode:  http.StatusInternalServerError,
 		},
 		"missing credentials are refused when the webhook has some": {
-			args:         []string{"--include-internal-mappings=all"},
-			env:          authEnv,
+			mappings:     includeAll(),
+			configure:    azuredevopsWebhookAuth,
 			payload:      "git-repo-created.json",
 			expectedCode: http.StatusInternalServerError,
 		},
 		"an event no selected mapping lists is ignored": {
-			args:         []string{"--include-internal-mappings=teams"},
+			mappings:     include("teams"),
 			payload:      "git-repo-created.json",
 			expectedCode: http.StatusOK,
 		},
@@ -249,11 +255,11 @@ func TestAzureDevOpsWebhook(t *testing.T) {
 
 			upstream := newFakeUpstream(t, nil)
 			catalog := newFakeCatalog(t)
-			env := azuredevopsEnv(upstream, catalog)
-			for key, value := range test.env {
-				env[key] = value
+			doc := azuredevopsConfig(upstream, catalog).withMappings(test.mappings)
+			if test.configure != nil {
+				test.configure(doc)
 			}
-			proc := startIBDM(t, env, append([]string{"run", "azure-devops"}, test.args...)...)
+			proc := startIBDM(t, doc)
 
 			header := http.Header{}
 			if test.authorization != "" {
@@ -285,8 +291,7 @@ func TestAzureDevOpsWebhookTargeting(t *testing.T) {
 
 	upstream := newFakeUpstream(t, nil)
 	catalog := newFakeCatalog(t)
-	proc := startIBDM(t, azuredevopsEnv(upstream, catalog),
-		"run", "azure-devops", "--include-internal-mappings=all", "-f", filepath.Join(azuredevopsMappingsDir, "targeting"))
+	proc := startIBDM(t, azuredevopsConfig(upstream, catalog).withMappings(includeAll().withFiles(t, filepath.Join(azuredevopsMappingsDir, "targeting"))))
 
 	body := webhookPayload(t, "azuredevops", "git-repo-created.json")
 	require.Equal(t, http.StatusOK, postWebhook(t, proc, azuredevopsWebhookPath, http.Header{}, body))

@@ -24,7 +24,7 @@ func TestWebhookWorkStopsWhenContextIsDone(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		s := Source{c: &webhookClient{config: webhookConfig{WebhookPath: "/webhook", WebhookSecret: "my-secret"}}}
+		s := Source{webhook: webhookSettings{WebhookPath: "/webhook", WebhookSecret: "my-secret"}}
 
 		group := new(inflight.Group)
 		ctx, cancel := context.WithCancel(inflight.WithGroup(logger.WithContext(t.Context(), logger.NewLogger(io.Discard)), group))

@@ -1,0 +1,17 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.ContainerService/managedClusters/my-private-cluster",
+  "name": "my-private-cluster",
+  "type": "microsoft.containerservice/managedclusters",
+  "location": "westeurope",
+  "sku": {"name": "Base", "tier": "Free"},
+  "properties": {
+    "provisioningState": "Updating",
+    "currentKubernetesVersion": "1.30.5",
+    "supportPlan": "KubernetesOfficial",
+    "disableLocalAccounts": false,
+    "dnsPrefix": "my-private-cluster-dns",
+    "fqdn": "my-private-cluster-dns.hcp.westeurope.example.com",
+    "enableRBAC": true,
+    "networkProfile": {"networkPlugin": "none", "outboundType": "userDefinedRouting", "serviceCidrs": ["10.1.0.0/16"]}
+  }
+}

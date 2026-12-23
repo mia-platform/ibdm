@@ -20,66 +20,6 @@ import (
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
-// testMappingName names the single mapping a test registers for a type, reproducing the
-// one-extra-per-type configuration sources received before extras were grouped by mapping.
-const testMappingName = "my-mapping"
-
-func TestNewSource(t *testing.T) {
-	testCases := map[string]struct {
-		setupEnv       func(t *testing.T)
-		expectedConfig config
-	}{
-		"with all env": {
-			setupEnv: func(t *testing.T) {
-				t.Helper()
-				t.Setenv("AZURE_DEVOPS_ORGANIZATION_URL", "https://dev.azure.com/myorg")
-				t.Setenv("AZURE_DEVOPS_PERSONAL_TOKEN", "my-token")
-			},
-			expectedConfig: config{
-				OrganizationURL: "https://dev.azure.com/myorg",
-				PersonalToken:   "my-token",
-				WebhookPath:     "/azure-devops/webhook",
-			},
-		},
-		"with missing env": {
-			setupEnv: func(t *testing.T) {
-				t.Helper()
-				t.Setenv("AZURE_DEVOPS_PERSONAL_TOKEN", "my-token")
-			},
-			expectedConfig: config{
-				OrganizationURL: "",
-				PersonalToken:   "my-token",
-				WebhookPath:     "/azure-devops/webhook",
-			},
-		},
-		"webhook configs": {
-			setupEnv: func(t *testing.T) {
-				t.Helper()
-				t.Setenv("AZURE_DEVOPS_WEBHOOK_PATH", "/custom/path")
-				t.Setenv("AZURE_DEVOPS_WEBHOOK_USER", "user")
-				t.Setenv("AZURE_DEVOPS_WEBHOOK_PASSWORD", "password")
-			},
-			expectedConfig: config{
-				OrganizationURL: "",
-				PersonalToken:   "",
-				WebhookPath:     "/custom/path",
-				WebhookUser:     "user",
-				WebhookPassword: "password",
-			},
-		},
-	}
-
-	for testName, test := range testCases {
-		t.Run(testName, func(t *testing.T) {
-			test.setupEnv(t)
-			source, err := NewSource()
-			assert.NoError(t, err)
-			assert.NotNil(t, source)
-			assert.Equal(t, test.expectedConfig, source.config)
-		})
-	}
-}
-
 func TestStartSyncProcess(t *testing.T) {
 	t.Parallel()
 
@@ -105,7 +45,7 @@ func TestMultipleSyncStart(t *testing.T) {
 	defer hangedServer.Close()
 
 	src := &Source{
-		config: config{
+		api: apiSettings{
 			OrganizationURL: hangedServer.URL,
 			PersonalToken:   "dummy-token",
 		},
@@ -179,7 +119,7 @@ func TestWebhookHandler(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		config        config
+		webhook       webhookSettings
 		typesToStream map[string]source.MappingExtras
 		headers       http.Header
 		body          string
@@ -187,7 +127,7 @@ func TestWebhookHandler(t *testing.T) {
 		expectedError error
 	}{
 		"git.repository.create": {
-			config: config{
+			webhook: webhookSettings{
 				WebhookPath:     "/azure-devops/webhook",
 				WebhookUser:     "user",
 				WebhookPassword: "password",
@@ -227,7 +167,7 @@ func TestWebhookHandler(t *testing.T) {
 			},
 		},
 		"git.repository.rename": {
-			config: config{
+			webhook: webhookSettings{
 				WebhookPath: "/azure-devops/webhook",
 			},
 			typesToStream: map[string]source.MappingExtras{
@@ -262,7 +202,7 @@ func TestWebhookHandler(t *testing.T) {
 			},
 		},
 		"git.repository.deleted": {
-			config: config{
+			webhook: webhookSettings{
 				WebhookPath: "/azure-devops/webhook",
 			},
 			typesToStream: map[string]source.MappingExtras{
@@ -307,7 +247,7 @@ func TestWebhookHandler(t *testing.T) {
 			defer cancel()
 
 			src := &Source{
-				config: test.config,
+				webhook: test.webhook,
 			}
 			dataChannel := make(chan source.Data)
 			defer close(dataChannel)
@@ -316,7 +256,7 @@ func TestWebhookHandler(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, http.MethodPost, webhook.Method)
-			assert.Equal(t, test.config.WebhookPath, webhook.Path)
+			assert.Equal(t, test.webhook.WebhookPath, webhook.Path)
 
 			err = webhook.Handler(ctx, test.headers, []byte(test.body))
 			if test.expectedError != nil {
@@ -333,153 +273,6 @@ func TestWebhookHandler(t *testing.T) {
 		})
 	}
 }
-
-const (
-	repoCreatedPayload = `{
-	"subscriptionId": "00000000-0000-0000-0000-000000000004",
-	"notificationId": 6,
-	"id": "00000000-0000-0000-0000-000000000001",
-	"eventType": "git.repo.created",
-	"publisherId": "tfs",
-	"message": null,
-	"detailedMessage": null,
-	"resource": {
-		"repository": {
-			"id": "00000000-0000-0000-0000-000000000002",
-			"name": "Fabrikam-Fiber-Git",
-			"url": "https://fabrikam-fiber-inc.visualstudio.com/DefaultCollection/_apis/git/repositories/00000000-0000-0000-0000-000000000002",
-			"project": {
-				"id": "00000000-0000-0000-0000-000000000003",
-				"name": "Fabrikam-Fiber-Git",
-				"url": "https://fabrikam-fiber-inc.visualstudio.com/DefaultCollection/_apis/projects/00000000-0000-0000-0000-000000000003",
-				"state": "wellFormed",
-				"revision": 11,
-				"visibility": "private",
-				"lastUpdateTime": "2024-01-01T11:47:33.561308+00:00"
-			},
-			"defaultBranch": "refs/heads/master",
-			"size": 728,
-			"remoteUrl": "https://fabrikam-fiber-inc.visualstudio.com/DefaultCollection/_git/Fabrikam-Fiber-Git",
-			"sshUrl": "ssh://git@ssh.fabrikam-fiber-inc.visualstudio.com/v3/DefaultCollection/Fabrikam-Fiber-Git",
-			"isDisabled": false
-		},
-		"initiatedBy": {
-			"displayName": "Ivan Yurev",
-			"id": "00000000-0000-0000-0000-000000000007",
-			"uniqueName": "user@fabrikamfiber.com"
-		},
-		"utcTimestamp": "2022-12-12T12:34:56.5498459Z"
-	},
-	"resourceVersion": "1.0-preview.1",
-	"resourceContainers": {
-		"collection": {
-			"id": "00000000-0000-0000-0000-000000000006"
-		},
-		"account": {
-			"id": "00000000-0000-0000-0000-000000000008"
-		},
-		"project": {
-			"id": "00000000-0000-0000-0000-000000000005"
-		}
-	},
-	"createdDate": "2024-01-01T11:47:33.9085576Z"
-}`
-
-	repoRenamedPayload = `{
-	"subscriptionId": "00000000-0000-0000-0000-000000000004",
-	"notificationId": 10,
-	"id": "00000000-0000-0000-0000-000000000001",
-	"eventType": "git.repo.renamed",
-	"publisherId": "tfs",
-	"message": null,
-	"detailedMessage": null,
-	"resource": {
-		"oldName": "Diber-Git",
-		"newName": "Fabrikam-Fiber-Git",
-		"repository": {
-			"id": "00000000-0000-0000-0000-000000000002",
-			"name": "Fabrikam-Fiber-Git",
-			"url": "https://fabrikam-fiber-inc.visualstudio.com/DefaultCollection/_apis/git/repositories/00000000-0000-0000-0000-000000000002",
-			"project": {
-				"id": "00000000-0000-0000-0000-000000000003",
-				"name": "Contoso",
-				"url": "https://fabrikam-fiber-inc.visualstudio.com/DefaultCollection/_apis/projects/00000000-0000-0000-0000-000000000003",
-				"state": "wellFormed",
-				"revision": 11,
-				"visibility": "private",
-				"lastUpdateTime": "2024-01-01T13:09:14.238036+00:00"
-			},
-			"defaultBranch": "refs/heads/master",
-			"size": 728,
-			"remoteUrl": "https://fabrikam-fiber-inc.visualstudio.com/DefaultCollection/_git/Fabrikam-Fiber-Git",
-			"sshUrl": "ssh://git@ssh.fabrikam-fiber-inc.visualstudio.com/v3/DefaultCollection/Fabrikam-Fiber-Git",
-			"isDisabled": false
-		},
-		"initiatedBy": {
-			"displayName": "John Johnson",
-			"id": "00000000-0000-0000-0000-000000000007",
-			"uniqueName": "user@fabrikamfiber.com"
-		},
-		"utcTimestamp": "2022-12-12T12:34:56.5498459Z"
-	},
-	"resourceVersion": "1.0-preview.1",
-	"resourceContainers": {
-		"collection": {
-			"id": "00000000-0000-0000-0000-000000000006"
-		},
-		"account": {
-			"id": "00000000-0000-0000-0000-000000000008"
-		},
-		"project": {
-			"id": "00000000-0000-0000-0000-000000000005"
-		}
-	},
-	"createdDate": "2024-01-01T13:09:14.6837777Z"
-}`
-
-	repoDeletedPayload = `{
-	"subscriptionId": "00000000-0000-0000-0000-000000000004",
-	"notificationId": 9,
-	"id": "00000000-0000-0000-0000-000000000001",
-	"eventType": "git.repo.deleted",
-	"publisherId": "tfs",
-	"message": null,
-	"detailedMessage": null,
-	"resource": {
-		"project": {
-			"id": "00000000-0000-0000-0000-000000000003",
-			"name": "Contoso",
-			"url": "https://fabrikam-fiber-inc.visualstudio.com/DefaultCollection/_apis/projects/00000000-0000-0000-0000-000000000003",
-			"state": "wellFormed",
-			"revision": 11,
-			"visibility": "private",
-			"lastUpdateTime": "2024-01-01T11:52:41.2405443+00:00"
-		},
-		"repositoryId": "00000000-0000-0000-0000-000000000002",
-		"repositoryName": "Fabrikam-Fiber-Git",
-		"isHardDelete": false,
-		"initiatedBy": {
-			"displayName": "John Johnson",
-			"id": "00000000-0000-0000-0000-000000000007",
-			"uniqueName": "user@fabrikamfiber.com"
-		},
-		"utcTimestamp": "2022-12-12T12:34:56.5498459Z"
-	},
-	"resourceVersion": "1.0-preview.1",
-	"resourceContainers": {
-		"collection": {
-			"id": "00000000-0000-0000-0000-000000000006"
-		},
-		"account": {
-			"id": "00000000-0000-0000-0000-000000000008"
-		},
-		"project": {
-			"id": "00000000-0000-0000-0000-000000000005"
-		}
-	},
-	"createdDate": "2024-01-01T11:52:41.2982716Z"
-}`
-)
 
 // createdResource returns the resource of repoCreatedPayload and the repository object it holds.
 func createdResource(t *testing.T) (map[string]any, map[string]any) {

@@ -9,158 +9,26 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/mia-platform/ibdm/internal/config"
 	"github.com/mia-platform/ibdm/internal/pipeline"
-	"github.com/mia-platform/ibdm/internal/source/azure"
-	azuredevops "github.com/mia-platform/ibdm/internal/source/azure-devops"
-	"github.com/mia-platform/ibdm/internal/source/bitbucket"
-	"github.com/mia-platform/ibdm/internal/source/console"
-	"github.com/mia-platform/ibdm/internal/source/gcp"
-	"github.com/mia-platform/ibdm/internal/source/github"
-	"github.com/mia-platform/ibdm/internal/source/gitlab"
-	"github.com/mia-platform/ibdm/internal/source/jenkins"
-	"github.com/mia-platform/ibdm/internal/source/jira"
-	"github.com/mia-platform/ibdm/internal/source/k8s"
-	"github.com/mia-platform/ibdm/internal/source/nexus"
-	"github.com/mia-platform/ibdm/internal/source/sonarqube"
-	"github.com/mia-platform/ibdm/internal/source/sysdig"
 )
 
-const (
-	azureDevOpsSource      = "azure-devops"
-	azureDevOpsDescription = "Microsoft Azure DevOps integration"
-	azureSource            = "azure"
-	azureDescription       = "Microsoft Azure integration"
-	bitbucketSource        = "bitbucket"
-	bitbucketDescription   = "Bitbucket integration"
-	consoleSource          = "console"
-	consoleDescription     = "Mia Platform Console integration"
-	gcpSource              = "gcp"
-	gcpDescription         = "Google Cloud Platform integration"
-	githubSource           = "github"
-	githubDescription      = "GitHub integration"
-	gitlabSource           = "gitlab"
-	gitlabDescription      = "GitLab integration"
-	jenkinsSource          = "jenkins"
-	jenkinsDescription     = "Jenkins integration"
-	jiraSource             = "jira"
-	jiraDescription        = "Jira Cloud integration"
-	k8sSource              = "k8s"
-	k8sDescription         = "Kubernetes integration"
-	nexusSource            = "nexus"
-	nexusDescription       = "Sonatype Nexus Repository Manager integration"
-	sonarqubeSource        = "sonarqube"
-	sonarqubeDescription   = "SonarQube integration"
-	sysdigSource           = "sysdig"
-	sysdigDescription      = "Sysdig Secure integration"
-)
-
-var (
-	errNoArguments        = errors.New("no integration name provided")
-	errInvalidIntegration = errors.New("invalid integration name provided")
-
-	// availableEventSources covers event-stream integration sources used for completion and help text.
-	availableEventSources = map[string]string{
-		azureDevOpsSource: azureDevOpsDescription,
-		azureSource:       azureDescription,
-		bitbucketSource:   bitbucketDescription,
-		consoleSource:     consoleDescription,
-		gcpSource:         gcpDescription,
-		githubSource:      githubDescription,
-		gitlabSource:      gitlabDescription,
-		jiraSource:        jiraDescription,
-		k8sSource:         k8sDescription,
-		nexusSource:       nexusDescription,
-		sonarqubeSource:   sonarqubeDescription,
-		sysdigSource:      sysdigDescription,
-	}
-	// availableSyncSources covers synchronization sources used for completion and help text.
-	availableSyncSources = map[string]string{
-		azureDevOpsSource: azureDevOpsDescription,
-		azureSource:       azureDescription,
-		bitbucketSource:   bitbucketDescription,
-		consoleSource:     consoleDescription,
-		gcpSource:         gcpDescription,
-		githubSource:      githubDescription,
-		gitlabSource:      gitlabDescription,
-		jenkinsSource:     jenkinsDescription,
-		jiraSource:        jiraDescription,
-		k8sSource:         k8sDescription,
-		nexusSource:       nexusDescription,
-		sonarqubeSource:   sonarqubeDescription,
-		sysdigSource:      sysdigDescription,
-	}
-)
+var errNoArguments = errors.New("no integration name provided")
 
 // handleError formats known errors for the CLI and decides whether to propagate them.
 // It returns nil when the command should exit successfully; otherwise it returns the
 // original error.
 func handleError(cmd *cobra.Command, err error) error {
-	switch {
-	case errors.Is(err, errNoArguments):
+	if errors.Is(err, errNoArguments) {
 		_ = cmd.Usage() // do not check error as we cannot do much about it
 		return nil
-	case errors.Is(err, errInvalidIntegration):
-		cmd.PrintErrln(err)
-		_ = cmd.Usage() // do not check error as we cannot do much about it
-		return err
-	default:
-		cmd.PrintErrln(err)
-		return err
 	}
-}
 
-// validArgsFunc produces a completion function backed by the provided source map.
-func validArgsFunc(sources map[string]string) cobra.CompletionFunc {
-	return func(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		var comps []string
-		if len(args) == 0 {
-			for name, description := range sources {
-				if strings.HasPrefix(name, toComplete) {
-					comps = append(comps, cobra.CompletionWithDesc(name, description))
-				}
-			}
-		}
-
-		return comps, cobra.ShellCompDirectiveNoFileComp
-	}
-}
-
-// sourceFromIntegrationName returns the pipeline source matching integrationName.
-func sourceFromIntegrationName(integrationName string) (any, error) {
-	switch integrationName {
-	case azureSource:
-		return azure.NewSource()
-	case azureDevOpsSource:
-		return azuredevops.NewSource()
-	case bitbucketSource:
-		return bitbucket.NewSource()
-	case gcpSource:
-		return gcp.NewSource()
-	case githubSource:
-		return github.NewSource()
-	case consoleSource:
-		return console.NewSource()
-	case gitlabSource:
-		return gitlab.NewSource()
-	case jenkinsSource:
-		return jenkins.NewSource()
-	case jiraSource:
-		return jira.NewSource()
-	case k8sSource:
-		return k8s.NewSource()
-	case nexusSource:
-		return nexus.NewSource()
-	case sonarqubeSource:
-		return sonarqube.NewSource()
-	case sysdigSource:
-		return sysdig.NewSource()
-	}
-	return nil, nil
+	cmd.PrintErrln(err)
+	return err
 }
 
 // unwrappedError unwraps err once and falls back to the original error when needed.

@@ -21,7 +21,7 @@ const (
 
 	mappingsListCmdShort = "list the internal mappings of an integration"
 	mappingsListCmdLong  = `List, one per line, the names of the internal mappings shipped for an integration.
-	Use them as values of --include-internal-mappings and --exclude-internal-mappings.`
+	Use them in mappings.include and mappings.exclude of the configuration document.`
 	mappingsListCmdExample = `# List the internal mappings of the Mia Platform Console integration
 	ibdm mappings list console`
 

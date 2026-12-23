@@ -11,10 +11,10 @@ mappings:
   spec:
     host: "{{ .host }}"
     name: "{{ .name }}"
-    version: "{{ .version }}"
-    repository: "{{ get \"repository\" . \"\" }}"
-    format: "{{ get \"format\" . \"\" }}"
-    tags: "{{ get \"tags\" . (list) | toJSON }}"
+    version: '{{ .version | quote }}'
+    repository: '{{ or (get "repository" . "") "" | quote }}'
+    format: '{{ or (get "format" . "") "" | quote }}'
+    tags: "{{ or (get \"tags\" . (list)) (list) | toJSON }}"
     assets: |-
       {{ $list := list -}}
       {{- range .assets -}}

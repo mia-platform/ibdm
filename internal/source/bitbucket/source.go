@@ -9,16 +9,13 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
 var (
 	// ErrBitbucketSource wraps all errors originating from the Bitbucket implementation.
 	ErrBitbucketSource = errors.New("bitbucket source")
-	// ErrMissingEnvVariable reports missing mandatory environment variables.
-	ErrMissingEnvVariable = errors.New("missing environment variable")
-	// ErrInvalidEnvVariable reports malformed environment variable values.
-	ErrInvalidEnvVariable = errors.New("invalid environment value")
 )
 
 var _ source.SyncableSource = &Source{}
@@ -26,38 +23,35 @@ var _ source.WebhookSource = &Source{}
 
 // Source implements source.SyncableSource and source.WebhookSource for Bitbucket.
 type Source struct {
-	workspace     string
-	webhookConfig webhookConfig
-	client        *client
+	workspace string
+	webhook   webhookSettings
+	client    *client
 
 	syncLock sync.Mutex
 }
 
-// NewSource constructs a Source by reading its configuration from environment
-// variables and initialising the underlying HTTP client. It returns
-// ErrBitbucketSource if the configuration is invalid.
-func NewSource() (*Source, error) {
-	srcCfg, err := loadSourceConfigFromEnv()
-	if err != nil {
+// NewSource constructs a Source from cfg, which it validates first (see Config.Validate). The
+// secrets of cfg must be resolved. It returns ErrBitbucketSource if the configuration is invalid.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBitbucketSource, err)
 	}
+	return newSource(cfg.resolve()), nil
+}
 
-	whCfg, err := loadWebhookConfigFromEnv()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrBitbucketSource, err)
-	}
-
+// newSource constructs a Source from validated settings.
+func newSource(cfg sourceSettings) *Source {
 	return &Source{
-		workspace:     srcCfg.Workspace,
-		webhookConfig: whCfg,
+		workspace: cfg.API.Workspace,
+		webhook:   cfg.Webhook,
 		client: &client{
-			baseURL:     srcCfg.URL,
-			accessToken: srcCfg.AccessToken,
-			apiUsername: srcCfg.APIUsername,
-			apiToken:    srcCfg.APIToken,
+			baseURL:     cfg.API.URL,
+			accessToken: cfg.API.AccessToken,
+			apiUsername: cfg.API.APIUsername,
+			apiToken:    cfg.API.APIToken,
 			httpClient: &http.Client{
-				Timeout: srcCfg.HTTPTimeout,
+				Timeout: cfg.API.HTTPTimeout,
 			},
 		},
-	}, nil
+	}
 }

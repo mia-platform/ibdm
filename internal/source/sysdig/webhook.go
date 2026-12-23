@@ -14,22 +14,18 @@ import (
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
-// GetWebhook implements [source.WebhookSource]. It validates the webhook
-// configuration and returns a [source.Webhook] that parses Sysdig pipeline
+// GetWebhook implements [source.WebhookSource]. It checks that the
+// Vulnerability API is configured, wrapping the error in [ErrSysdigSource],
+// and returns a [source.Webhook] that parses Sysdig pipeline
 // failure notifications and dispatches events to the processor registry.
 func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
-	if s.webhookConfig.BaseURL == "" {
-		return source.Webhook{}, fmt.Errorf("%w: %w: %s",
-			ErrSysdigSource, ErrMissingEnvVariable, "SYSDIG_BASE_URL")
-	}
-	if s.webhookConfig.BearerToken == "" {
-		return source.Webhook{}, fmt.Errorf("%w: %w: %s",
-			ErrSysdigSource, ErrMissingEnvVariable, "SYSDIG_BEARER_TOKEN")
+	if err := s.webhook.check(); err != nil {
+		return source.Webhook{}, fmt.Errorf("%w: %w", ErrSysdigSource, err)
 	}
 
 	return source.Webhook{
 		Method: http.MethodPost,
-		Path:   s.webhookConfig.WebhookPath,
+		Path:   s.webhook.WebhookPath,
 		Handler: func(ctx context.Context, _ http.Header, body []byte) error {
 			log := logger.FromContext(ctx).WithName(loggerName)
 

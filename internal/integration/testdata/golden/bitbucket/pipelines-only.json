@@ -50,10 +50,10 @@
       "apiVersion": "bitbucket.mia-platform.eu/v1",
       "data": {
         "buildNumber": 13,
-        "buildSecondsUsed": "",
+        "buildSecondsUsed": null,
         "completedOn": "",
         "createdOn": "2026-09-30T08:00:00Z",
-        "durationInSeconds": "",
+        "durationInSeconds": null,
         "repositoryFullName": "acme-widgets/gizmo-service",
         "repositoryHtmlUrl": "https://bitbucket.example.com/acme-widgets/gizmo-service",
         "result": "",

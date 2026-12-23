@@ -19,6 +19,7 @@ import (
 
 	"github.com/mia-platform/ibdm/internal/inflight"
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 	"github.com/mia-platform/ibdm/internal/source/console/service"
 )
@@ -49,12 +50,6 @@ var (
 	timeSource              = time.Now
 )
 
-// webhookClient wraps the webhook configuration needed to receive and
-// validate incoming Console webhook requests.
-type webhookClient struct {
-	config webhookConfig
-}
-
 var _ source.WebhookSource = &Source{}
 var _ source.SyncableSource = &Source{}
 
@@ -62,31 +57,29 @@ var _ source.SyncableSource = &Source{}
 // Mia Platform Console. It can both poll all assets via the Console API and
 // receive real-time mutations through a signed webhook.
 type Source struct {
-	c  *webhookClient
-	cs *service.ConsoleService
+	webhook webhookSettings
+	cs      *service.ConsoleService
 
 	syncLock sync.Mutex
 }
 
-// NewSource constructs a [Source] by reading its configuration from environment
-// variables and initialising the underlying Console API client. It returns
-// [ErrSourceCreation] if either the webhook config or the API client cannot be
-// created.
-func NewSource() (*Source, error) {
-	config, err := loadConfigFromEnv()
-	if err != nil {
+// NewSource constructs a [Source] from cfg, which it validates first (see
+// [Config.Validate]). The secrets of cfg must be resolved. It returns an error
+// matching [ErrSourceCreation] if the configuration is invalid. The webhook
+// secret is checked again when the webhook is requested.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrSourceCreation, err)
 	}
+	return newSource(cfg.resolve()), nil
+}
 
-	cs, err := service.NewConsoleService()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSourceCreation, err)
-	}
-
+// newSource constructs a [Source] from validated settings.
+func newSource(cfg sourceSettings) *Source {
 	return &Source{
-		c:  &webhookClient{config: *config},
-		cs: cs,
-	}, nil
+		webhook: cfg.Webhook,
+		cs:      service.NewConsoleService(cfg.API),
+	}
 }
 
 // StartSyncProcess performs a full synchronisation of the requested resource
@@ -621,13 +614,13 @@ func buildClusterData(cluster map[string]any) map[string]any {
 
 // GetWebhook returns a [source.Webhook] that validates incoming Console
 // webhook requests against a shared secret and dispatches matching events to
-// results asynchronously. It returns [ErrWebhookSecretMissing] when no secret
-// is configured.
+// results asynchronously. It returns an error matching [ErrWebhookSecretMissing]
+// when no secret is configured.
 func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
 	log := logger.FromContext(ctx).WithName(loggerName)
 
-	if s.c.config.WebhookSecret == "" {
-		return source.Webhook{}, ErrWebhookSecretMissing
+	if s.webhook.WebhookSecret == "" {
+		return source.Webhook{}, missingSecretError()
 	}
 
 	var webhookTypes []string
@@ -642,9 +635,9 @@ func (s *Source) GetWebhook(ctx context.Context, typesToStream map[string]source
 
 	return source.Webhook{
 		Method: http.MethodPost,
-		Path:   s.c.config.WebhookPath,
+		Path:   s.webhook.WebhookPath,
 		Handler: func(ctx context.Context, headers http.Header, body []byte) error {
-			if !validateSignature(ctx, body, s.c.config.WebhookSecret, headers.Get(authHeaderName)) {
+			if !validateSignature(ctx, body, s.webhook.WebhookSecret, headers.Get(authHeaderName)) {
 				log.Error("webhook signature validation failed")
 				return ErrSignatureMismatch
 			}

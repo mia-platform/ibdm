@@ -5,30 +5,30 @@ The Mia-Platform Console Integration of `ibdm` can work in two modes:
 - receiving webhooks from the Console to react to events (e.g. project creation)
 - syncing data via the Console APIs (projects, configurations)
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
-
-Once you have the `ibdm` binary available, running the integration is straightforward.
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configuration](#configuration). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
 If you want to start listening for webhooks:
 
 ```sh
-ibdm run console --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 If you want to start a sync process to fetch data from the Console APIs:
 
 ```sh
-ibdm sync console --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list console` prints the internal mappings of this integration. Select them with
-`--include-internal-mappings`, as described in
+`mappings.include`, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
 | Internal mapping | Sync | Webhook (`run`) | Its relationships point at |
@@ -55,7 +55,7 @@ tenant's clusters is logged and skips only that part: the other parts are still 
 failures are reported when the sync ends, with a non-zero exit code.
 
 The webhook only receives project and configuration events, so `clusters` and
-`cluster-project-relationships` are only produced by `ibdm sync console`. Configuration events are
+`cluster-project-relationships` are only produced by `ibdm sync`. Configuration events are
 only handled when `revisions`, `services` or `custom-resources` is selected.
 
 A relationship can point at an item that nothing creates: selecting `services` without `projects` and
@@ -65,43 +65,111 @@ Catalog accepts such relationships without error.
 
 ## Configuration
 
-### Server
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
-When running in webhook mode (`ibdm run console`), a server is spawned and these configs are supported:
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `console`. |
+| `connection.authMethod` | string | | always | `client-credentials` or `none`: see [Authentication](#authentication). |
+| `connection.parameters.endpoint` | URL | | always | The base API URL of the Mia-Platform Console, including its API path prefix, such as `https://console.example.com/api`. Request paths, such as `/backend/projects/`, are appended to it, so a URL that goes below the root of the API into one of them is an error. |
+| `connection.parameters.auth-endpoint` | URL | `<endpoint>/m2m/oauth/token` | no | The token endpoint of the client credentials flow. Used by `client-credentials` only. |
+| `connection.parameters.client-id` | string | | with `client-credentials` | The client ID. |
+| `connection.secrets.client-secret` | secret | | with `client-credentials` | The client secret. |
+| `httpTimeout` | duration | `30s` | no | The timeout of every request to the Console API and to its token endpoint, such as `30s` or `1m`. Must be positive. |
+| `webhook.path` | string | `/console/webhook` | no | The path where the webhook server listens. Must start with `/`, in every mode. |
+| `webhook.secret` | secret | | in run mode | The secret shared with the Console to validate the `X-Mia-Signature` header. |
 
-- `HTTP_HOST`: The host of the underlying server (default: `0.0.0.0`)
-- `HTTP_PORT`: The port of the underlying server (default: `3000`)
-- `HTTP_MAX_BODY_SIZE`: The largest request body accepted, in bytes (default: `4194304`, 4 MiB).
-  Larger requests are answered with `413 Request Entity Too Large`
-- `DISABLE_STARTUP_MESSAGE`: When `false`, the server logs the address it listens on at startup
-  (default: `true`)
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
 
-### Webhook Mode
+The connection is used in both modes: the sync reads the Console APIs, and in run mode the webhook
+reads them to complete the configuration events. The `webhook` block is only used in run mode.
 
-When running in webhook mode (`ibdm run console`), the following environment variables are supported:
+In run mode, the `server` block of the document configures the HTTP server that receives the
+webhook: `host` (default `0.0.0.0`), `port` (default `3000`), `maxBodySize` (default `4194304`
+bytes, 4 MiB: larger requests are answered with `413 Request Entity Too Large`) and
+`disableStartupMessage` (default `true`). See the
+[Configuration Document reference](../reference/30_configuration.md).
 
-- `CONSOLE_WEBHOOK_PATH`: The path where the webhook server will listen (default: `/console/webhook`).
-- `CONSOLE_WEBHOOK_SECRET`: The secret shared with the Console to validate the `X-Mia-Signature` header.
-
-### Sync Mode
-
-When running in sync mode (`ibdm sync console`), the integration requires access to the Console APIs.
-
-**General Configuration:**
-
-- `CONSOLE_ENDPOINT`: The base API URL of the Mia-Platform Console (required). This must include the API path prefix, e.g. `https://console.example.com/api`.
-
-**Authentication:**
-
-The source supports Client Credentials (Client ID/Secret) authentication.
+### Authentication
 
 #### Client Credentials
 
-To use Client Credentials, set the following environment variables:
+`client-credentials` requests its access tokens from `auth-endpoint` with the client ID and secret:
 
-- `CONSOLE_CLIENT_ID`: The Client ID.
-- `CONSOLE_CLIENT_SECRET`: The Client Secret.
-- `CONSOLE_AUTH_ENDPOINT`: (Optional) The token endpoint (default: `<CONSOLE_ENDPOINT>/m2m/oauth/token`).
+```json
+"connection": {
+  "authMethod": "client-credentials",
+  "parameters": {
+    "endpoint": "https://console.example.com/api",
+    "client-id": "ibdm-console"
+  },
+  "secrets": {
+    "client-secret": {"type": "env", "key": "CONSOLE_CLIENT_SECRET"}
+  }
+}
+```
+
+#### No Authentication
+
+`none` sends the requests without authentication. `client-id` and `client-secret` are errors with
+this method:
+
+```json
+"connection": {
+  "authMethod": "none",
+  "parameters": {
+    "endpoint": "https://console.example.com/api"
+  }
+}
+```
+
+### Example
+
+A document that syncs every project, revision, service, custom resource and cluster and, in run
+mode, receives the Console webhook on port `8080`:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "console",
+    "connection": {
+      "authMethod": "client-credentials",
+      "parameters": {
+        "endpoint": "https://console.example.com/api",
+        "client-id": "ibdm-console"
+      },
+      "secrets": {
+        "client-secret": {"type": "env", "key": "CONSOLE_CLIENT_SECRET"}
+      }
+    },
+    "webhook": {
+      "secret": {"type": "env", "key": "CONSOLE_WEBHOOK_SECRET"}
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-console",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  },
+  "server": {
+    "port": 8080
+  }
+}
+```
 
 ## Data Types
 

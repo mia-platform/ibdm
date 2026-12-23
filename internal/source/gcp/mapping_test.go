@@ -4,201 +4,17 @@
 package gcp
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
-	assetpb "cloud.google.com/go/asset/apiv1/assetpb"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/encoding/protojson"
 	"gopkg.in/yaml.v3"
 
-	"github.com/mia-platform/ibdm/internal/config"
 	"github.com/mia-platform/ibdm/internal/mapper"
 	"github.com/mia-platform/ibdm/internal/mappings"
 )
-
-const (
-	gcpSource      = "gcp"
-	gcpFixturesDir = "testdata/mappings"
-)
-
-// loadGCPMapper builds the mapper of the internal GCP mapping called name the way the CLI does, from
-// the mappings bundled in the binary.
-func loadGCPMapper(t *testing.T, name string) (mapper.Mapper, *config.MappingConfig) {
-	t.Helper()
-
-	configs, err := mappings.ForSource(gcpSource)
-	require.NoError(t, err)
-
-	for _, mapping := range configs {
-		if mapping.Name != name {
-			continue
-		}
-
-		templates := mapping.Mappings
-		m, err := mapper.New(templates.Identifier, templates.Metadata, templates.Spec, templates.Extra, mapper.WithCreateIf(mapping.CreateIf))
-		require.NoError(t, err)
-		return m, mapping
-	}
-
-	require.FailNow(t, "internal gcp mapping not found", name)
-	return nil, nil
-}
-
-// loadGCPFixture reads a Cloud Asset fixture, written in YAML for readability, and returns the values
-// the sync emits for it.
-func loadGCPFixture(t *testing.T, name string) map[string]any {
-	t.Helper()
-
-	content, err := os.ReadFile(filepath.Join(gcpFixturesDir, name))
-	require.NoError(t, err)
-
-	var fixture map[string]any
-	require.NoError(t, yaml.Unmarshal(content, &fixture))
-	return assetValues(t, fixture)
-}
-
-// assetValues decodes a Cloud Asset written as a generic map into an assetpb.Asset, rejecting fields
-// the message does not have, and converts it with assetToMap, as the sync does: numbers come out as
-// float64, as they reach the mappings at runtime.
-func assetValues(t *testing.T, fixture map[string]any) map[string]any {
-	t.Helper()
-
-	raw, err := json.Marshal(fixture)
-	require.NoError(t, err)
-
-	asset := &assetpb.Asset{}
-	require.NoError(t, protojson.Unmarshal(raw, asset))
-
-	values := assetToMap(asset)
-	require.NotNil(t, values)
-	return values
-}
-
-const (
-	gcpURNPrefix        = "urn:mia-platform-catalog:gcp.mia-platform.eu:v1:"
-	relationshipPartOf  = "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
-	relationshipDepends = "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:dependency.mia-platform.eu"
-)
-
-// gcpURN returns the Catalog URN of the item of kind with identifier.
-func gcpURN(kind, identifier string) string {
-	return gcpURNPrefix + kind + ":" + identifier
-}
-
-// gcpHash returns the hexadecimal SHA-256 of value, as the sha256sum template function does.
-func gcpHash(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
-}
-
-// gcpRelationship returns the relationship extra a mapping must render between source and target URNs.
-func gcpRelationship(source, relationshipType, target string) mapper.ExtraMappedData {
-	return mapper.ExtraMappedData{
-		APIVersion: mappings.RelationshipsAPIVersion,
-		ItemFamily: mappings.RelationshipsItemFamily,
-		Identifier: gcpHash(source + "-" + relationshipType + "-" + target),
-		Spec:       map[string]any{"sourceRef": source, "targetRef": target, "typeRef": relationshipType},
-	}
-}
-
-// gcpRenderCase is one fixture and the item the bundled mapping must render out of it.
-type gcpRenderCase struct {
-	fixture            string
-	expectedIdentifier string
-	expectedTitle      string
-	expectedSpec       map[string]any
-	expectedExtras     []mapper.ExtraMappedData
-}
-
-// assertGCPMapping checks type, item type and the rendering of every case through the real mapper.
-func assertGCPMapping(t *testing.T, name, expectedType, expectedFamily string, testCases map[string]gcpRenderCase) {
-	t.Helper()
-
-	m, mapping := loadGCPMapper(t, name)
-	require.Equal(t, expectedType, mapping.Type)
-	require.Equal(t, "gcp.mia-platform.eu/v1", mapping.APIVersion)
-	require.Equal(t, expectedFamily, mapping.ItemFamily)
-
-	for caseName, testCase := range testCases {
-		t.Run(caseName, func(t *testing.T) {
-			t.Parallel()
-
-			asset := loadGCPFixture(t, testCase.fixture)
-			output, extras, err := m.ApplyTemplates(asset, mapper.ParentItemInfo{})
-			require.NoError(t, err)
-			require.Equal(t, testCase.expectedIdentifier, output.Identifier)
-			require.Equal(t, map[string]any{"title": testCase.expectedTitle}, output.Metadata)
-			require.Equal(t, testCase.expectedSpec, output.Spec)
-			require.ElementsMatch(t, testCase.expectedExtras, extras)
-
-			// a delete renders the identifiers from the same payload and, as every relationship is
-			// deleted in cascade, deletes all the relationships the mapping declares, existing or not
-			deleteIdentifier, deleteExtras, err := m.ApplyIdentifierTemplate(asset)
-			require.NoError(t, err)
-			require.Equal(t, testCase.expectedIdentifier, deleteIdentifier)
-			require.Len(t, deleteExtras, len(mapping.Mappings.Extra))
-			for _, expected := range testCase.expectedExtras {
-				require.Contains(t, deleteExtras, mapper.ExtraMappedData{
-					APIVersion: expected.APIVersion,
-					ItemFamily: expected.ItemFamily,
-					Identifier: expected.Identifier,
-				})
-			}
-		})
-	}
-}
-
-func TestGCPDNSZoneMapping(t *testing.T) {
-	t.Parallel()
-
-	assertGCPMapping(t, "dnszones", "dns.googleapis.com/ManagedZone", "dnszones", map[string]gcpRenderCase{
-		"public zone": {
-			fixture:            "managedzone-public.yaml",
-			expectedIdentifier: "123456789012-1111222233334444555",
-			expectedTitle:      "example-zone",
-			expectedSpec: map[string]any{
-				"name":              "example-zone",
-				"id":                "1111222233334444555",
-				"dnsName":           "example.com.",
-				"description":       "The public example DNS",
-				"visibility":        "public",
-				"nameServers":       []any{"ns-cloud-a1.googledomains.com.", "ns-cloud-a2.googledomains.com."},
-				"dnssecState":       "on",
-				"privateNetworks":   []any{},
-				"forwardingEnabled": false,
-				"peeringEnabled":    false,
-				"creationTime":      "2024-11-20T13:55:03.069Z",
-				"location":          "global",
-				"labels":            map[string]any{"area": "network", "environment": "public"},
-			},
-		},
-		"private zone without description, labels and dnssec": {
-			fixture:            "managedzone-private.yaml",
-			expectedIdentifier: "123456789012-6666777788889999000",
-			expectedTitle:      "internal-zone",
-			expectedSpec: map[string]any{
-				"name":              "internal-zone",
-				"id":                "6666777788889999000",
-				"dnsName":           "internal.example.com.",
-				"description":       "",
-				"visibility":        "private",
-				"nameServers":       []any{},
-				"dnssecState":       "off",
-				"privateNetworks":   []any{"projects/example-network-host/global/networks/my-network"},
-				"forwardingEnabled": true,
-				"peeringEnabled":    false,
-				"creationTime":      "2025-01-10T09:00:00.000Z",
-				"location":          "global",
-				"labels":            map[string]any{},
-			},
-		},
-	})
-}
 
 func TestGCPSnapshotMapping(t *testing.T) {
 	t.Parallel()
@@ -472,6 +288,49 @@ func TestGCPClusterMapping(t *testing.T) {
 	})
 }
 
+func TestGCPFolderMapping(t *testing.T) {
+	t.Parallel()
+
+	assertGCPMapping(t, "folders", "cloudresourcemanager.googleapis.com/Folder", "folders", map[string]gcpRenderCase{
+		"active folder": {
+			fixture:            "folder.yaml",
+			expectedIdentifier: "folders-123456789012",
+			expectedTitle:      "folders/123456789012",
+			expectedSpec: map[string]any{
+				"name":        "folders/123456789012",
+				"displayName": "Platform",
+				"parent":      "organizations/987654321098",
+				"state":       "active",
+				"createTime":  time.Date(2024, time.May, 2, 10, 0, 0, 0, time.UTC),
+				"labels":      map[string]any{"owner": "platform"},
+			},
+		},
+	})
+}
+
+func TestGCPFolderMappingDisplayName(t *testing.T) {
+	t.Parallel()
+
+	m, _ := loadGCPMapper(t, "folders")
+	content, err := os.ReadFile(filepath.Join(gcpFixturesDir, "folder.yaml"))
+	require.NoError(t, err)
+
+	for _, displayName := range []string{"Payments: core", "[legacy] apps", "Apps # old", "true", "2024"} {
+		t.Run(displayName, func(t *testing.T) {
+			t.Parallel()
+
+			var fixture map[string]any
+			require.NoError(t, yaml.Unmarshal(content, &fixture))
+			fixture["resource"].(map[string]any)["data"].(map[string]any)["displayName"] = displayName
+
+			output, _, err := m.ApplyTemplates(assetValues(t, fixture), mapper.ParentItemInfo{})
+			require.NoError(t, err)
+			require.Equal(t, "folders-123456789012", output.Identifier)
+			require.Equal(t, displayName, output.Spec["displayName"])
+		})
+	}
+}
+
 // TestGCPRelationshipIdentifiersOnSparsePayloads guards the delete path: createIf is not evaluated on a
 // delete and an extra identifier that fails to render aborts the delete of the item itself, so the
 // relationship identifiers must render, as valid identifiers, even from a payload missing every optional field.
@@ -512,94 +371,6 @@ func TestGCPRelationshipIdentifiersOnSparsePayloads(t *testing.T) {
 			}
 		})
 	}
-}
-
-const dnsZoneIdentifier = "123456789012-1111222233334444555"
-
-func TestGCPDNSRecordSetMapping(t *testing.T) {
-	t.Parallel()
-
-	recordSetURN := func(assetName string) string { return gcpURN("DnsRecordSet", gcpHash(assetName)) }
-	const assetPrefix = "//dns.googleapis.com/projects/123456789012/locations/global/managedZones/1111222233334444555/rrsets/"
-
-	assertGCPMapping(t, "dnsrecordsets", "dns.googleapis.com/ResourceRecordSet", "dnsrecordsets", map[string]gcpRenderCase{
-		"a record": {
-			fixture:            "recordset-a.yaml",
-			expectedIdentifier: gcpHash(assetPrefix + "git.example.com./A"),
-			expectedTitle:      "git.example.com",
-			expectedSpec: map[string]any{
-				"name":          "git.example.com.",
-				"type":          "A",
-				"ttl":           3600,
-				"rrdatas":       []any{"203.0.113.50"},
-				"routingPolicy": map[string]any{},
-				"zoneId":        "1111222233334444555",
-				"location":      "global",
-			},
-			expectedExtras: []mapper.ExtraMappedData{
-				gcpRelationship(recordSetURN(assetPrefix+"git.example.com./A"), relationshipPartOf, gcpURN("DnsZone", dnsZoneIdentifier)),
-			},
-		},
-		"wildcard txt record whose name and data are not plain yaml": {
-			fixture:            "recordset-wildcard-txt.yaml",
-			expectedIdentifier: gcpHash(assetPrefix + "*.example.com./TXT"),
-			expectedTitle:      "*.example.com",
-			expectedSpec: map[string]any{
-				"name":          "*.example.com.",
-				"type":          "TXT",
-				"ttl":           300,
-				"rrdatas":       []any{`"v=spf1 include:_spf.example.com ~all"`, `"second: value"`},
-				"routingPolicy": map[string]any{},
-				"zoneId":        "1111222233334444555",
-				"location":      "global",
-			},
-			expectedExtras: []mapper.ExtraMappedData{
-				gcpRelationship(recordSetURN(assetPrefix+"*.example.com./TXT"), relationshipPartOf, gcpURN("DnsZone", dnsZoneIdentifier)),
-			},
-		},
-		"record set with a routing policy and no data": {
-			fixture:            "recordset-routing.yaml",
-			expectedIdentifier: gcpHash(assetPrefix + "lb.example.com./A"),
-			expectedTitle:      "lb.example.com",
-			expectedSpec: map[string]any{
-				"name":    "lb.example.com.",
-				"type":    "A",
-				"ttl":     60,
-				"rrdatas": []any{},
-				"routingPolicy": map[string]any{
-					"wrr": map[string]any{
-						"items": []any{
-							map[string]any{"rrdatas": []any{"203.0.113.60"}, "weight": 1},
-							map[string]any{"rrdatas": []any{"203.0.113.61"}, "weight": 2},
-						},
-					},
-				},
-				"zoneId":   "1111222233334444555",
-				"location": "global",
-			},
-			expectedExtras: []mapper.ExtraMappedData{
-				gcpRelationship(recordSetURN(assetPrefix+"lb.example.com./A"), relationshipPartOf, gcpURN("DnsZone", dnsZoneIdentifier)),
-			},
-		},
-	})
-}
-
-// TestGCPDNSRecordSetRelatesToTheZoneIdentifier checks the join between the two DNS mappings: the zone item is
-// written under the identifier the relationship of its record sets points at, although a record set only knows
-// the project number and the numeric id of its zone.
-func TestGCPDNSRecordSetRelatesToTheZoneIdentifier(t *testing.T) {
-	t.Parallel()
-
-	zoneMapper, _ := loadGCPMapper(t, "dnszones")
-	zoneOutput, _, err := zoneMapper.ApplyTemplates(loadGCPFixture(t, "managedzone-public.yaml"), mapper.ParentItemInfo{})
-	require.NoError(t, err)
-	require.Equal(t, dnsZoneIdentifier, zoneOutput.Identifier)
-
-	recordSetMapper, _ := loadGCPMapper(t, "dnsrecordsets")
-	_, extras, err := recordSetMapper.ApplyTemplates(loadGCPFixture(t, "recordset-a.yaml"), mapper.ParentItemInfo{})
-	require.NoError(t, err)
-	require.Len(t, extras, 1)
-	require.Equal(t, gcpURN("DnsZone", zoneOutput.Identifier), extras[0].Spec["targetRef"])
 }
 
 func TestGCPDiskMapping(t *testing.T) {

@@ -35,7 +35,7 @@ every mapping of the run: a duplicate stops the start, and the error names both 
 - In a file holding several mappings, every mapping must declare its `name`.
 - A name is 1 to 63 characters long, contains only lowercase alphanumeric characters, `.`, `_` or `-`, and starts and ends with an alphanumeric character.
 - A single-mapping file whose file name does not follow these rules, such as `My Repositories.yaml`, must declare a compliant `name`.
-- `all` is reserved: it is the value of `--include-internal-mappings` that selects every internal mapping.
+- `all` is reserved: it is the value of `mappings.include` that selects every internal mapping.
 - The name of an internal mapping is the name of its file. An external mapping named like a selected internal one stops the start, see [Names](../how-to/015_internal-and-external-mappings.md#names).
 
 ### `createIf`

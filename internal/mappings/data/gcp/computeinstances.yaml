@@ -1,5 +1,5 @@
 apiVersion: gcp.mia-platform.eu/v1
-itemFamily: virtualmachines
+itemFamily: computeinstances
 type: compute.googleapis.com/Instance
 syncable: true
 mappings:

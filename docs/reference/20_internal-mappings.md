@@ -1,7 +1,7 @@
 # Internal Mappings
 
 These are the internal mappings shipped inside the `ibdm` binary, grouped by integration. Select them
-with `--include-internal-mappings` and `--exclude-internal-mappings`: see
+with `mappings.include` and `mappings.exclude` in the configuration document: see
 [Internal and External Mappings](../how-to/015_internal-and-external-mappings.md).
 `ibdm mappings list <integration>` prints the names of one integration.
 
@@ -65,7 +65,7 @@ starting point for your own external mappings.
 | `addresses` | `compute.googleapis.com/Address` | `gcp.mia-platform.eu/v1` `addresses` | — |
 | `buckets` | `storage.googleapis.com/Bucket` | `gcp.mia-platform.eu/v1` `buckets` | — |
 | `clusters` | `container.googleapis.com/Cluster` | `gcp.mia-platform.eu/v1` `clusters` | — |
-| `computeinstances` | `compute.googleapis.com/Instance` | `gcp.mia-platform.eu/v1` `virtualmachines` | — |
+| `computeinstances` | `compute.googleapis.com/Instance` | `gcp.mia-platform.eu/v1` `computeinstances` | — |
 | `disks` | `compute.googleapis.com/Disk` | `gcp.mia-platform.eu/v1` `disks` | — |
 | `dnsrecordsets` | `dns.googleapis.com/ResourceRecordSet` | `gcp.mia-platform.eu/v1` `dnsrecordsets` | — |
 | `dnszones` | `dns.googleapis.com/ManagedZone` | `gcp.mia-platform.eu/v1` `dnszones` | — |

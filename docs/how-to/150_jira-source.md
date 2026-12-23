@@ -14,47 +14,49 @@ computed on the work items, and, on request, the hours logged on them per month.
 Only Jira Cloud is supported: a site that does not report itself as Jira Cloud, such as Jira
 Data Center or Jira Server, is refused at start.
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configuration](#configuration). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
 ### Sync
 
 ```sh
-ibdm sync jira --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 Performs a one-off synchronisation: checks the connection, validates every query, reads the
-projects in scope and exits: those listed in `JIRA_PROJECT_KEYS`, or, with `JIRA_PROJECT_KEYS=*`,
-every project the account may browse.
+projects in scope and exits: those listed in `projectKeys`, or, with `"projectKeys": ["*"]`, every
+project the account may browse.
 
 ### Run (Webhook Listener)
 
 ```sh
-ibdm run jira --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 Checks the connection and validates every query as a sync does, then serves the webhook on
-`JIRA_WEBHOOK_PATH` and handles every delivery in the background. The webhook does not start when
-its queries cannot be validated: see [Error Handling](#error-handling). The server listens on
-`HTTP_HOST` (default `0.0.0.0`) and `HTTP_PORT` (default `3000`).
+`webhook.path` and handles every delivery in the background. The webhook does not start when its
+queries cannot be validated: see [Error Handling](#error-handling). The server listens on the
+address of the [`server`](../reference/30_configuration.md#server) block of the document.
 
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list jira` prints the internal mappings of this integration. Select them with
-`--include-internal-mappings`, as described in
+`mappings.include`, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
 | Internal mapping | Sync | Webhook (`run`) | Its relationships point at |
 | --- | --- | --- | --- |
-| `projects` | one item per project in scope: configured, or visible with `JIRA_PROJECT_KEYS=*` | read again and written with its status on `project_created`, `project_updated`, `project_archived`, `project_restored_archived`, `project_soft_deleted` and `project_restored_deleted`; deleted on `project_deleted` | — |
+| `projects` | one item per project in scope: configured, or visible with `"projectKeys": ["*"]` | read again and written with its status on `project_created`, `project_updated`, `project_archived`, `project_restored_archived`, `project_soft_deleted` and `project_restored_deleted`; deleted on `project_deleted` | — |
 | `components` | one item per component of a live project | not kept current: Jira sends no component events | `projects` |
 | `issues` | one item per work item the work item query selects | read again on every work item event, written while the query selects it and deleted otherwise; deleted on `jira:issue_deleted` | `projects` |
 | `qualitysignals` | one item per live project | recomputed after the work item events of the project; deleted on `project_deleted` | `projects` |
 | `securitysignals` | one item per live project | recomputed after the work item events of the project; deleted on `project_deleted` | `projects` |
-| `worklogtotals` | one item per live project and open month, only with `JIRA_HOURS_ENABLED` | recomputed after the work item and worklog events of the project; the open months deleted on `project_deleted` | `projects` |
+| `worklogtotals` | one item per live project and open month, only with `hours.enabled` | recomputed after the work item and worklog events of the project; the open months deleted on `project_deleted` | `projects` |
 
 Select `projects` with any other mapping. Each mapping works alone, with these limits:
 
@@ -62,10 +64,10 @@ Select `projects` with any other mapping. Each mapping works alone, with these l
   `part-of.mia-platform.eu` relationship, written even when `projects` is not selected: the
   relationships then point at project items the run does not write.
 - **Only the requested data are read.** `projects` alone reads the configured projects, 50 keys
-  per request, or every visible project, 50 per page, with `JIRA_PROJECT_KEYS=*`, and runs no query. The work items are listed only for `issues`, the components only for
+  per request, or every visible project, 50 per page, with `"projectKeys": ["*"]`, and runs no query. The work items are listed only for `issues`, the components only for
   `components` and for signals computed per component, and the worklogs only for `worklogtotals`
   with hours enabled.
-- **`worklogtotals` needs `JIRA_HOURS_ENABLED=true`.** Otherwise it is selected but never read, and
+- **`worklogtotals` needs `"hours": {"enabled": true}`.** Otherwise it is selected but never read, and
   the start logs `hours are disabled, the worklogTotal data type is not read` at Info level.
 
 Some values change with the passing of time alone, and `run` keeps them current only as of their
@@ -80,16 +82,16 @@ metric, `qualitysignals` among the internal ones. See [Using Both Modes](#using-
 - **A Jira Cloud site**, reached at its site URL `https://<site>.atlassian.net`. The connection
   check reads `/rest/api/2/serverInfo` and refuses a site whose deployment type is not Cloud. When
   the server information cannot be read, which may happen with a scoped token, the check goes on
-  with a warning, and the hours need `JIRA_HOURS_TIME_ZONE`.
+  with a warning, and the hours need `hours.timeZone`.
 - **An account that can browse every configured project**: preferably a service account, or else
   a user account set aside for the integration. Atlassian advises against handing an
-  integration the API token of a person. With `JIRA_PROJECT_KEYS=*` the scope is whatever the
+  integration the API token of a person. With `"projectKeys": ["*"]` the scope is whatever the
   account may browse: the projects where the account has the _Browse projects_ permission are the
   projects written to the Catalog, so grant that permission only on the projects to record.
 - **An API token of that account**, with the scope `read:jira-work` when the token is scoped: see
   [Authentication](#authentication). An API token expires, after one year at most: when it does,
-  or when Jira refuses it, the connection check fails at start with an error naming `JIRA_TOKEN`.
-  Renew the token before its expiry date.
+  or when Jira refuses it, the connection check fails at start with an error naming
+  `/source/connection/secrets/token`. Renew the token before its expiry date.
 - **The time zone of the account.** Jira evaluates the dates of a JQL query in the time zone of
   the account that runs it. Set the time zone of the account, where its profile allows it, to the
   time zone of the hours: see [Hours](#hours).
@@ -98,82 +100,124 @@ metric, `qualitysignals` among the internal ones. See [Using Both Modes](#using-
 - **For `run`**, a Jira administrator registers the webhook, and the webhook route of `ibdm` must be
   reachable from Jira: see [Setting Up the Jira Webhook](#setting-up-the-jira-webhook).
 
-Set the token and the webhook secret from a secret store, never in a manifest or an image. On
-Kubernetes, read them from a Secret:
-
-```yaml
-env:
-  - name: JIRA_TOKEN
-    valueFrom:
-      secretKeyRef:
-        name: ibdm-jira
-        key: token
-  - name: JIRA_WEBHOOK_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: ibdm-jira
-        key: webhook-secret
-```
+Set the token, the email and the webhook secret as
+[secret references](../reference/30_configuration.md#secrets), such as a file mounted from a
+Kubernetes Secret, never as values written in the document, a manifest or an image.
 
 ## Configuration
 
-All configuration is read from environment variables. Lists are comma separated. The three
-variables whose values are JQL, `JIRA_DEFINITIONS`, `JIRA_SLA_DAYS` and `JIRA_HOURS_CATEGORIES`,
-hold a JSON object, because JQL contains commas, colons and quotes.
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
-A configuration error stops the start and names the variable, never its value: a JQL or a token
-is never printed.
+A configuration error stops the start and names the field, never its value: a query or a token is
+never printed.
 
-### Environment Variables
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `jira`. |
+| `connection.authMethod` | string | | always | `api-token` or `scoped-token`: see [Authentication](#authentication). |
+| `connection.parameters.base-url` | URL | | always | The site URL, such as `https://my-site.atlassian.net`, with both authentication methods. It must use `https`, and must not include user information, a query or a fragment; plain `http` is accepted only for a loopback IP address, such as `http://127.0.0.1:8080` for a local test server. It builds the links to the site, and identifies the site in the Catalog: see [Items Are Identified by the Site URL](#items-are-identified-by-the-site-url). |
+| `connection.parameters.cloud-id` | string | | with `scoped-token` | The cloud id of the site, a UUID: see [Finding the Cloud Id](#finding-the-cloud-id). Not allowed with `api-token`. |
+| `connection.secrets.email` | secret | | with `api-token` | The email of the account the API token belongs to. Not allowed with `scoped-token`. Never logged. |
+| `connection.secrets.token` | secret | | always | The API token of the account, never logged. |
+| `projectKeys` | array of strings | | always | Keys of the projects to read, such as `["PROJ", "OPS"]`: uppercase letters, digits and underscores, starting with a letter, each listed once. Or `["*"]`, to read every project the account may browse: the scope is then decided by the _Browse projects_ permission of the account in Jira. `*` cannot be listed with keys. |
+| `definitions` | object | | no | Named JQL fragments, merged over the defaults: see [Definitions](#definitions). |
+| `priorities` | array of strings | `["Highest", "High", "Medium", "Low", "Lowest"]` | no | The priorities of the site. A metric grouped by priority reports each of them, zero included. |
+| `slaDays` | object | | no | The days a work item may stay open, at least `1`, by priority, such as `{"Highest": 2, "High": 7}`. Used by `openBugsOutOfSla`. |
+| `issues.jql` | string | `issuetype = Story` | no | The work item query of the `issue` data type. |
+| `issues.fields` | array of strings | | no | Fields read for every work item besides the fixed ones, by id or by name, for every `issue` mapping, internal or external, together with the fields it declares: see [Fields of a Work Item](#fields-of-a-work-item). |
+| `hours.enabled` | boolean | `false` | no | Read the `worklogTotal` data type. |
+| `hours.timeZone` | string | the time zone of the site | no | IANA time zone the months of the hours are cut in, such as `Europe/Rome`. Required with hours when the server information cannot be read, which may happen with `scoped-token`. |
+| `hours.closeDay` | integer | `5` | no | Day of the next month, from `1` to `28`, after which the hours of a month are frozen. |
+| `hours.categories` | object | | no | Hour categories: a name mapped to the JQL selecting its work items. See [Hours](#hours). |
+| `httpTimeout` | duration | `30s` | no | Timeout of every HTTP request, such as `30s` or `1m`. Must be positive. |
+| `pageSize` | integer | `100` | no | Work items asked for per page of a listing with fields, from `1` to `5000`. Jira may serve fewer, depending on the fields read. Counts and other reads of ids alone always ask for 5,000. |
+| `maxConcurrency` | integer | `4` | no | Requests in flight at once, from `1` to `16`. It also bounds the projects read at once. |
+| `retry.maxAttempts` | integer | `5` | no | Attempts of a request Jira refuses for a burst rate limit, the first included, from `1` to `10`. |
+| `retry.maxWait` | duration | `60s` | no | Longest `Retry-After` the source waits for. A longer one stops the sync. `0s` stops it at the first `Retry-After`. |
+| `webhook.path` | string | `/jira/webhook` | no | HTTP path on which the webhook listener accepts deliveries. Must start with `/`. |
+| `webhook.secret` | secret | | in run mode | The secret configured on the Jira webhook, with which Jira signs every delivery. A sync runs without it. |
+| `webhook.recomputeDelay` | duration | `60s` | no | How long `run` waits after the first change of a project before recomputing its signals and hours, from `5s` to `15m`. |
 
-| Env Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `JIRA_URL` | Yes | _(empty)_ | The site URL, such as `https://example.atlassian.net`, with both authentication methods. It must use `https`, and must not include user information, a query or a fragment; plain `http` is accepted only for a loopback IP address, such as `http://127.0.0.1:8080` for a local test server. It builds the links to the site, and identifies the site in the Catalog: see [Items Are Identified by the Site URL](#items-are-identified-by-the-site-url). |
-| `JIRA_AUTH_METHOD` | No | `api-token` | `api-token` or `scoped-token`: see [Authentication](#authentication). |
-| `JIRA_EMAIL` | With `api-token` | _(empty)_ | The email of the account the API token belongs to. Required with `api-token`, refused with `scoped-token`. Never logged. |
-| `JIRA_CLOUD_ID` | With `scoped-token` | _(empty)_ | The cloud id of the site, a UUID: see [Finding the Cloud Id](#finding-the-cloud-id). Required with `scoped-token`, refused with `api-token`. |
-| `JIRA_TOKEN` | Yes | _(empty)_ | The API token of the account, never logged. |
-| `JIRA_PROJECT_KEYS` | Yes | _(empty)_ | Keys of the projects to read, such as `PROJ,OPS`: uppercase letters, digits and underscores, starting with a letter, each listed once. Or `*` alone, to read every project the account may browse: the scope is then decided by the _Browse projects_ permission of the account in Jira. `*` cannot be listed with keys, and an empty value is an error. |
-| `JIRA_DEFINITIONS` | No | _(empty)_ | JSON object of named JQL fragments, merged over the defaults: see [Definitions](#definitions). |
-| `JIRA_PRIORITIES` | No | `Highest,High,Medium,Low,Lowest` | The priorities of the site. A metric grouped by priority reports each of them, zero included. |
-| `JIRA_SLA_DAYS` | No | _(empty)_ | JSON object mapping a priority to the days a work item may stay open, at least `1`, such as `{"Highest": 2, "High": 7}`. Used by `openBugsOutOfSla`. |
-| `JIRA_ISSUES_JQL` | No | `issuetype = Story` | The work item query of the `issue` data type. |
-| `JIRA_ISSUES_FIELDS` | No | _(empty)_ | Fields read for every work item besides the fixed ones, by id or by name, for every `issue` mapping, internal or external, together with the fields it declares: see [Fields of a Work Item](#fields-of-a-work-item). |
-| `JIRA_HOURS_ENABLED` | No | `false` | Read the `worklogTotal` data type. |
-| `JIRA_HOURS_TIME_ZONE` | No | the time zone of the site | IANA time zone the months of the hours are cut in, such as `Europe/Rome`. Required with hours when the server information cannot be read, which may happen with `scoped-token`. |
-| `JIRA_HOURS_CLOSE_DAY` | No | `5` | Day of the next month, from `1` to `28`, after which the hours of a month are frozen. |
-| `JIRA_HOURS_CATEGORIES` | No | _(empty)_ | JSON object of hour categories: a name mapped to the JQL selecting its work items. See [Hours](#hours). |
-| `JIRA_WEBHOOK_PATH` | No | `/jira/webhook` | HTTP path on which the webhook listener accepts deliveries. Must start with `/`. |
-| `JIRA_WEBHOOK_SECRET` | **Webhook** | _(empty)_ | The secret configured on the Jira webhook, with which Jira signs every delivery. Required by `run` only: a sync runs without it. |
-| `JIRA_WEBHOOK_RECOMPUTE_DELAY` | No | `60s` | How long `run` waits after the first change of a project before recomputing its signals and hours, from `5s` to `15m`. |
-| `JIRA_HTTP_TIMEOUT` | No | `30s` | Timeout of every HTTP request, as a Go `time.Duration`. Must be positive. |
-| `JIRA_PAGE_SIZE` | No | `100` | Work items asked for per page of a listing with fields, from `1` to `5000`. Jira may serve fewer, depending on the fields read. Counts and other reads of ids alone always ask for 5,000. |
-| `JIRA_MAX_CONCURRENCY` | No | `4` | Requests in flight at once, from `1` to `16`. It also bounds the projects read at once. |
-| `JIRA_RETRY_MAX_ATTEMPTS` | No | `5` | Attempts of a request Jira refuses for a burst rate limit, the first included, from `1` to `10`. |
-| `JIRA_RETRY_MAX_WAIT` | No | `60s` | Longest `Retry-After` the source waits for. A longer one stops the sync. |
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
 
 The names of definitions start with a letter and hold only letters and digits. The names of
 metrics and hour categories start with a lowercase letter and hold only letters and digits, since
 they become keys of the items, such as `metrics.openBugs` and `categories.training`.
 
-A configuration of a site with a `Critical` priority, service levels for the two highest
-priorities and two hour categories, read with the scoped token of a service account:
+### Example
 
-```sh
-export JIRA_URL="https://example.atlassian.net"
-export JIRA_AUTH_METHOD="scoped-token"
-export JIRA_CLOUD_ID="00000000-0000-4000-8000-000000000001"
-export JIRA_TOKEN="my-scoped-api-token"
-export JIRA_PROJECT_KEYS="PROJ,OPS"
-export JIRA_DEFINITIONS='{"critical": "priority in (Highest, Critical)"}'
-export JIRA_PRIORITIES="Highest,Critical,High,Medium,Low"
-export JIRA_SLA_DAYS='{"Highest": 2, "Critical": 3, "High": 7}'
-export JIRA_ISSUES_JQL="issuetype in (Story, Epic)"
-export JIRA_ISSUES_FIELDS="Story Points"
-export JIRA_HOURS_ENABLED="true"
-export JIRA_HOURS_TIME_ZONE="Europe/Rome"
-export JIRA_HOURS_CATEGORIES='{"training": "labels = training", "support": "issuetype = Support"}'
-export JIRA_WEBHOOK_SECRET="my-webhook-secret"
+A document for a site with a `Critical` priority, service levels for the two highest priorities and
+two hour categories, read with the scoped token of a service account:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "jira",
+    "connection": {
+      "authMethod": "scoped-token",
+      "parameters": {
+        "base-url": "https://my-site.atlassian.net",
+        "cloud-id": "019f1cb8-0000-7000-8000-000000000001"
+      },
+      "secrets": {
+        "token": {"type": "file", "path": "/etc/ibdm/secrets/jira-token"}
+      }
+    },
+    "projectKeys": ["PROJ", "OPS"],
+    "definitions": {
+      "critical": "priority in (Highest, Critical)"
+    },
+    "priorities": ["Highest", "Critical", "High", "Medium", "Low"],
+    "slaDays": {"Highest": 2, "Critical": 3, "High": 7},
+    "issues": {
+      "jql": "issuetype in (Story, Epic)",
+      "fields": ["Story Points"]
+    },
+    "hours": {
+      "enabled": true,
+      "timeZone": "Europe/Rome",
+      "categories": {
+        "training": "labels = training",
+        "support": "issuetype = Support"
+      }
+    },
+    "webhook": {
+      "secret": {"type": "file", "path": "/etc/ibdm/secrets/jira-webhook-secret"}
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-jira",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
+
+With the `api-token` method, the `connection` block holds the email instead of the cloud id:
+
+```json
+{
+  "authMethod": "api-token",
+  "parameters": {"base-url": "https://my-site.atlassian.net"},
+  "secrets": {
+    "email": {"type": "file", "path": "/etc/ibdm/secrets/jira-email"},
+    "token": {"type": "file", "path": "/etc/ibdm/secrets/jira-token"}
+  }
+}
 ```
 
 ### Definitions
@@ -189,7 +233,7 @@ defaults describe a site with the default Jira schemes:
 | `critical` | `priority = Highest` |
 | `security` | `labels = security OR level is not EMPTY` |
 
-`JIRA_DEFINITIONS` replaces a default or adds a definition, such as `{"critical": "priority in
+`definitions` replaces a default or adds a definition, such as `{"critical": "priority in
 (Highest, Critical)"}` on a site with a `Critical` priority. A definition cannot itself use a
 placeholder. The quality and security signals of the internal mappings are written with these
 four names, so check them against the schemes of the site before the first sync: wrong
@@ -200,23 +244,23 @@ Every query is restricted to one project by its id, as Jira Cloud requires a bou
 
 ## Authentication
 
-The integration supports two authentication methods, chosen with `JIRA_AUTH_METHOD`:
+The integration supports two authentication methods, chosen with `connection.authMethod`:
 
 | Method | Token | Sent as | Requests go to |
 | --- | --- | --- | --- |
-| `api-token` (default) | an API token without scopes of a user account, with `JIRA_EMAIL` | HTTP basic authentication, the email and the token | the site URL, `JIRA_URL` + `/rest/api/2` |
-| `scoped-token` | a scoped API token, typically of a service account, with `JIRA_CLOUD_ID` | `Authorization: Bearer <token>` | the Atlassian API gateway, `https://api.atlassian.com/ex/jira/<cloud id>/rest/api/2` |
+| `api-token` | an API token without scopes of a user account, with `connection.secrets.email` | HTTP basic authentication, the email and the token | the site URL, `base-url` + `/rest/api/2` |
+| `scoped-token` | a scoped API token, typically of a service account, with `connection.parameters.cloud-id` | `Authorization: Bearer <token>` | the Atlassian API gateway, `https://api.atlassian.com/ex/jira/<cloud id>/rest/api/2` |
 
-With both methods `JIRA_URL` stays the site URL: it identifies the site in the Catalog and builds
+With both methods `base-url` stays the site URL: it identifies the site in the Catalog and builds
 the links to the work items, so switching method keeps the same items.
 
 - **`scoped-token`**, the recommended one: in Atlassian Administration, an organization
   administrator creates a service account, gives it access to Jira on the site and the permission
-  to browse the configured projects, or the projects to record with `JIRA_PROJECT_KEYS=*`, and creates an API token with scopes for it, choosing Jira
+  to browse the configured projects, or the projects to record with `"projectKeys": ["*"]`, and creates an API token with scopes for it, choosing Jira
   and the scope `read:jira-work`. A service account accepts only scoped tokens, which work only
   through the API gateway.
 - **`api-token`**: signed in as the account, open the security settings of the Atlassian account
-  and create an API token. Set `JIRA_EMAIL` to the email of that account.
+  and create an API token. Set `connection.secrets.email` to the email of that account.
 
 `read:jira-work` covers every request below; no other scope is needed. A token is valid for up to
 one year, as chosen when it is created.
@@ -227,7 +271,7 @@ The integration only reads, and sends these requests, relative to the API root o
 | --- | --- |
 | `GET /serverInfo` | the connection check: deployment type and time zone of the site |
 | `GET /field` | the connection check, and the ids and names of the fields a mapping asks for |
-| `GET /project/search` | the configured projects, 50 keys per request, with every status, expanded with their description, lead and URL; with `JIRA_PROJECT_KEYS=*`, every visible project, 50 per page, with every status, or without the status filter when Jira refuses it; in `run`, the project of an event |
+| `GET /project/search` | the configured projects, 50 keys per request, with every status, expanded with their description, lead and URL; with `"projectKeys": ["*"]`, every visible project, 50 per page, with every status, or without the status filter when Jira refuses it; in `run`, the project of an event |
 | `GET /project/{key}` | the configured projects one by one, when Jira refuses the status filter of the project search |
 | `GET /project/{key}/component` | the components, page by page |
 | `POST /jql/parse` | the validation of the queries, up to 50 per request |
@@ -242,12 +286,12 @@ Every request is built from the API root: the URLs in the Jira responses are nev
 The cloud id identifies the site on the API gateway. It is the UUID that
 `https://<site>.atlassian.net/_edge/tenant_info` returns as `cloudId`, and it also appears in the
 addresses of Atlassian Administration for the site. `ibdm` does not look it up: set it in
-`JIRA_CLOUD_ID`.
+`connection.parameters.cloud-id`.
 
 ### Rate Limiting
 
-At most `JIRA_MAX_CONCURRENCY` requests are in flight at once. A request refused for rate limiting,
-a `429`, or a `503` with a `Retry-After` header, is retried up to `JIRA_RETRY_MAX_ATTEMPTS`
+At most `maxConcurrency` requests are in flight at once. A request refused for rate limiting,
+a `429`, or a `503` with a `Retry-After` header, is retried up to `retry.maxAttempts`
 attempts, waiting for the `Retry-After` Jira asks for, or else for a backoff of 2 seconds doubling
 up to 30 seconds. Every `429` is logged at Info level with its `RateLimit-Reason`.
 
@@ -255,7 +299,7 @@ Jira Cloud limits bursts of requests, and may also limit a quota of requests ove
 window: a `429` whose `RateLimit-Reason` names an exhausted quota, `jira-quota-global-based` or
 `jira-quota-tenant-based`, is not retried and stops the sync at once, since a quota resets only at
 the end of its window. Every other reason is retried. A `Retry-After` longer than
-`JIRA_RETRY_MAX_WAIT` stops the sync too: see [Error Handling](#error-handling). See the
+`retry.maxWait` stops the sync too: see [Error Handling](#error-handling). See the
 [rate limiting of Jira Cloud] for the limits of the site.
 
 ## Setting Up the Jira Webhook
@@ -263,15 +307,15 @@ the end of its window. Every other reason is retried. A `Retry-After` longer tha
 In Jira, an administrator with the _Administer Jira_ permission opens
 _Settings → System → Advanced → WebHooks_ and creates a webhook with:
 
-- **URL** — where `ibdm` is published, plus `JIRA_WEBHOOK_PATH`.
-- **Secret** — the same value as `JIRA_WEBHOOK_SECRET`. Jira does not show the secret again
+- **URL** — where `ibdm` is published, plus `webhook.path`.
+- **Secret** — the same value as `webhook.secret`. Jira does not show the secret again
   once saved: keep it in the secret store.
 - **Events** — project created, updated, archived, restored from the archive, moved to the
   recycle bin, restored from the recycle bin and deleted; issue created, updated and deleted;
   worklog created, updated and deleted.
 - **JQL** — optionally a filter on the configured projects, such as `project in (PROJ, OPS)` for
-  `JIRA_PROJECT_KEYS=PROJ,OPS`, so that Jira sends fewer deliveries. `ibdm` does not rely on it:
-  it ignores every event of a project outside `JIRA_PROJECT_KEYS`. With `JIRA_PROJECT_KEYS=*`,
+  `"projectKeys": ["PROJ", "OPS"]`, so that Jira sends fewer deliveries. `ibdm` does not rely on it:
+  it ignores every event of a project outside `projectKeys`. With `"projectKeys": ["*"]`,
   leave it empty, or set it to the projects you want deliveries for: `ibdm` handles the events of
   every project, and reads again each project or work item they name, which succeeds only for
   what the account may browse.
@@ -304,8 +348,8 @@ repairs everything but deletes.
 | `issueAggregate` | ✅ | ✅ | none: see [Work Item Aggregations](#work-item-aggregations) |
 | `worklogTotal` | ✅, with hours enabled | ✅, with hours enabled | `worklogtotals` |
 
-Every data type carries a `site` key shaped as `{key, url}`: `url` is `JIRA_URL` without its
-trailing slash, and `key` is `JIRA_URL` normalised as described in
+Every data type carries a `site` key shaped as `{key, url}`: `url` is `base-url` without its
+trailing slash, and `key` is `base-url` normalised as described in
 [Items Are Identified by the Site URL](#items-are-identified-by-the-site-url). Every data type
 but `project` carries the project reference `project` as `{id, key}`. Ids are strings, and times
 are RFC 3339 strings in UTC.
@@ -355,19 +399,19 @@ fields the mapping asks for by id, and `fieldsByName` the same fields by name.
 
 | `extra` key | Value |
 | --- | --- |
-| `jql` | the work item query, instead of `JIRA_ISSUES_JQL` |
-| `fields` | the fields to read, in addition to `JIRA_ISSUES_FIELDS` |
+| `jql` | the work item query, instead of `issues.jql` |
+| `fields` | the fields to read, in addition to `issues.fields` |
 
 #### Fields of a Work Item
 
-The fields of an `issue` mapping are those of `JIRA_ISSUES_FIELDS` together with those it
-declares in `fields`, each read once: the variable adds fields to every `issue` mapping, the
+The fields of an `issue` mapping are those of `issues.fields` together with those it
+declares in `fields`, each read once: `issues.fields` adds fields to every `issue` mapping, the
 internal `issues` included, without writing a mapping. A mapping may ask for any field the field
 list of the site describes, system or custom: the description, the assignee, a user
 picker, a text field, a Jira Service Management field. A field is named by its id, such as
 `customfield_10010`, or by its name, such as `Story Points`. A field the site does not describe
 makes the mapping invalid, and so does a name that two fields of the site share: name the field
-by its id. An invalid entry of `JIRA_ISSUES_FIELDS` makes every `issue` mapping invalid. `fieldsByName` leaves out the fields
+by its id. An invalid entry of `issues.fields` makes every `issue` mapping invalid. `fieldsByName` leaves out the fields
 whose name another field of the site also carries.
 
 The value of a field is passed on as Jira returns it, without any change: a person is the whole
@@ -441,19 +485,19 @@ Each metric is an object with:
 | --- | --- | --- |
 | `count` | — | the number of work items |
 | `countInWindow` | `field` (`created` or `resolved`) and `days` | the number of work items created, or resolved, in the last `days` days |
-| `countOlderThan` | `days`, or, grouped by priority, none: the service level of each priority in `JIRA_SLA_DAYS` | the number of work items created more than the threshold ago |
+| `countOlderThan` | `days`, or, grouped by priority, none: the service level of each priority in `slaDays` | the number of work items created more than the threshold ago |
 | `oldest` | — | `{key, created, ageDays}` of the work item created first, or `null` when none matches |
 | `averageResolutionDays` | `days` | the average days from creation to resolution of the work items resolved in the last `days` days, one decimal, or `null` when none |
 | `lastUpdated` | — | the time of the last update, or `null` when none matches |
 
-A grouped metric is `{total, groups}`. Grouped by priority, every priority of `JIRA_PRIORITIES` is
+A grouped metric is `{total, groups}`. Grouped by priority, every priority of `priorities` is
 reported, zero included. Groups use the names of priorities, statuses, issue types and
 components, the key of the status category, the label, and the key of the parent or of the epic.
 A work item without a value is counted under `(none)`, and the groups beyond `maxGroups` together
 under `(other)`, with a warning. A work item with several components or labels counts once in
 each of their groups, and once in `total`.
 
-A `countOlderThan` by service level is `null` when `JIRA_SLA_DAYS` is empty; the priorities
+A `countOlderThan` by service level is `null` when `slaDays` is empty; the priorities
 without a service level are `null` in `groups`, and `total` sums the others. Ages are counted from
 `computedAt`, in whole days.
 
@@ -462,7 +506,7 @@ The internal mappings declare these metrics:
 | Mapping | Metric | Definition |
 | --- | --- | --- |
 | `qualitysignals` | `openBugs` | `count` of `${bug} AND ${open}`, by priority |
-| `qualitysignals` | `openBugsOutOfSla` | `countOlderThan` of `${bug} AND ${open}`, by priority, against `JIRA_SLA_DAYS` |
+| `qualitysignals` | `openBugsOutOfSla` | `countOlderThan` of `${bug} AND ${open}`, by priority, against `slaDays` |
 | `qualitysignals` | `oldestOpenCriticalBug` | `oldest` of `${bug} AND ${open} AND ${critical}` |
 | `securitysignals` | `openSecurityIssues` | `count` of `${security} AND ${open}`, by priority |
 
@@ -477,15 +521,15 @@ counts them. The metrics of an item that share a query share its reads.
 
 | `extra` key | Value |
 | --- | --- |
-| `categories` | the hour categories, instead of `JIRA_HOURS_CATEGORIES`, as a map of names to JQL |
+| `categories` | the hour categories, instead of `hours.categories`, as a map of names to JQL |
 
 ## Hours
 
-Hours are read only with `JIRA_HOURS_ENABLED=true`. For every live project and every open month,
+Hours are read only with `"hours": {"enabled": true}`. For every live project and every open month,
 the item holds the time logged on the work items of the project by worklogs started in that month.
 
-- **Months.** The months are cut in `JIRA_HOURS_TIME_ZONE`, or in the time zone of the site. The
-  open months are the current month and, up to day `JIRA_HOURS_CLOSE_DAY` of the current month,
+- **Months.** The months are cut in `hours.timeZone`, or in the time zone of the site. The
+  open months are the current month and, up to day `hours.closeDay` of the current month,
   the previous one. After that day the previous month is frozen: it is never read again, and its
   item keeps its last value. `freezeDate` is that day.
 - **Work items.** The work items of a month are those with a worklog dated in the month, a day
@@ -520,8 +564,8 @@ information: see [Restricted Data](#restricted-data).
 | `jira:issue_deleted` | deletes the work item from every `issue` mapping; then asks for a recompute of the project |
 | `worklog_created`, `worklog_updated`, `worklog_deleted` | asks for a recompute of the hours of the month the worklog started in; a worklog of a frozen month changes nothing |
 
-Every other event is ignored, and so is every event of a project outside `JIRA_PROJECT_KEYS`.
-With `JIRA_PROJECT_KEYS=*` no project is outside: the events of every project are handled as
+Every other event is ignored, and so is every event of a project outside `projectKeys`.
+With `"projectKeys": ["*"]` no project is outside: the events of every project are handled as
 those of a configured project, `project_created` included, which writes the new project.
 
 - **The query match.** Whether the query of a mapping still selects a work item is asked of the
@@ -534,7 +578,7 @@ those of a configured project, `project_created` included, which writes the new 
   is written with its new project, and its relationship moves with it. Only the new project is
   recomputed: the signals and hours of the old one are corrected by its next change or by a sync.
 - **Recomputes.** The recomputes are gathered per project: the first change starts
-  `JIRA_WEBHOOK_RECOMPUTE_DELAY`, the changes of the same project that arrive before it ends join
+  `webhook.recomputeDelay`, the changes of the same project that arrive before it ends join
   it, and the signals and hours of the project are then recomputed once, with the same
   computation as a sync. The delay also gives the search index of the site time to catch up. When
   `ibdm` stops, the recomputes still waiting are dropped: see [Stopping](#stopping).
@@ -545,7 +589,7 @@ When `ibdm run` receives `SIGTERM` or `SIGINT`, the deliveries already received,
 before the server stops listening, are handled in full: their work items and projects are read and
 written within the grace period. A recompute already running finishes within the grace period too.
 
-The recomputes still waiting for `JIRA_WEBHOOK_RECOMPUTE_DELAY` are dropped, and so is a recompute
+The recomputes still waiting for `webhook.recomputeDelay` are dropped, and so is a recompute
 asked for by a delivery handled after the signal: the signals and hours of those projects keep
 their values until the next change in the project or the next sync. Projects and work items are not
 affected. The number of projects whose recompute was dropped is logged at Warn level with the
@@ -556,14 +600,14 @@ See [Stopping `ibdm`](../explanation/30_stopping-ibdm.md) for the grace period a
 ## Sync
 
 Sync first reads the configured projects with the project search, asking for every status. With
-`JIRA_PROJECT_KEYS=*`, it reads every project the account may browse instead: the project search
+`"projectKeys": ["*"]`, it reads every project the account may browse instead: the project search
 runs without keys, asking for every status, 50 projects per page, and follows the pages until
 Jira reports the last one or serves an empty one; the start logs
 `the scope is every visible project: every project the account may browse is read` at Info level.
 A project listed in no page, because the account cannot see it, is not read and is not an error.
 Then,
 for each live project, it reads the requested data types in a fixed order: components, work items,
-signals, hours. At most `JIRA_MAX_CONCURRENCY` projects are read
+signals, hours. At most `maxConcurrency` projects are read
 at once.
 
 Before reading any project, every distinct query of the mappings and of the configuration is
@@ -581,7 +625,7 @@ depends on the read:
 
 - a configured project the project search does not return, deleted for good or not visible to
   the account, is skipped and reported;
-- with `JIRA_PROJECT_KEYS=*`, a page of the project search that cannot be read ends the listing
+- with `"projectKeys": ["*"]`, a page of the project search that cannot be read ends the listing
   and is reported: the projects of the earlier pages are read;
 - a failing part of a project, such as its components, its work items or one signals item, skips
   that part only, and the next part runs;
@@ -601,16 +645,16 @@ Three failures stop the work at once:
 - the connection check, when the site is not Jira Cloud, the credentials are refused, or the field
   list cannot be read: nothing is read without it;
 - the hours without a time zone, when the server information cannot be read and
-  `JIRA_HOURS_TIME_ZONE` is not set;
-- a `Retry-After` longer than `JIRA_RETRY_MAX_WAIT`, or a `429` naming an exhausted quota: the
+  `hours.timeZone` is not set;
+- a `Retry-After` longer than `retry.maxWait`, or a `429` naming an exhausted quota: the
   sync stops, the items already written stay, and the failures collected so far are reported with
   it.
 
-A request that exceeds `JIRA_HTTP_TIMEOUT` counts as a failure.
+A request that exceeds `httpTimeout` counts as a failure.
 
 In `run`, the queries are validated once, when the webhook starts, and the same three failures
 keep it from starting. So does a validation request that fails without Jira judging the queries:
-no answer within `JIRA_HTTP_TIMEOUT`, an error status other than `400` once the retries are spent,
+no answer within `httpTimeout`, an error status other than `400` once the retries are spent,
 or an answer that cannot be decoded or misses a query. `ibdm run` exits with an error naming the
 cause, never a query, and validates the queries again when it is started again.
 A query Jira reports as invalid, or a validation request Jira refuses with a `400`, skips the
@@ -628,7 +672,7 @@ and warnings Jira reports about a query: only their number is logged.
 ## Items Are Identified by the Site URL
 
 The Jira ids are unique only within one site. The internal mappings combine them with the site
-key, derived from `JIRA_URL` whatever the authentication method:
+key, derived from `base-url` whatever the authentication method:
 
 - the scheme is dropped;
 - the host is lowercased;
@@ -655,9 +699,9 @@ relationship type URNs: every item has one project, so a work item moved to anot
 its relationship, which then points at the new project, and a delete removes it even when the event
 does not name the project.
 
-Changing `JIRA_URL` to an address with a different key, such as the new URL of a renamed site,
+Changing `base-url` to an address with a different key, such as the new URL of a renamed site,
 creates a new set of items, and the old ones stay in the Catalog. Switching between `api-token` and
-`scoped-token` with the same `JIRA_URL` keeps the same items.
+`scoped-token` with the same `base-url` keeps the same items.
 
 ## Internal Mappings
 
@@ -672,7 +716,7 @@ Type Definition of the same name in the `jira.mia-platform.eu` group:
   of the work item. It reads `issue.summary` into `summary`, `null` when Jira returns none: the
   summary is free text written by people, and is the only one the internal mappings read. It
   declares no `fields`: its items hold in `fields` and `fieldsByName` only those of
-  `JIRA_ISSUES_FIELDS`.
+  `issues.fields`.
 - `qualitysignals` — maps the quality signals of each project to an item of
   `qualitysignals.jira.mia-platform.eu`, titled `<project key> quality signals`.
 - `securitysignals` — maps the security signals of each project to an item of
@@ -687,10 +731,11 @@ The `spec` of every item holds `site` and the values of its data type as describ
 [Supported Data Types](#supported-data-types), but `raw`; the items other than projects also hold
 `project`.
 
-For local development and debugging, add the `--local-output` flag to send results to stdout:
+For local development and debugging, write the items to the standard output instead of the
+Catalog, by replacing the destination of the document:
 
 ```sh
-ibdm sync jira --include-internal-mappings=all --local-output
+jq '.destination = {"type": "stdout"}' ./config.json | ibdm sync --config -
 ```
 
 ### Work Item Aggregations
@@ -735,10 +780,13 @@ mappings:
       typeRef: "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
 ```
 
-Pass it with `--mapping-file`, next to the internal mappings:
+Add it to `mappings.files`, next to the internal mappings:
 
-```sh
-ibdm sync jira --include-internal-mappings=all --mapping-file ./jira-breakdowns.yaml
+```json
+{
+  "files": ["/etc/ibdm/mappings/jira-breakdowns.yaml"],
+  "include": ["all"]
+}
 ```
 
 `groupBy: epic` groups the work items by the epic their parent is, as `epic` is described in
@@ -751,11 +799,11 @@ The Catalog restricts read access per item type, so information that only some p
 such as the hours, or the security signals where they are sensitive, is written to a separate
 tenant with restricted access, by a second `ibdm` instance:
 
-- the main instance runs with `JIRA_HOURS_ENABLED=false` and leaves out the restricted mappings,
-  for example with `--include-internal-mappings=all --exclude-internal-mappings=worklogtotals`;
+- the main instance runs with `hours.enabled` `false` and leaves out the restricted mappings,
+  for example with `"mappings": {"include": ["all"], "exclude": ["worklogtotals"]}`;
 - the second instance writes to the restricted tenant, enables the hours and selects only the
   mappings it needs plus `projects`, so that the `part-of` relationships resolve in that tenant:
-  `--include-internal-mappings=projects,worklogtotals`;
+  `"mappings": {"include": ["projects", "worklogtotals"]}`;
 - in `run`, each instance has its own webhook registered in Jira, with its own secret.
 
 ## Relationships to Other Integrations
@@ -850,13 +898,13 @@ A worklog read asks Jira only for the worklogs started in the open months, so a 
 item that collects time for years, such as a catch-all for meetings or training, does not make
 the response grow with its history.
 
-With `JIRA_PROJECT_KEYS=*`, the cost grows with every project the account may browse, archived
+With `"projectKeys": ["*"]`, the cost grows with every project the account may browse, archived
 projects and those in the recycle bin included in the listing, although nothing else is read for
 them. A new project in Jira adds its requests to the next sync without any change to the
 configuration: keep the _Browse projects_ permission of the account to the projects to record.
 
 Jira Cloud limits the bursts of requests of a site, with lower limits on free plans than on paid
-ones: see the [rate limiting of Jira Cloud]. `JIRA_MAX_CONCURRENCY` keeps the integration well
+ones: see the [rate limiting of Jira Cloud]. `maxConcurrency` keeps the integration well
 below them by default; raise it only as far as the limits of the site allow, keeping in mind the
 other integrations of the site. A daily sync fits most sites, while an hourly sync with hours
 enabled usually does not: keep the hours on a separate, less frequent schedule when they are the
@@ -875,10 +923,10 @@ bulk of the requests.
   applied.
 - **The project status filter is experimental.** Jira documents the status filter of the project
   search as experimental. If Jira refuses it, the source logs a warning and reads the configured
-  projects one by one, one request per project. With `JIRA_PROJECT_KEYS=*`, it runs the search again
+  projects one by one, one request per project. With `"projectKeys": ["*"]`, it runs the search again
   without the filter, which returns the live projects only: archived projects and those in the
   recycle bin are not seen in that run, and the warning says so.
-- **A project the account stops seeing keeps its items.** With `JIRA_PROJECT_KEYS=*`, a project
+- **A project the account stops seeing keeps its items.** With `"projectKeys": ["*"]`, a project
   that leaves the scope, because the account loses the _Browse projects_ permission on it, is no
   longer read, and since a sync never deletes, its items stay in the Catalog with their last
   values.
@@ -892,7 +940,7 @@ bulk of the requests.
   looks for only among the latest 1,000 worklogs of a work item, can be missed.
 - **Frozen months ignore late corrections.** A worklog added to or changed in a frozen month does
   not change its item.
-- **Identity follows `JIRA_URL`**, as described in
+- **Identity follows `base-url`**, as described in
   [Items Are Identified by the Site URL](#items-are-identified-by-the-site-url).
 
 [Jira Cloud]: https://www.atlassian.com/software/jira

@@ -86,7 +86,7 @@ func TestStartEventStream_CancelledWithUnreadChannel(t *testing.T) {
 	defer cancel()
 
 	typeToStream := map[string]source.MappingExtras{bucketType: nil}
-	config := pubSubConfig{
+	config := pubSubSettings{
 		ProjectID:      "test-project",
 		SubscriptionID: "subscription-id",
 	}

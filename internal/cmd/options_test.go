@@ -4,112 +4,126 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
 	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	fakedestination "github.com/mia-platform/ibdm/internal/destination/fake"
+	"github.com/mia-platform/ibdm/internal/runconfig"
+	"github.com/mia-platform/ibdm/internal/server"
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
-func TestExecuteEventStream(t *testing.T) {
+// includeAll is a mappings block selecting every internal mapping.
+func includeAll() runconfig.Mappings {
+	return runconfig.Mappings{Include: &[]string{allMappingsSelector}}
+}
+
+// testOptions returns options running the fake source with every internal mapping of
+// testInternalMappings, writing to a fake destination.
+func testOptions(t *testing.T) *options {
+	t.Helper()
+
+	return &options{
+		integrationName:  "fake",
+		mappings:         includeAll(),
+		destination:      fakedestination.NewFakeDestination(t),
+		serverConfig:     server.DefaultConfig(),
+		newSource:        testNewSource(t),
+		internalMappings: testInternalMappings(t),
+	}
+}
+
+func TestExecute(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		options       *options
+		change        func(*options)
 		expectedError error
 	}{
-		"run without errors": {
-			options: &options{
-				integrationName:  "fake",
-				selection:        internalSelection{include: []string{"all"}, includeSet: true},
-				internalMappings: testInternalMappings(t),
-				sourceGetter:     testSourceGetter(t),
-			},
-		},
-		"return error if sourcegetter fails": {
-			options: &options{
-				integrationName:  "fake",
-				selection:        internalSelection{include: []string{"all"}, includeSet: true},
-				internalMappings: testInternalMappings(t),
-				sourceGetter: func(string) (any, error) {
+		"run without errors": {},
+		"return error if the source cannot be built": {
+			change: func(o *options) {
+				o.newSource = func(context.Context) (any, error) {
 					return nil, assert.AnError
-				},
+				}
 			},
 			expectedError: assert.AnError,
 		},
 		"reading mappers fails": {
-			options: &options{
-				integrationName:  "fake",
-				selection:        internalSelection{include: []string{"all"}, includeSet: true},
-				internalMappings: testInternalMappings(t),
-				mappingPaths: []string{
-					"non-existing-file.yaml",
-				},
-				sourceGetter: testSourceGetter(t),
+			change: func(o *options) {
+				o.mappings.Files = []string{"non-existing-file.yaml"}
 			},
 			expectedError: syscall.ENOENT,
 		},
 	}
 
 	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
+		t.Run("sync: "+name, func(t *testing.T) {
 			t.Parallel()
 
-			err := tc.options.executeEventStream(t.Context())
-			assert.ErrorIs(t, err, tc.expectedError)
+			opts := testOptions(t)
+			if tc.change != nil {
+				tc.change(opts)
+			}
+			assert.ErrorIs(t, opts.executeSync(t.Context()), tc.expectedError)
+		})
+
+		t.Run("run: "+name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := testOptions(t)
+			opts.serverConfig.Host = "127.0.0.1"
+			opts.serverConfig.Port = 0
+			if tc.change != nil {
+				tc.change(opts)
+			}
+			assert.ErrorIs(t, opts.executeEventStream(t.Context()), tc.expectedError)
 		})
 	}
 }
 
-func TestExecuteSync(t *testing.T) {
+func TestExecuteWithoutMappingsBuildsNoSource(t *testing.T) {
 	t.Parallel()
 
-	testCases := map[string]struct {
-		options       *options
-		expectedError error
-	}{
-		"run without errors": {
-			options: &options{
-				integrationName:  "fake",
-				selection:        internalSelection{include: []string{"all"}, includeSet: true},
-				internalMappings: testInternalMappings(t),
-				sourceGetter:     testSourceGetter(t),
-			},
-		},
-		"return error if sourcegetter fails": {
-			options: &options{
-				integrationName:  "fake",
-				selection:        internalSelection{include: []string{"all"}, includeSet: true},
-				internalMappings: testInternalMappings(t),
-				sourceGetter: func(string) (any, error) {
-					return nil, assert.AnError
-				},
-			},
-			expectedError: assert.AnError,
-		},
-		"reading mappers fails": {
-			options: &options{
-				integrationName:  "fake",
-				selection:        internalSelection{include: []string{"all"}, includeSet: true},
-				internalMappings: testInternalMappings(t),
-				mappingPaths: []string{
-					"non-existing-file.yaml",
-				},
-				sourceGetter: testSourceGetter(t),
-			},
-			expectedError: syscall.ENOENT,
-		},
+	opts := testOptions(t)
+	opts.mappings = runconfig.Mappings{}
+	opts.newSource = func(context.Context) (any, error) {
+		require.FailNow(t, "the source must not be built")
+		return nil, nil
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			destination := fakedestination.NewFakeDestination(t)
-			tc.options.destination = destination
+	require.NoError(t, opts.executeSync(t.Context()))
+	require.NoError(t, opts.executeEventStream(t.Context()))
+}
 
-			err := tc.options.executeSync(t.Context())
-			assert.ErrorIs(t, err, tc.expectedError)
-		})
+// TestServerConfigurationUsedOnlyByEventStreams checks that the server configuration is used when
+// an event stream starts, and is ignored by a sync.
+func TestServerConfigurationUsedOnlyByEventStreams(t *testing.T) {
+	t.Parallel()
+
+	newOptions := func() *options {
+		opts := testOptions(t)
+		opts.serverConfig.Port = 655350
+		return opts
 	}
+
+	assert.ErrorIs(t, newOptions().executeEventStream(t.Context()), settings.ErrInvalidSetting)
+	assert.NoError(t, newOptions().executeSync(t.Context()))
+}
+
+func TestNewDestination(t *testing.T) {
+	t.Parallel()
+
+	stdout := new(bytes.Buffer)
+	sender, err := newDestination(stdout, runconfig.Destination{Type: runconfig.DestinationTypeStdout})
+	require.NoError(t, err)
+	require.NotNil(t, sender)
+
+	_, err = newDestination(stdout, runconfig.Destination{Type: "queue"})
+	require.ErrorIs(t, err, errUnknownDestination)
 }

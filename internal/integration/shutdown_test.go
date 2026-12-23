@@ -34,7 +34,7 @@ func TestSyncInterruptedBySIGTERM(t *testing.T) {
 	heldPage := route{Method: http.MethodGet, Path: githubReposPath, Query: map[string]string{"type": "all", "page": "2"}, gate: secondPage}
 	upstream := newFakeUpstream(t, slices.Insert(loadRoutes(t, githubUpstreamDir), 0, heldPage), githubAPIVersionHeader)
 	catalog := newFakeCatalog(t)
-	proc := launchIBDM(t, githubEnv(upstream, catalog), "sync", "github", "--include-internal-mappings=repositories")
+	proc := launchIBDM(t, githubConfig(upstream, catalog).withMappings(include("repositories")), "sync")
 
 	secondPage.waitArrived(t, commandTimeout)
 	proc.signal(t, syscall.SIGTERM)
@@ -58,7 +58,7 @@ func TestWebhookDrainsOnSIGTERM(t *testing.T) {
 	upstream := newFakeUpstream(t, loadRoutes(t, githubUpstreamDir), githubAPIVersionHeader)
 	catalog := newFakeCatalog(t)
 	held := catalog.hold(t)
-	proc := startIBDM(t, githubEnv(upstream, catalog), "run", "github", "--include-internal-mappings=repositories")
+	proc := startIBDM(t, githubConfig(upstream, catalog).withMappings(include("repositories")))
 
 	body := webhookPayload(t, "github", "repository-created.json")
 	header := http.Header{githubEventHeader: {"repository"}, githubSignatureKey: {githubSignature(body, webhookSecret)}}
@@ -99,7 +99,7 @@ func TestSecondSignalKillsAtOnce(t *testing.T) {
 	upstream := newFakeUpstream(t, loadRoutes(t, githubUpstreamDir), githubAPIVersionHeader)
 	catalog := newFakeCatalog(t)
 	held := catalog.hold(t)
-	proc := launchIBDM(t, githubEnv(upstream, catalog), "sync", "github", "--include-internal-mappings=repositories")
+	proc := launchIBDM(t, githubConfig(upstream, catalog).withMappings(include("repositories")), "sync")
 
 	held.waitArrived(t, commandTimeout)
 	proc.signal(t, os.Interrupt)

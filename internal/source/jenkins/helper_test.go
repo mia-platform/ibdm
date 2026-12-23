@@ -166,3 +166,5 @@ func withRoutes(base, overrides map[string]fakeResponse) map[string]fakeResponse
 	maps.Copy(out, overrides)
 	return out
 }
+
+var allTypes = []string{instanceType, folderType, multibranchType, workflowType, sharedLibraryType, credentialType, pluginType}

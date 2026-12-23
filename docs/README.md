@@ -2,6 +2,7 @@
 
 ## How To Guides
 
+- [How to Upgrade to v1.0.0](./how-to/005_upgrading-to-v1.0.0.md)
 - [How to Install `ibdm`](./how-to/010_installation.md)
 - [How to Use Internal and External Mappings](./how-to/015_internal-and-external-mappings.md)
 - [How to Configure a Destination](./how-to/020_destinations.md)
@@ -29,3 +30,4 @@
 
 - [Mapping Fields and Functions](./reference/10_mappings.md)
 - [Internal Mappings](./reference/20_internal-mappings.md)
+- [Configuration Document](./reference/30_configuration.md)

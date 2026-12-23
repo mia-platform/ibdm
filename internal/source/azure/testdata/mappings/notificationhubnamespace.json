@@ -1,0 +1,16 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.NotificationHubs/namespaces/my-hub-namespace",
+  "name": "my-hub-namespace",
+  "type": "microsoft.notificationhubs/namespaces",
+  "location": "westeurope",
+  "properties": {
+    "createdAt": "2025-04-01T08:00:00.000Z",
+    "critical": false,
+    "enabled": true,
+    "provisioningState": "Succeeded",
+    "serviceBusEndpoint": "https://my-hub-namespace.servicebus.windows.net:443/",
+    "status": "Active",
+    "updatedAt": "2025-04-02T08:00:00.000Z"
+  },
+  "tags": {"team": "my-team"}
+}

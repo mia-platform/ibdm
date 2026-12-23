@@ -1,0 +1,14 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Web/sites/my-function",
+  "name": "my-function",
+  "type": "microsoft.web/sites",
+  "kind": "functionapp,linux",
+  "location": "westeurope",
+  "properties": {
+    "state": "Stopped",
+    "enabled": false,
+    "availabilityState": "Limited",
+    "defaultHostName": "my-function.azurewebsites.net",
+    "serverFarmId": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Web/serverfarms/my-plan"
+  }
+}

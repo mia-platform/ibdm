@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -36,18 +37,25 @@ type Source struct {
 	syncLock sync.Mutex
 }
 
-// NewSource constructs a Source by reading its configuration from environment variables and
-// initialising the underlying HTTP client. It returns ErrJenkinsSource if the configuration is
-// missing or invalid.
-func NewSource() (*Source, error) {
-	cfg, err := loadConfigFromEnv()
-	if err != nil {
+// NewSource constructs a Source from cfg, which it validates first (see Config.Validate). The
+// secrets of cfg must be resolved. It returns ErrJenkinsSource if the configuration is invalid.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
 		return nil, handleErr(err)
 	}
 
-	controller, err := newControllerRef(cfg.URL)
+	src, err := newSource(cfg.resolve())
 	if err != nil {
 		return nil, handleErr(err)
+	}
+	return src, nil
+}
+
+// newSource constructs a Source from validated settings.
+func newSource(cfg sourceSettings) (*Source, error) {
+	controller, err := newControllerRef(cfg.URL)
+	if err != nil {
+		return nil, err
 	}
 
 	return &Source{

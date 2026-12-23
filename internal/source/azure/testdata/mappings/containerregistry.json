@@ -1,0 +1,28 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.ContainerRegistry/registries/registry001",
+  "name": "registry001",
+  "type": "microsoft.containerregistry/registries",
+  "location": "westeurope",
+  "properties": {
+    "adminUserEnabled": false,
+    "anonymousPullEnabled": false,
+    "creationDate": "2025-03-01T10:00:00.1234567Z",
+    "dataEndpointEnabled": true,
+    "dataEndpointHostNames": ["registry001.westeurope.data.azurecr.io"],
+    "encryption": {"status": "disabled"},
+    "loginServer": "registry001.azurecr.io",
+    "networkRuleBypassAllowedForTasks": false,
+    "networkRuleBypassOptions": "AzureServices",
+    "policies": {
+      "azureADAuthenticationAsArmPolicy": {"status": "enabled"},
+      "exportPolicy": {"status": "enabled"},
+      "quarantinePolicy": {"status": "disabled"},
+      "retentionPolicy": {"days": 7, "status": "enabled"},
+      "softDeletePolicy": {"retentionDays": 30, "status": "disabled"}
+    },
+    "provisioningState": "Succeeded",
+    "publicNetworkAccess": "Enabled",
+    "zoneRedundancy": "Disabled"
+  },
+  "tags": {"team": "my-team"}
+}

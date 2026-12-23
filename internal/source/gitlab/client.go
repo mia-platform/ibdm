@@ -27,9 +27,9 @@ const (
 	defaultTimeout = 30 * time.Second
 )
 
-// gitLabClient wraps the HTTP client and source configuration for GitLab API requests.
+// gitLabClient wraps the HTTP client and the API settings for GitLab API requests.
 type gitLabClient struct {
-	config sourceConfig
+	config apiSettings
 	http   *http.Client
 }
 

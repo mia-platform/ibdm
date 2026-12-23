@@ -104,7 +104,7 @@ func refuseReservedDomains(source string, external []*config.MappingConfig, inte
 
 		fix := "publish it to your own domain instead"
 		if slices.Contains(internalNames, mapping.Name) {
-			fix = fmt.Sprintf("use --%s=%s to load the internal mapping instead", includeInternalMappingsFlagName, mapping.Name)
+			fix = fmt.Sprintf("add %q to %s to load the internal mapping instead", mapping.Name, mappingsIncludePath)
 		}
 		return fmt.Errorf("%w %s in %q: its apiVersion %q is written by the internal mappings of %s only, %s",
 			errReservedDomain, domain, mapping.Path(), mapping.APIVersion, source, fix)
@@ -162,8 +162,8 @@ func checkSharedItemTypes(log logger.Logger, configs []*config.MappingConfig, al
 	}
 
 	if len(shared) > 0 {
-		return fmt.Errorf("%w, and their items may overwrite each other when their identifiers overlap: %s: pass --%s to start anyway",
-			errSharedItemTypes, strings.Join(shared, "; "), allowSharedItemTypesFlagName)
+		return fmt.Errorf("%w, and their items may overwrite each other when their identifiers overlap: %s: set %s to true to start anyway",
+			errSharedItemTypes, strings.Join(shared, "; "), mappingsAllowSharedPath)
 	}
 	return nil
 }

@@ -26,25 +26,24 @@ func newTestSource(t *testing.T, handler http.Handler) *Source {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	cfg := config{
+	api := apiSettings{
 		URL:           server.URL,
 		Token:         testToken,
 		HTTPTimeout:   5 * time.Second,
 		IssueStatuses: "OPEN,CONFIRMED",
 		MaxIssues:     1000,
-		SCMProvider:   "auto",
 	}
 
 	return &Source{
-		config: cfg,
-		webhookConfig: webhookConfig{
+		api: api,
+		webhook: webhookSettings{
 			WebhookPath:   "/sonarqube/webhook",
 			WebhookSecret: testSecret,
 		},
 		scm: scmSettings{
 			provider: providerAuto,
 		},
-		client: newClient(cfg),
+		client: newClient(api),
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -48,10 +49,10 @@ var _ source.WebhookSource = &Source{}
 // pushes results through the IBDM pipeline. It also accepts webhook
 // notifications from Sysdig pipeline scans.
 type Source struct {
-	config        config
-	webhookConfig webhookConfig
-	client        *http.Client
-	vulnClient    *vulnerabilityClient
+	api        apiSettings
+	webhook    webhookSettings
+	client     *http.Client
+	vulnClient *vulnerabilityClient
 
 	// queries maps every data type the sync can emit to its SysQL query.
 	queries map[string]string
@@ -59,37 +60,33 @@ type Source struct {
 	syncLock sync.Mutex
 }
 
-// NewSource constructs a [Source] by reading its configuration from environment
-// variables and initialising the underlying HTTP client. It returns
-// [ErrSysdigSource] if the configuration is invalid.
-func NewSource() (*Source, error) {
-	cfg, err := loadConfigFromEnv()
-	if err != nil {
+// NewSource constructs a [Source] from cfg, which it validates first (see [Config.Validate]).
+// The secrets of cfg must be resolved. It returns [ErrSysdigSource] if the configuration is
+// invalid.
+func NewSource(cfg Config) (*Source, error) {
+	if err := cfg.Validate(settings.ModeNone); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrSysdigSource, err)
 	}
+	return newSource(cfg.resolve()), nil
+}
 
-	whCfg, err := loadWebhookConfigFromEnv()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSysdigSource, err)
-	}
-
-	httpTimeout := cfg.HTTPTimeout
-
+// newSource constructs a Source from validated settings.
+func newSource(cfg sourceSettings) *Source {
 	return &Source{
-		config:        *cfg,
-		webhookConfig: whCfg,
+		api:     cfg.API,
+		webhook: cfg.Webhook,
 		client: &http.Client{
-			Timeout: httpTimeout,
+			Timeout: cfg.API.HTTPTimeout,
 		},
 		vulnClient: &vulnerabilityClient{
-			baseURL:     whCfg.BaseURL,
-			bearerToken: whCfg.BearerToken,
+			baseURL:     cfg.Webhook.VulnerabilityURL,
+			bearerToken: cfg.Webhook.VulnerabilityToken,
 			httpClient: &http.Client{
-				Timeout: httpTimeout,
+				Timeout: cfg.API.HTTPTimeout,
 			},
 		},
 		queries: knownTypes,
-	}, nil
+	}
 }
 
 // StartSyncProcess performs a full synchronisation of the requested resource
@@ -145,7 +142,7 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 // syncType fetches all pages for a single data type and pushes each result
 // row onto the results channel.
 func (s *Source) syncType(ctx context.Context, dataType, query string, results chan<- source.Data) error {
-	return queryAllPages(ctx, s.client, s.config.URL, s.config.APIToken, query, s.config.PageSize, func(items []map[string]any) error {
+	return queryAllPages(ctx, s.client, s.api.URL, s.api.APIToken, query, s.api.PageSize, func(items []map[string]any) error {
 		for _, item := range items {
 			select {
 			case <-ctx.Done():

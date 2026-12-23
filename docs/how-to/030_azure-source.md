@@ -5,25 +5,25 @@ The Microsoft Azure Integration of `ibdm` can work in two modes:
 - subscribing to Microsoft Azure subscription events through EventHub
 - getting resources via the resource graph APIs
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configurations](#configurations). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
-Once you have the `ibdm` binary available the run of the integration is straightforward.
-
-If you want to start a new integration with the EventHub subscription yuo can run the following
+If you want to start a new integration with the EventHub subscription you can run the following
 command:
 
 ```sh
-ibdm run azure --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 if you want to start a resource graph sync process run this instead:
 
 ```sh
-ibdm sync azure --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 ### Failures During a Sync
@@ -38,36 +38,161 @@ a failure.
 
 ## Configurations
 
-In addition to other environment variables the Microsoft Azure source can require additional ones:
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
-- `AZURE_SUBSCRIPTION_ID`: the Microsoft Azure subscription id that the source will connect to
-- `AZURE_EVENT_HUB_CONNECTION_STRING`: the connection string for connecting to the Azure EventHub
-	that will relay the subscription system events
-- `AZURE_EVENT_HUB_NAMESPACE`: the name or fully qualified host of the Azure EventHub namespace
-	that will relay the subscription system events
-- `AZURE_EVENT_HUB_NAME`: the name of the Azure EventHub that will relay the subscription system
-	events
-- `AZURE_EVENT_HUB_CONSUMER_GROUP`: an optional consumer group name, by default `$Default` will be
-	used
-- `AZURE_STORAGE_BLOB_CONNECTION_STRING`: the connection string to an Azure StorageAccount with a
-	blob container that will be used as an EventHub checkpoint storage
-- `AZURE_STORAGE_BLOB_ACCOUNT_NAME`: the name of an Azure StorageAccount with a blob container
-	that will be used as an EventHub checkpoint storage
-- `AZURE_STORAGE_BLOB_CONTAINER_NAME`: the name of the blob container inside the Azure
-	StorageAccount
+The `connections` block holds three connections:
 
-For both the modes `AZURE_SUBSCRIPTION_ID` is required and it will be used for all the API calls
-to the REST APIs of Microsoft Azure.  
-All the other variables are needed only if you want to connect to Azure EventHub.
+- `credentials`: the identity the source reads Azure as, for the resource graph and resource APIs, in
+  both modes. Both modes read the full resource from the APIs, so they always need it. When omitted,
+  the source uses the default credential chain of the Azure SDK. See [Authentication](#authentication).
+- `eventHub`: the EventHub that relays the subscription system events, from an Event Grid system topic
+  of the subscription. Required in run mode only.
+- `checkpointStore`: the blob container of a StorageAccount where run mode keeps the EventHub
+  checkpoints. Required in run mode only.
 
-If you use the `AZURE_EVENT_HUB_CONNECTION_STRING` you will not need to set
-`AZURE_EVENT_HUB_NAMESPACE` and `AZURE_EVENT_HUB_NAME` and, if you use the
-`AZURE_STORAGE_BLOB_CONNECTION_STRING` you will not need to set the
-`AZURE_STORAGE_BLOB_ACCOUNT_NAME` and `AZURE_STORAGE_BLOB_CONTAINER_NAME`.
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `azure`. |
+| `subscriptionId` | string | | always | The Microsoft Azure subscription ID the source connects to, used for all the calls to the REST APIs of Microsoft Azure. |
+| `connections.credentials` | object | `{"authMethod": "default"}` | no | The identity of the source: see [Authentication](#authentication) for its fields. |
+| `connections.eventHub.authMethod` | string | | when `eventHub` is present | `connection-string` or `azure-identity`. |
+| `connections.eventHub.secrets.connection-string` | secret | | with `connection-string` | The connection string of the EventHub namespace or of the EventHub. |
+| `connections.eventHub.parameters.name` | string | | see description | The name of the EventHub. Required with `azure-identity`. With `connection-string`, required when the connection string has no `EntityPath`, and an error when it has one. |
+| `connections.eventHub.parameters.namespace` | string | | with `azure-identity` | The EventHub namespace, as its name or as its fully qualified host name. |
+| `connections.checkpointStore.authMethod` | string | | when `checkpointStore` is present | `connection-string` or `azure-identity`. |
+| `connections.checkpointStore.secrets.connection-string` | secret | | with `connection-string` | The connection string of the StorageAccount. |
+| `connections.checkpointStore.parameters.account-name` | string | | with `azure-identity` | The StorageAccount, as its name or as the URL of its blob service. |
+| `connections.checkpointStore.parameters.container` | string | | when `checkpointStore` is present | The name of the blob container inside the StorageAccount, for both methods. |
+| `eventHub.consumerGroup` | string | `$Default` | no | The consumer group the event stream reads the EventHub as. |
 
-Using the `*_CONNECTION_STRING` variables is the preferred methods that will also allow you to
-setup the least privileges to the service account responsible to retrieve information from the
-REST APIs.
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. Each of the three connections also accepts `id`, `name`, `title`, `description`
+and `template`, which `ibdm` ignores. A field of another method is an error, in every connection.
+
+`ibdm config validate` checks the connection strings without connecting to Azure, and reports a
+missing `eventHub` or `checkpointStore` as a warning naming run mode; a document used only by
+`ibdm sync` can leave both out.
+
+### EventHub and Checkpoint Store
+
+With `connection-string`, the EventHub and the StorageAccount are reached with their own connection
+strings. This is the preferred method: the identity of `credentials` then only needs to read the
+resources, and you can set up the least privileges for it.
+
+```json
+"connections": {
+  "eventHub": {
+    "authMethod": "connection-string",
+    "parameters": {
+      "name": "ibdm-events"
+    },
+    "secrets": {
+      "connection-string": {"type": "env", "key": "AZURE_EVENT_HUB_CONNECTION_STRING"}
+    }
+  },
+  "checkpointStore": {
+    "authMethod": "connection-string",
+    "parameters": {
+      "container": "ibdm-checkpoints"
+    },
+    "secrets": {
+      "connection-string": {"type": "env", "key": "AZURE_STORAGE_BLOB_CONNECTION_STRING"}
+    }
+  }
+}
+```
+
+Leave `name` out when the connection string of the EventHub carries an `EntityPath`.
+
+With `azure-identity`, the EventHub and the StorageAccount are reached as the identity of
+`credentials`, which then also needs to receive from the EventHub and to manage the objects inside
+the blob container, for example with the Azure Event Hubs Data Receiver and Storage Blob Data
+Contributor roles:
+
+```json
+"connections": {
+  "eventHub": {
+    "authMethod": "azure-identity",
+    "parameters": {
+      "namespace": "my-org-events",
+      "name": "ibdm-events"
+    }
+  },
+  "checkpointStore": {
+    "authMethod": "azure-identity",
+    "parameters": {
+      "account-name": "contosocheckpoints",
+      "container": "ibdm-checkpoints"
+    }
+  }
+}
+```
+
+The two connections choose their method independently.
+
+### Example
+
+A document that syncs the resources of a subscription and, in run mode, reads its events from an
+EventHub, as a service principal authenticated with a client secret:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "azure",
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "connections": {
+      "credentials": {
+        "authMethod": "client-secret",
+        "parameters": {
+          "tenant-id": "11111111-1111-1111-1111-111111111111",
+          "client-id": "22222222-2222-2222-2222-222222222222"
+        },
+        "secrets": {
+          "client-secret": {"type": "env", "key": "AZURE_CLIENT_SECRET"}
+        }
+      },
+      "eventHub": {
+        "authMethod": "connection-string",
+        "parameters": {
+          "name": "ibdm-events"
+        },
+        "secrets": {
+          "connection-string": {"type": "file", "path": "/etc/ibdm/secrets/event-hub-connection-string"}
+        }
+      },
+      "checkpointStore": {
+        "authMethod": "connection-string",
+        "parameters": {
+          "container": "ibdm-checkpoints"
+        },
+        "secrets": {
+          "connection-string": {"type": "file", "path": "/etc/ibdm/secrets/storage-connection-string"}
+        }
+      }
+    },
+    "eventHub": {
+      "consumerGroup": "ibdm"
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-azure",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
 
 ## Resource identifiers
 
@@ -82,7 +207,7 @@ To prevent that the source normalises every resource before handing it to the ma
 - `id` is lowercased in full
 - `type` is set to the resource type exactly as the mapping file declares it
 
-The two values are therefore identical for `ibdm sync azure` and `ibdm run azure`, which makes
+The two values are therefore identical for `ibdm sync` and `ibdm run`, which makes
 `{{ .id | sha256sum }}` a stable identifier and lets a delete event target the item a previous
 import created.
 
@@ -104,7 +229,7 @@ Service site, but when its `kind` carries the `functionapp` token it is also a F
 For these types the Azure source produces, out of one Azure resource, both the item of the resource
 itself and one or more **sub-type** items, each described by its own mapping file and related to the
 item of the resource it was derived from.
-A sub-type is always additive: the item of the Azure resource is produced exactly as it was before,
+A sub-type is always additive: the item of the Azure resource is produced as it is without the sub-type,
 and the sub-type item is created next to it together with a relationship pointing at it.
 
 ### How a sub-type mapping is dispatched
@@ -139,13 +264,13 @@ The mapping creates an `functionapps` item and, through its `extra` section, a `
 relationship from that item to the `websites` item of the same site.
 
 Both internal mappings must be selected for the sub-type to be produced. Selecting `websites` alone
-reproduces exactly the behaviour the source had before sub-types existed, deletion included.
+produces the `websites` items only, deletion included, with no sub-type.
 Selecting `websites_functionapps` alone can instead never produce anything, so the source logs a
 warning when it starts and carries on.
 
-`ibdm sync azure` and `ibdm run azure` behave identically, because the check runs on the payload the
+`ibdm sync` and `ibdm run` behave identically, because the check runs on the payload the
 Azure APIs returned and is indifferent to which of them retrieved it. To adopt a sub-type on an
-already imported subscription select both internal mappings and run `ibdm sync azure` once: every site that
+already imported subscription select both internal mappings and run `ibdm sync` once: every site that
 already exists gets its sub-type item and its relationship.
 
 ### Deleting a resource that has sub-types
@@ -177,7 +302,7 @@ removed by hand.
 
 - Declare `syncable: true`. Keeping a sub-type key out of the resource graph queries is the job of
 	the hardcoded dictionary, not of `syncable`, and `syncable: false` would only risk confining the
-	sub-type to `ibdm run azure`
+	sub-type to `ibdm run`
 - Build the identifier of the item, and the identifier of every `deletePolicy: "cascade"` extra, out
 	of `.id` alone. A deletion payload carries only `id` and `type`, so a template reading any other
 	field fails to render and that deletion is lost
@@ -188,15 +313,103 @@ removed by hand.
 
 ## Authentication
 
-The source is using the [`DefaultAzureCredential` chain of authentication] so you can setup
-your preferred method of login.  
-This authentication will be used for reading data from the REST APIs so it will need the read
-permissions on the resources you want to import.
-Both `sync` and `run` modes use APIs to fetch the full resource, for this reason an authentication method of choice is always needed.
-
-If you choose to don’t use the `*_CONNECTION_STING` variables the same authentication will be used
-to receive data from the configured EventHub and to manage object inside the StorageAccount blob
+`connections.credentials` selects the identity the source reads Azure as. This identity is used for
+reading data from the REST APIs, so it needs the read permissions on the resources you want to
+import. With the `azure-identity` method of `eventHub` or `checkpointStore`, the same identity is used
+to receive data from the configured EventHub and to manage objects inside the StorageAccount blob
 storage.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `authMethod` | string | when `credentials` is present | `default`, `client-secret`, `client-certificate`, `workload-identity` or `managed-identity`. |
+| `parameters.tenant-id` | string | with `client-secret`, `client-certificate` and `workload-identity` | The Microsoft Entra tenant of the service principal or of the workload identity. |
+| `parameters.client-id` | string | with `client-secret`, `client-certificate` and `workload-identity` | The client ID of the service principal or of the workload identity; with `managed-identity`, the optional client ID of a user-assigned identity. |
+| `parameters.token-file` | absolute path | with `workload-identity` | The file holding the federated token of the workload identity. |
+| `parameters.resource-id` | string | no | The resource ID of a user-assigned identity. `managed-identity` only, and not together with `client-id`. |
+| `secrets.client-secret` | secret | with `client-secret` | The client secret of the service principal. |
+| `secrets.certificate` | secret | with `client-certificate` | The PEM certificate of the service principal followed by its unencrypted RSA private key. |
+
+The fields are relative to `connections.credentials`. A field of another method is an error.
+
+### Default Credential Chain
+
+Without `credentials`, or with `"authMethod": "default"`, the source uses the
+[`DefaultAzureCredential` chain of authentication], which reads the `AZURE_*` environment variables of
+the Azure SDK, such as `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, and then tries
+workload identity, managed identity and the developer tools in turn.
+
+```json
+"credentials": {
+  "authMethod": "default"
+}
+```
+
+### Client Secret
+
+```json
+"credentials": {
+  "authMethod": "client-secret",
+  "parameters": {
+    "tenant-id": "11111111-1111-1111-1111-111111111111",
+    "client-id": "22222222-2222-2222-2222-222222222222"
+  },
+  "secrets": {
+    "client-secret": {"type": "env", "key": "AZURE_CLIENT_SECRET"}
+  }
+}
+```
+
+### Client Certificate
+
+The secret holds the PEM certificate followed by its unencrypted RSA private key, usually a mounted
+file. PKCS#12 files, encrypted keys and EC keys are refused.
+
+```json
+"credentials": {
+  "authMethod": "client-certificate",
+  "parameters": {
+    "tenant-id": "11111111-1111-1111-1111-111111111111",
+    "client-id": "22222222-2222-2222-2222-222222222222"
+  },
+  "secrets": {
+    "certificate": {"type": "file", "path": "/etc/ibdm/secrets/azure-client.pem"}
+  }
+}
+```
+
+### Workload Identity
+
+On a Kubernetes cluster with Microsoft Entra Workload ID, the federated token is the file the
+workload identity webhook mounts into the pod. `ibdm` reads it when it requests a token, so the
+platform can rotate it.
+
+```json
+"credentials": {
+  "authMethod": "workload-identity",
+  "parameters": {
+    "tenant-id": "11111111-1111-1111-1111-111111111111",
+    "client-id": "22222222-2222-2222-2222-222222222222",
+    "token-file": "/var/run/secrets/azure/tokens/azure-identity-token"
+  }
+}
+```
+
+### Managed Identity
+
+Without parameters, the system-assigned managed identity of the host is used. Set `client-id` or
+`resource-id` to use a user-assigned identity:
+
+```json
+"credentials": {
+  "authMethod": "managed-identity",
+  "parameters": {
+    "client-id": "33333333-3333-3333-3333-333333333333"
+  }
+}
+```
+
+The Azure SDK still reads a few environment variables by itself, whatever the method, such as
+`AZURE_AUTHORITY_HOST` for a sovereign cloud.
 
 [`DefaultAzureCredential` chain of authentication]: https://learn.microsoft.com/en-gb/azure/developer/go/sdk/authentication/credential-chains#defaultazurecredential-overview
 [Naming rules and restrictions for Azure resources]: https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules

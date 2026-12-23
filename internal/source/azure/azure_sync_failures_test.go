@@ -88,7 +88,7 @@ func newFakeGraphSource(t *testing.T, failures map[string]fakeGraphFailure) *Sou
 	})
 
 	return &Source{
-		config: config{
+		sourceSettings: sourceSettings{
 			SubscriptionID: testSubscriptionID,
 			clientOptions: &arm.ClientOptions{
 				ClientOptions: policy.ClientOptions{

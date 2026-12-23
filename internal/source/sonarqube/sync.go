@@ -14,7 +14,7 @@ import (
 
 // StartSyncProcess implements [source.SyncableSource]. For the main branch of
 // every project the token can browse, or of the projects listed in
-// SONARQUBE_PROJECT_KEYS, it emits the run of the latest analysis and one
+// /source/projectKeys, it emits the run of the latest analysis and one
 // upsert per current issue.
 //
 // A project that fails is logged and does not stop the others; the failures
@@ -70,13 +70,13 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 // resolveProjects returns the projects to sync: the configured ones, or every
 // project the token can browse.
 func (s *Source) resolveProjects(ctx context.Context) ([]project, error) {
-	if len(s.config.ProjectKeys) == 0 {
+	if len(s.api.ProjectKeys) == 0 {
 		return s.client.listProjects(ctx)
 	}
 
 	log := logger.FromContext(ctx).WithName(loggerName)
-	projects := make([]project, 0, len(s.config.ProjectKeys))
-	for _, key := range s.config.ProjectKeys {
+	projects := make([]project, 0, len(s.api.ProjectKeys))
+	for _, key := range s.api.ProjectKeys {
 		p, err := s.client.getProject(ctx, key)
 		if err != nil {
 			// Still synced: the name is the only thing lost.
@@ -102,7 +102,7 @@ func (s *Source) syncProject(ctx context.Context, p project, types map[string]so
 	log := logger.FromContext(ctx).WithName(loggerName)
 
 	analysis := analysisContext{
-		serverURL:   s.publicURL(s.config.URL),
+		serverURL:   s.publicURL(s.api.URL),
 		projectKey:  p.Key,
 		projectName: p.Name,
 	}

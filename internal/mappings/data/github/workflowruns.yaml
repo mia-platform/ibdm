@@ -9,10 +9,10 @@ mappings:
     {{ printf "%.0f-%s" .workflow_run.id .workflow_run.html_url | sha256sum }}
   metadata:
     title: |-
-      "{{ printf "%s %s #%v" .workflow_run.repository.full_name .workflow_run.name .workflow_run.run_number }}"
+      {{ printf "%s %s #%v" .workflow_run.repository.full_name .workflow_run.name .workflow_run.run_number | quote }}
   spec:
     id : "{{ .workflow_run.id }}"
-    name: "{{ .workflow_run.name }}"
+    name: '{{ or (get "name" .workflow_run "") "" | quote }}'
     displayTitle: "{{ .workflow_run.display_title | quote }}"
     status: "{{ .workflow_run.status }}"
     conclusion:  |-
@@ -26,8 +26,8 @@ mappings:
     workflowPath: "{{ .workflow_run.path }}"
     repositoryId: "{{ .workflow_run.repository.id }}"
     repositoryFullName: "{{ .workflow_run.repository.full_name }}"
-    headBranch: "{{ .workflow_run.head_branch }}"
-    headSha: "{{ .workflow_run.head_sha }}"
+    headBranch: '{{ or (get "head_branch" .workflow_run "") "" | quote }}'
+    headSha: '{{ .workflow_run.head_sha | quote }}'
     event: "{{ .workflow_run.event }}"
     runNumber: "{{ .workflow_run.run_number }}"
     runAttempt: "{{ .workflow_run.run_attempt }}"

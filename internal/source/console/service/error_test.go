@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/caarlos0/env/v11"
 	"github.com/stretchr/testify/require"
 )
 
@@ -57,25 +56,6 @@ func TestHandleError(t *testing.T) {
 		var ce *ConsoleError
 		require.ErrorAs(t, result, &ce)
 		require.Equal(t, "console: boom", result.Error())
-	})
-
-	t.Run("unwraps env.AggregateError", func(t *testing.T) {
-		t.Parallel()
-
-		// Create an env.AggregateError
-		envErr := env.AggregateError{
-			Errors: []error{
-				errors.New("env error 1"),
-				errors.New("env error 2"),
-			},
-		}
-
-		result := handleError(envErr)
-
-		var ce *ConsoleError
-		require.ErrorAs(t, result, &ce)
-		// Should take the first error from aggregate and wrap it
-		require.Equal(t, "console: env error 1", result.Error())
 	})
 
 	t.Run("returns nil on context canceled", func(t *testing.T) {

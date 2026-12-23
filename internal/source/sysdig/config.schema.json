@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:sysdig",
+  "title": "Sysdig source",
+  "description": "The image vulnerabilities of a Sysdig Secure account, read through the SysQL API, and its pipeline scan failure notifications, received through a webhook and completed through the Vulnerability API.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "sysdig"
+    },
+    "connection": {
+      "description": "The Sysdig Secure instance and the credentials ibdm reads it with.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: an API token, sent as a bearer token.",
+          "enum": [
+            "api-token"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "description": "The URL of the Sysdig Secure instance for the region of the account, such as \"https://eu1.app.sysdig.com\". The SysQL API is reached under \"/api/sysql/v2/query\" on it.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            },
+            "vulnerability-url": {
+              "description": "The URL the Vulnerability API is reached on in run mode, under \"/secure/vulnerability/v1beta1/results\". Defaults to url.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "api-token": {
+              "description": "The API token sent to the SysQL API.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            },
+            "vulnerability-token": {
+              "description": "The token sent to the Vulnerability API in run mode. Defaults to api-token.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "required": [
+            "api-token"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod",
+        "parameters",
+        "secrets"
+      ],
+      "additionalProperties": false
+    },
+    "httpTimeout": {
+      "description": "The timeout of every request to Sysdig Secure.",
+      "$ref": "urn:ibdm:config:v1#/$defs/duration",
+      "default": "30s"
+    },
+    "pageSize": {
+      "description": "The number of items requested per SysQL query page.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 1000
+    },
+    "webhook": {
+      "description": "The webhook Sysdig calls in run mode. Sysdig does not sign its notifications.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The path the webhook is served on.",
+          "type": "string",
+          "pattern": "^/",
+          "default": "/sysdig/webhook"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "connection"
+  ],
+  "additionalProperties": false
+}

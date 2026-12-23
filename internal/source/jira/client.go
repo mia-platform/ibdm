@@ -34,7 +34,7 @@ type client struct {
 }
 
 // newClient returns the client configured by s, which must be valid.
-func newClient(s settings) *client {
+func newClient(s sourceSettings) *client {
 	return &client{
 		apiRoot:    s.apiRoot(),
 		authMethod: s.auth.method,

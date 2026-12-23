@@ -17,12 +17,10 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/messaging"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
-	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azeventhubs/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/eventgrid/azsystemevents"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v3"
-	"github.com/caarlos0/env/v11"
 
 	"github.com/mia-platform/ibdm/internal/logger"
 	"github.com/mia-platform/ibdm/internal/source"
@@ -73,7 +71,7 @@ var _ source.ClosableSource = &Source{}
 
 // Source implement both source.StreamableSource and source.SyncableSource for Azure.
 type Source struct {
-	config
+	sourceSettings
 
 	eventStreamContext atomic.Pointer[processContext]
 
@@ -84,24 +82,6 @@ type Source struct {
 // processContext holds references needed for a sync process lifecycle.
 type processContext struct {
 	cancel context.CancelFunc
-}
-
-// NewSource creates a new Azure Source reading the needed configuration from the env variables.
-func NewSource() (*Source, error) {
-	config, err := env.ParseAs[config]()
-	if err != nil {
-		return nil, handleError(err)
-	}
-
-	azureCredentials, err := azidentity.NewDefaultAzureCredential(nil)
-	if err != nil {
-		return nil, handleError(err)
-	}
-	config.azureCredentials = azureCredentials
-
-	return &Source{
-		config: config,
-	}, nil
 }
 
 // StartSyncProcess implement source.SyncableSource.
@@ -119,9 +99,6 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToFilter map[string]
 	}
 	defer s.syncLock.Unlock()
 
-	if err := s.validateForSync(); err != nil {
-		return handleError(err)
-	}
 	warnOrphanSubTypes(logger, typesToFilter)
 
 	client, err := s.azureGraphClient()
@@ -241,8 +218,8 @@ func resourceGraphQuery(resType string) *string {
 // StartEventStream implement source.EventSource.
 func (s *Source) StartEventStream(ctx context.Context, typesToFilter map[string]source.MappingExtras, dataChannel chan<- source.Data) error {
 	logger := logger.FromContext(ctx).WithName(logName)
-	if err := s.validateForEventStream(); err != nil {
-		return handleError(err)
+	if s.streamError != nil {
+		return handleError(s.streamError)
 	}
 	warnOrphanSubTypes(logger, typesToFilter)
 	warnUnusableAPIVersions(logger, typesToFilter)
@@ -486,11 +463,6 @@ func (s *Source) Close(ctx context.Context, _ time.Duration) error {
 func handleError(err error) error {
 	if err == nil {
 		return nil
-	}
-
-	var parseErr env.AggregateError
-	if errors.As(err, &parseErr) {
-		err = parseErr.Errors[0]
 	}
 
 	if errors.Is(err, context.Canceled) {

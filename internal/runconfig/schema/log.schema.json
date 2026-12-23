@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:log",
+  "title": "Log",
+  "description": "The logging of ibdm. Messages written while the document is loaded use the info level.",
+  "type": "object",
+  "properties": {
+    "level": {
+      "description": "The lowest level of the messages written.",
+      "type": "string",
+      "enum": [
+        "trace",
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ],
+      "default": "info"
+    }
+  },
+  "additionalProperties": false
+}

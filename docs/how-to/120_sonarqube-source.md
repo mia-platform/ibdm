@@ -13,32 +13,34 @@ that reported it. It supports two modes:
 The webhook payload announces that an analysis finished and reports the quality gate, but it does
 not carry the findings. Every delivery therefore becomes a read of `GET /api/issues/search` with
 the token configured here. The `serverUrl` in a payload is never followed: the Web API is always
-called on `SONARQUBE_URL`.
+called on `connection.parameters.url`.
 
 Verified against SonarQube Server 26.5.
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configuration](#configuration). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
 ### Run (Webhook Listener)
 
 ```sh
-ibdm run sonarqube --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 ### Sync
 
 ```sh
-ibdm sync sonarqube --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list sonarqube` prints the internal mappings of this integration. Select them with
-`--include-internal-mappings`, as described in
+`mappings.include`, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
 | Internal mapping | Sync | Webhook (`run`) | Its relationships point at |
@@ -58,33 +60,87 @@ Select both. Each mapping works alone, with these limits:
 
 ## Configuration
 
-All configuration is read from environment variables.
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
-### Environment Variables
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `sonarqube`. |
+| `connection.authMethod` | string | | always | `token`: a token sent as `Authorization: Bearer <token>`. |
+| `connection.parameters.url` | URL | | always | The root of the SonarQube server every Web API call is made to, such as `https://sonarqube.example.com`, with its context path if any. A path that is, ends in or goes below `/api` is an error. |
+| `connection.parameters.public-url` | URL | see description | no | The address a person opens SonarQube at, used for the link on each item. When not set, the payload `serverUrl` is used for webhooks and `url` for sync. Set it when `url` is an in-cluster address. Like `url`, it is the root of the server, not of its Web API. |
+| `connection.secrets.token` | secret | | always | A global analysis token, or a user token with _Browse_ on the analysed projects. |
+| `httpTimeout` | duration | `30s` | no | The timeout of every request to the SonarQube Web API, such as `30s` or `1m`. Must be positive. |
+| `issueStatuses` | array of strings | `["OPEN", "CONFIRMED"]` | no | The `issueStatuses` filter of the issues read: one upper-case status per item, such as `OPEN` or `FALSE_POSITIVE`, each listed once. Add `ACCEPTED` to also record findings somebody has consciously accepted. |
+| `newCodeOnly` | boolean | `false` | no | Read only the issues in the project new code period. |
+| `maxIssues` | integer | `20000` | no | Ceiling on the issues read for one project ref; at least 1. |
+| `projectKeys` | array of strings | every project | no | The keys of the projects a sync reads. When not set, sync reads every project the token can browse. |
+| `scm.provider` | string | `auto` | no | Forge the analysed repositories are on: `auto`, `gitlab`, `github`, `bitbucket`, `bitbucket-server`, `azure-devops`, `custom` or `none`. See [Links to the Source Code](#links-to-the-source-code). |
+| `scm.urlTemplate` | string | | no | URL template overriding the built-in shape. Placeholders: `{repo}`, `{ref}`, `{path}` and, in the trailing anchor, `{line}`. |
+| `webhook.path` | string | `/sonarqube/webhook` | no | HTTP path on which the webhook listener accepts deliveries. Must start with `/`. |
+| `webhook.secret` | secret | | in run mode, unless `allowUnsigned` is `true` | The secret configured on the SonarQube webhook. When set, every delivery is verified. |
+| `webhook.allowUnsigned` | boolean | `false` | no | Accept deliveries without a signature when no secret is configured. For a local loop only. |
 
-| Env Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `SONARQUBE_URL` | Yes | _(empty)_ | Base URL of the SonarQube server every Web API call is made to (e.g. `https://sonarqube.example.com`). |
-| `SONARQUBE_TOKEN` | Yes | _(empty)_ | A global analysis token, or a user token with _Browse_ on the analysed projects. Sent as `Authorization: Bearer <token>`. |
-| `SONARQUBE_PUBLIC_URL` | No | _(empty)_ | Address a person opens SonarQube at, used for the link on each item. When empty, the payload `serverUrl` is used for webhooks and `SONARQUBE_URL` for sync. Set it when `SONARQUBE_URL` is an in-cluster address. |
-| `SONARQUBE_HTTP_TIMEOUT` | No | `30s` | Timeout for HTTP requests, as a Go `time.Duration`. |
-| `SONARQUBE_ISSUE_STATUSES` | No | `OPEN,CONFIRMED` | `issueStatuses` filter of the issues read. Add `ACCEPTED` to also record findings somebody has consciously accepted. |
-| `SONARQUBE_NEW_CODE_ONLY` | No | `false` | Read only the issues in the project new code period. |
-| `SONARQUBE_MAX_ISSUES` | No | `20000` | Ceiling on the issues read for one project ref. |
-| `SONARQUBE_PROJECT_KEYS` | No | _(empty)_ | Comma-separated project keys to sync. When empty, sync reads every project the token can browse. |
-| `SONARQUBE_WEBHOOK_PATH` | No | `/sonarqube/webhook` | HTTP path on which the webhook listener accepts deliveries. |
-| `SONARQUBE_WEBHOOK_SECRET` | **Webhook** | _(empty)_ | The secret configured on the SonarQube webhook. Required unless `SONARQUBE_WEBHOOK_ALLOW_UNSIGNED` is `true`. |
-| `SONARQUBE_WEBHOOK_ALLOW_UNSIGNED` | No | `false` | Accept deliveries without a signature when no secret is configured. For a local loop only. |
-| `SONARQUBE_SCM_PROVIDER` | No | `auto` | Forge the analysed repositories are on: `auto`, `gitlab`, `github`, `bitbucket`, `bitbucket-server`, `azure-devops`, `custom` or `none`. See [Links to the Source Code](#links-to-the-source-code). |
-| `SONARQUBE_SCM_URL_TEMPLATE` | No | _(empty)_ | URL template overriding the built-in shape. Placeholders: `{repo}`, `{ref}`, `{path}` and, in the trailing anchor, `{line}`. |
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
+
+### Example
+
+A document for a SonarQube server reached on an in-cluster address, with links to a self-managed
+GitLab:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "sonarqube",
+    "connection": {
+      "authMethod": "token",
+      "parameters": {
+        "url": "http://sonarqube.sonarqube.svc.cluster.local:9000",
+        "public-url": "https://sonarqube.example.com"
+      },
+      "secrets": {
+        "token": {"type": "env", "key": "SONARQUBE_TOKEN"}
+      }
+    },
+    "issueStatuses": ["OPEN", "CONFIRMED", "ACCEPTED"],
+    "scm": {
+      "provider": "gitlab"
+    },
+    "webhook": {
+      "secret": {"type": "file", "path": "/etc/ibdm/secrets/sonarqube-webhook-secret"}
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-sonarqube",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
+
+To sync some projects only, add `"projectKeys": ["my-org_payments", "my-org_orders"]` to the `source`
+block.
 
 ## Setting Up the SonarQube Webhook
 
 In SonarQube, go to _Administration → Configuration → Webhooks_ (globally, or per project) and
 create a webhook with:
 
-- **URL** — where `ibdm` is published, plus `SONARQUBE_WEBHOOK_PATH`.
-- **Secret** — the same value as `SONARQUBE_WEBHOOK_SECRET`.
+- **URL** — where `ibdm` is published, plus `webhook.path`.
+- **Secret** — the same value as `webhook.secret`.
 
 SonarQube signs every delivery with `hex(hmac_sha256(secret, body))` in the
 `X-Sonar-Webhook-HMAC-SHA256` header, and `ibdm` refuses a delivery whose signature is missing or
@@ -136,7 +192,7 @@ only those the token can see are synced.
 A failure while reading one project is logged and does not stop the other projects; the failures
 are reported when the sync ends, and `ibdm sync` exits with a non-zero code. A project whose issues
 cannot be read still has its run written, without counts. A failure while listing the projects stops
-the sync at once. A configured project (`SONARQUBE_PROJECT_KEYS`) that cannot be looked up is still
+the sync at once. A configured project (`projectKeys`) that cannot be looked up is still
 synced, without its name, and only logs a warning.
 
 A run written by a webhook and then by a sync keeps the sync's view: the task id, which only a
@@ -146,7 +202,7 @@ webhook knows, becomes null, and the analysis key, which only a sync knows, is s
 
 `/api/issues/search` refuses to paginate past 10 000 results. Past that, the read is split per
 impact severity, worst first, and the results are de-duplicated by issue key.
-`SONARQUBE_MAX_ISSUES` caps the whole read. A read that stopped short is logged as a warning.
+`maxIssues` caps the whole read. A read that stopped short is logged as a warning.
 
 ## Links to the Source Code
 
@@ -160,7 +216,7 @@ so the repository URL is resolved once per analysis, from the first of these tha
    `/api/project_links/search`. The Maven form `scm:git:https://…` and the SSH form
    `git@host:group/repo.git` are normalised.
 
-`SONARQUBE_SCM_PROVIDER` decides the shape of the link. `auto` recognises only the hosted services
+`scm.provider` decides the shape of the link. `auto` recognises only the hosted services
 (`gitlab.com`, `github.com`, `bitbucket.org`, `dev.azure.com`): a self-hosted forge must be named,
 otherwise its items carry no line link.
 
@@ -171,7 +227,7 @@ otherwise its items carry no line link.
 | `bitbucket` | `{repo}/src/{ref}/{path}#lines-{line}` |
 | `bitbucket-server` | `{repo}/browse/{path}?at={ref}#{line}` |
 | `azure-devops` | `{repo}?path=/{path}&version=GC{ref}&line={line}` |
-| `custom` | `SONARQUBE_SCM_URL_TEMPLATE` |
+| `custom` | `scm.urlTemplate` |
 
 The reference is the analysed commit (`revision`) whenever the payload carries one, and the branch
 only as a fallback: a link to a branch points at whatever is on it now. A pull request analysis
@@ -179,7 +235,7 @@ without a revision gets no line link, since its branch name is the pull request 
 Azure DevOps repository, whose `GC` prefix can only address a commit. Sync knows no revision, so
 its links point at the main branch.
 
-In `SONARQUBE_SCM_URL_TEMPLATE`, the line anchor starts at the last `?`, `&` or `#` before
+In `scm.urlTemplate`, the line anchor starts at the last `?`, `&` or `#` before
 `{line}`, and is left out for an issue without a line: `{repo}/files/{ref}/{path}?highlight={line}`
 links the file alone for a file-level issue.
 
@@ -197,15 +253,15 @@ Each `issue` exposes the following values in the mapping context:
   `branch`, `pullRequest`, `isMainBranch`, `taskId`, `analysedAt`, `revision`,
   `qualityGateStatus`, `qualityGateName`.
 - `.derived` — values computed by `ibdm`:
-  - `projectSlug` — the project key reduced to an item name prefix;
-  - `title`, `description` — the message (or rule), and `rule — path:line`;
-  - `severity` — the worst of the issue impacts, or the legacy severity;
-  - `status` — `issueStatus`, or the legacy `status`;
-  - `componentPath`, `effort`;
-  - `creationDate`, `updateDate`, `closeDate` — normalised to RFC 3339;
-  - `sonarqubeUrl`, `repositoryUrl`, `scmUrl` — see above;
-  - `labels`, `tags`, `links` — ready for the item metadata, already reduced to what the Catalog
-    accepts.
+	- `projectSlug` — the project key reduced to an item name prefix;
+	- `title`, `description` — the message (or rule), and `rule — path:line`;
+	- `severity` — the worst of the issue impacts, or the legacy severity;
+	- `status` — `issueStatus`, or the legacy `status`;
+	- `componentPath`, `effort`;
+	- `creationDate`, `updateDate`, `closeDate` — normalised to RFC 3339;
+	- `sonarqubeUrl`, `repositoryUrl`, `scmUrl` — see above;
+	- `labels`, `tags`, `links` — ready for the item metadata, already reduced to what the Catalog
+	  accepts.
 
 Every key of `.analysis` and `.derived` is always present, `null` when unknown.
 `.analysis.runKey` identifies the run the issue belongs to, and is `null` when runs are not mapped.
@@ -255,11 +311,8 @@ analysis then. Start from `ibdm mappings show sonarqube issues`, and publish it 
 Definition of your own domain, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
-For local development and debugging, add the `--local-output` flag to send results to stdout:
-
-```sh
-ibdm sync sonarqube --include-internal-mappings=all --local-output
-```
+For local development and debugging, write the results to the standard output with the `stdout`
+destination: see [Standard Output](./020_destinations.md#standard-output).
 
 ## Not in Scope
 

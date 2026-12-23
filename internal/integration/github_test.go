@@ -47,10 +47,11 @@ type githubRun struct {
 	upstream *fakeUpstream
 }
 
-// syncGitHub runs ibdm sync github with args against fresh fakes and checks its exit code.
+// syncGitHub runs ibdm sync on a github document with mappings against fresh fakes and checks its
+// exit code.
 // prepare, when set, configures the fake Catalog before the run. overrides, when set, answer
 // before the routes of the fixtures.
-func syncGitHub(t *testing.T, prepare func(*fakeCatalog), overrides []route, expectedExitCode int, args ...string) githubRun {
+func syncGitHub(t *testing.T, prepare func(*fakeCatalog), overrides []route, expectedExitCode int, mappings mappingsBlock) githubRun {
 	t.Helper()
 
 	upstream := newFakeUpstream(t, append(overrides, loadRoutes(t, githubUpstreamDir)...), githubAPIVersionHeader)
@@ -60,7 +61,7 @@ func syncGitHub(t *testing.T, prepare func(*fakeCatalog), overrides []route, exp
 	}
 
 	run := githubRun{
-		result:   runIBDM(t, githubEnv(upstream, catalog), append([]string{"sync", "github"}, args...)...),
+		result:   runIBDM(t, githubConfig(upstream, catalog).withMappings(mappings), "sync"),
 		catalog:  catalog,
 		upstream: upstream,
 	}
@@ -137,7 +138,7 @@ func TestGitHubSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args             []string
+		mappings         mappingsBlock
 		prepare          func(*fakeCatalog)
 		overrides        []route
 		expectedExitCode int
@@ -145,8 +146,8 @@ func TestGitHubSync(t *testing.T) {
 		check            func(t *testing.T, run githubRun)
 	}{
 		"all internal mappings, over two pages": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "github/all",
+			mappings: includeAll(),
+			golden:   "github/all",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assertNoErrorLogs(t, run)
@@ -161,8 +162,8 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"allow-list": {
-			args:   []string{"--include-internal-mappings=repositories"},
-			golden: "github/repositories-only",
+			mappings: include("repositories"),
+			golden:   "github/repositories-only",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assertNoErrorLogs(t, run)
@@ -171,12 +172,12 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"include minus exclude is the same as the allow-list": {
-			args:   []string{"--include-internal-mappings=all", "--exclude-internal-mappings=workflowruns"},
-			golden: "github/repositories-only",
+			mappings: includeAll().excluding("workflowruns"),
+			golden:   "github/repositories-only",
 		},
 		"an external mapping on an internal type fans out": {
-			args:   []string{"--include-internal-mappings=repositories", "-f", githubMapping("fanout")},
-			golden: "github/fanout",
+			mappings: include("repositories").withFiles(t, githubMapping("fanout")),
+			golden:   "github/fanout",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assertNoErrorLogs(t, run)
@@ -197,8 +198,8 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"each mapping renders its own copy of the payload": {
-			args:   []string{"--include-internal-mappings=repositories", "-f", githubMapping("deepcopy")},
-			golden: "github/deepcopy",
+			mappings: include("repositories").withFiles(t, githubMapping("deepcopy")),
+			golden:   "github/deepcopy",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assertNoErrorLogs(t, run)
@@ -210,8 +211,8 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"a different extra apiVersion makes a second listing": {
-			args:   []string{"--include-internal-mappings=repositories", "-f", githubMapping("extra-version")},
-			golden: "github/extra-version",
+			mappings: include("repositories").withFiles(t, githubMapping("extra-version")),
+			golden:   "github/extra-version",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assertNoErrorLogs(t, run)
@@ -230,8 +231,8 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"a root createIf declines payloads": {
-			args:   []string{"--include-internal-mappings=repositories", "-f", githubMapping("createif")},
-			golden: "github/createif",
+			mappings: include("repositories").withFiles(t, githubMapping("createif")),
+			golden:   "github/createif",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assertNoErrorLogs(t, run)
@@ -242,8 +243,8 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"sync skips a mapping declared not syncable": {
-			args:   []string{"--include-internal-mappings=repositories", "-f", githubMapping("not-syncable")},
-			golden: "github/repositories-only",
+			mappings: include("repositories").withFiles(t, githubMapping("not-syncable")),
+			golden:   "github/repositories-only",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assertNoErrorLogs(t, run)
@@ -257,8 +258,8 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"a mapping failing on a payload does not stop the others": {
-			args:   []string{"--include-internal-mappings=repositories", "-f", githubMapping("failing")},
-			golden: "github/failing",
+			mappings: include("repositories").withFiles(t, githubMapping("failing")),
+			golden:   "github/failing",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				items := run.catalog.received()
@@ -268,11 +269,8 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"shared item types start when allowed": {
-			args: []string{
-				"--include-internal-mappings=repositories", "--allow-shared-item-types",
-				"-f", cliMapping("shared-item-type-a.yaml"), "-f", cliMapping("shared-item-type-b.yaml"),
-			},
-			golden: "github/shared-item-types",
+			mappings: include("repositories").withFiles(t, cliMapping("shared-item-type-a.yaml"), cliMapping("shared-item-type-b.yaml")).allowingSharedItemTypes(),
+			golden:   "github/shared-item-types",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assertNoErrorLogs(t, run)
@@ -281,9 +279,9 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"a Catalog failure only affects its item, documentsCurrentBehaviour": {
-			args:    []string{"--include-internal-mappings=all"},
-			prepare: failSprocketRepository,
-			golden:  "github/all",
+			mappings: includeAll(),
+			prepare:  failSprocketRepository,
+			golden:   "github/all",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assert.Len(t, run.catalog.received(), 7, "every item is still sent; the refused one is recorded too")
@@ -292,7 +290,7 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"a failing languages call writes the repository without languages and fails the sync": {
-			args:             []string{"--include-internal-mappings=all"},
+			mappings:         includeAll(),
 			overrides:        []route{{Method: http.MethodGet, Path: githubSprocketLangsPath, Status: http.StatusInternalServerError}},
 			expectedExitCode: 1,
 			golden:           "github/languages-failure",
@@ -313,7 +311,7 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"a failing workflow runs page skips the runs of that repository and fails the sync": {
-			args:             []string{"--include-internal-mappings=all"},
+			mappings:         includeAll(),
 			overrides:        []route{{Method: http.MethodGet, Path: githubGizmoRunsPath, Status: http.StatusInternalServerError}},
 			expectedExitCode: 1,
 			golden:           "github/workflowruns-failure",
@@ -329,7 +327,7 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"an exhausted rate limit stops the sync at once": {
-			args: []string{"--include-internal-mappings=all"},
+			mappings: includeAll(),
 			overrides: []route{{
 				Method:  http.MethodGet,
 				Path:    githubSprocketRunsPath,
@@ -359,7 +357,7 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"an exhausted rate limit on a languages call stops the sync before that repository": {
-			args: []string{"--include-internal-mappings=repositories"},
+			mappings: include("repositories"),
 			overrides: []route{{
 				Method:  http.MethodGet,
 				Path:    githubSprocketLangsPath,
@@ -388,8 +386,8 @@ func TestGitHubSync(t *testing.T) {
 			},
 		},
 		"workflow runs alone list the repositories without writing them": {
-			args:   []string{"--include-internal-mappings=workflowruns"},
-			golden: "github/workflowruns-only",
+			mappings: include("workflowruns"),
+			golden:   "github/workflowruns-only",
 			check: func(t *testing.T, run githubRun) {
 				t.Helper()
 				assertNoErrorLogs(t, run)
@@ -406,7 +404,7 @@ func TestGitHubSync(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			run := syncGitHub(t, test.prepare, test.overrides, test.expectedExitCode, test.args...)
+			run := syncGitHub(t, test.prepare, test.overrides, test.expectedExitCode, test.mappings)
 			if test.check != nil {
 				test.check(t, run)
 			}

@@ -1,0 +1,13 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.App/containerApps/my-app",
+  "name": "my-app",
+  "type": "microsoft.app/containerapps",
+  "location": "West Europe",
+  "properties": {
+    "provisioningState": "Succeeded",
+    "runningStatus": "Running",
+    "configuration": {"ingress": {"fqdn": "my-app.example.com", "external": true, "targetPort": 8080}},
+    "template": {"scale": {"minReplicas": 1, "maxReplicas": 5}}
+  },
+  "tags": {"team": "my-team"}
+}

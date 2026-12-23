@@ -174,7 +174,7 @@ func TestValidationLeaksNoString(t *testing.T) {
 			t.Parallel()
 
 			result := runSync(t, withRoutes(syncRoutes(), overrides), map[string]source.MappingExtras{issueType: {"secret": {"jql": "${secret}"}}},
-				withProjects(testProjectKey), func(s *settings) { s.definitions["secret"] = secretDefinition })
+				withProjects(testProjectKey), func(s *sourceSettings) { s.definitions["secret"] = secretDefinition })
 
 			require.ErrorIs(t, result.err, ErrJiraSource)
 			assert.ErrorContains(t, result.err, "mapping secret: the query")
@@ -240,7 +240,7 @@ func stallingParse(fake *fakeJira) http.Handler {
 const secretQueryDefinition = `labels = "LEAK-jql"`
 
 // withSecretDefinition defines secret as secretQueryDefinition.
-func withSecretDefinition(s *settings) {
+func withSecretDefinition(s *sourceSettings) {
 	s.definitions["secret"] = secretQueryDefinition
 }
 
@@ -297,9 +297,9 @@ func TestWebhookStartFailsWhenTheQueriesCannotBeValidated(t *testing.T) {
 			t.Parallel()
 
 			fake := newFakeJira(webhookRoutes())
-			options := []func(*settings){withProjects(testProjectKey, testOtherKey), withWebhookSecret, withSecretDefinition}
+			options := []func(*sourceSettings){withProjects(testProjectKey, testOtherKey), withWebhookSecret, withSecretDefinition}
 			if tc.timeout > 0 {
-				options = append(options, func(s *settings) { s.httpTimeout = tc.timeout })
+				options = append(options, func(s *sourceSettings) { s.httpTimeout = tc.timeout })
 			}
 			src, _ := newTestSource(t, tc.handler(fake), options...)
 			ctx, logs := contextWithLogger(t)

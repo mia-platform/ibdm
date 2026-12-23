@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/caarlos0/env/v11"
 	"github.com/google/uuid"
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
@@ -43,6 +42,10 @@ const (
 	tokenRequestTimeout = 30 * time.Second
 	// maxTokenErrorBodyBytes caps how much of a non-2xx token response body is read into memory.
 	maxTokenErrorBodyBytes = 1024
+	// DefaultDiscoveryPath is the path of the OIDC discovery document under the issuer, as defined
+	// by the OpenID Connect Discovery specification. NewSource uses it when no discovery path is
+	// given.
+	DefaultDiscoveryPath = ".well-known/openid-configuration"
 )
 
 var (
@@ -52,7 +55,7 @@ var (
 	// ErrDiscovery wraps failures encountered while resolving the token endpoint via OIDC discovery.
 	ErrDiscovery = errors.New("oauth2source discovery")
 
-	// ErrConfig wraps failures encountered while loading oauth2source configuration from the environment.
+	// ErrConfig wraps the configuration values NewSource rejects.
 	ErrConfig = errors.New("oauth2source config")
 )
 
@@ -85,34 +88,18 @@ type source struct {
 
 var _ tokensource.Source = &source{}
 
-// config holds the environment-driven settings for oauth2source.
-type config struct {
-	// DiscoveryPath is the well-known path suffix used to discover OIDC provider metadata, as
-	// defined by the OpenID Connect Discovery specification. It is configurable to accommodate
-	// issuers that serve their discovery document at a non-standard path. Its "/" separated
-	// segments are taken literally, and "." or ".." segments are rejected.
-	DiscoveryPath string `env:"OIDC_DISCOVERY_PATH" envDefault:".well-known/openid-configuration"`
-}
-
-// loadConfigFromEnv parses the oauth2source configuration from environment variables.
-func loadConfigFromEnv() (*config, error) {
-	cfg := new(config)
-	if err := env.Parse(cfg); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
-	}
-	return cfg, nil
-}
-
 // NewSource returns a tokensource.Source that signs a JWT assertion with privateKey and
 // exchanges it, via the private_key_jwt method defined in RFC 7523 section 2.2, for an access
 // token authenticating as clientID. The returned source automatically reuses tokens until near
 // expiry, see oauth2.ReuseTokenSource. Configuration is validated at construction time.
 //
-// The token endpoint and the JWT audience are normally resolved via OIDC discovery against
-// issuerURL. Callers may override this in two ways, both optional (this package itself does not
-// read environment variables for either value — they arrive as explicit parameters):
+// The token endpoint and the JWT audience are normally resolved via OIDC discovery, at
+// discoveryPath under issuerURL. discoveryPath is configurable to accommodate issuers that serve
+// their discovery document at a non-standard path; when empty, DefaultDiscoveryPath is used. Its
+// "/" separated segments are taken literally, and "." or ".." segments are rejected. Callers may
+// override the discovery in two ways, both optional:
 //   - discoveryURL, when non-empty, is fetched verbatim as the OIDC discovery document instead of
-//     the URL computed from issuerURL and the configured discovery path.
+//     the URL computed from issuerURL and discoveryPath.
 //   - tokenEndpoint, when non-empty, is used directly as the token endpoint and skips OIDC
 //     discovery entirely. It takes precedence over discoveryURL.
 //
@@ -120,15 +107,13 @@ func loadConfigFromEnv() (*config, error) {
 // match it or discovery fails, guarding against a misconfigured or unexpected discovery endpoint.
 // When issuerURL is empty (for example, only discoveryURL was supplied), there is nothing to
 // validate the document against, so this check is skipped.
-func NewSource(ctx context.Context, clientID, issuerURL, discoveryURL, tokenEndpoint, customScope string, privateKey jwk.Key) (tokensource.Source, error) {
-	cfg, err := loadConfigFromEnv()
-	if err != nil {
-		return nil, err
+func NewSource(ctx context.Context, clientID, issuerURL, discoveryPath, discoveryURL, tokenEndpoint, customScope string, privateKey jwk.Key) (tokensource.Source, error) {
+	if discoveryPath == "" {
+		discoveryPath = DefaultDiscoveryPath
 	}
-
-	discoverySegments, err := urlpath.Split(cfg.DiscoveryPath)
+	discoverySegments, err := urlpath.Split(discoveryPath)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid OIDC_DISCOVERY_PATH: %w", ErrConfig, err)
+		return nil, fmt.Errorf("%w: invalid discovery path: %w", ErrConfig, err)
 	}
 
 	inner := &source{

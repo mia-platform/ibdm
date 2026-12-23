@@ -147,7 +147,7 @@ func TestPrivateKeyFlow(t *testing.T) {
 
 	testServer, discoveryHits, tokenHits := newHappyPathServer(t, key, 3600)
 
-	source, err := NewSource(t.Context(), clientID, testServer.URL, "", "", "", jwkKey)
+	source, err := NewSource(t.Context(), clientID, testServer.URL, "", "", "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -166,11 +166,11 @@ func TestPrivateKeyFlow(t *testing.T) {
 }
 
 func TestNewSourceCustomDiscoveryPath(t *testing.T) {
-	// Not parallel: mutates the process environment via t.Setenv.
+	t.Parallel()
+
 	key, jwkKey := generateTestKey(t)
 
 	const customDiscoveryPath = "custom/discovery/document"
-	t.Setenv("OIDC_DISCOVERY_PATH", customDiscoveryPath)
 
 	var testServer *httptest.Server
 	testServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +206,7 @@ func TestNewSourceCustomDiscoveryPath(t *testing.T) {
 	}))
 	t.Cleanup(testServer.Close)
 
-	source, err := NewSource(t.Context(), clientID, testServer.URL, "", "", "", jwkKey)
+	source, err := NewSource(t.Context(), clientID, testServer.URL, customDiscoveryPath, "", "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -222,7 +222,8 @@ func TestNewSourceCustomDiscoveryPath(t *testing.T) {
 }
 
 func TestNewSourceRejectsDotSegmentsInDiscoveryPath(t *testing.T) {
-	// Not parallel: mutates the process environment via t.Setenv.
+	t.Parallel()
+
 	_, jwkKey := generateTestKey(t)
 
 	testCases := map[string]string{
@@ -234,9 +235,9 @@ func TestNewSourceRejectsDotSegmentsInDiscoveryPath(t *testing.T) {
 
 	for name, discoveryPath := range testCases {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("OIDC_DISCOVERY_PATH", discoveryPath)
+			t.Parallel()
 
-			source, err := NewSource(t.Context(), clientID, "https://issuer.example.com/realms/my-realm", "", "", "", jwkKey)
+			source, err := NewSource(t.Context(), clientID, "https://issuer.example.com/realms/my-realm", discoveryPath, "", "", "", jwkKey)
 			require.ErrorIs(t, err, ErrConfig)
 			require.ErrorIs(t, err, urlpath.ErrInvalidSegment)
 			assert.Nil(t, source)
@@ -245,7 +246,8 @@ func TestNewSourceRejectsDotSegmentsInDiscoveryPath(t *testing.T) {
 }
 
 func TestNewSourceEscapesDiscoveryPathSegments(t *testing.T) {
-	// Not parallel: mutates the process environment via t.Setenv.
+	t.Parallel()
+
 	_, jwkKey := generateTestKey(t)
 
 	testCases := map[string]struct {
@@ -253,7 +255,7 @@ func TestNewSourceEscapesDiscoveryPathSegments(t *testing.T) {
 		expectedPath  string
 	}{
 		"default path": {
-			discoveryPath: ".well-known/openid-configuration",
+			discoveryPath: "",
 			expectedPath:  "/realms/my-realm/.well-known/openid-configuration",
 		},
 		"escaped parent reference is sent literally": {
@@ -268,7 +270,7 @@ func TestNewSourceEscapesDiscoveryPathSegments(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("OIDC_DISCOVERY_PATH", tc.discoveryPath)
+			t.Parallel()
 
 			var receivedPath atomic.Value
 			testServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -277,7 +279,7 @@ func TestNewSourceEscapesDiscoveryPathSegments(t *testing.T) {
 			}))
 			t.Cleanup(testServer.Close)
 
-			source, err := NewSource(t.Context(), clientID, testServer.URL+"/realms/my-realm", "", "", "", jwkKey)
+			source, err := NewSource(t.Context(), clientID, testServer.URL+"/realms/my-realm", tc.discoveryPath, "", "", "", jwkKey)
 			require.NoError(t, err)
 
 			_, err = source.Token()
@@ -293,7 +295,7 @@ func TestNewSourceCustomDiscoveryURL(t *testing.T) {
 	key, jwkKey := generateTestKey(t)
 
 	// customDiscoveryURL points at a path that is neither the default
-	// ".well-known/openid-configuration" nor a value derivable via OIDC_DISCOVERY_PATH, proving
+	// ".well-known/openid-configuration" nor a value derivable from the discovery path, proving
 	// that a fully custom discoveryURL is honoured verbatim.
 	const customDiscoveryPath = "/custom/metadata/endpoint"
 
@@ -335,7 +337,7 @@ func TestNewSourceCustomDiscoveryURL(t *testing.T) {
 	}))
 	t.Cleanup(testServer.Close)
 
-	source, err := NewSource(t.Context(), clientID, testServer.URL, testServer.URL+customDiscoveryPath, "", "", jwkKey)
+	source, err := NewSource(t.Context(), clientID, testServer.URL, "", testServer.URL+customDiscoveryPath, "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -393,7 +395,7 @@ func TestNewSourceExplicitTokenEndpoint(t *testing.T) {
 	// issuerURL is deliberately left pointing at the test server so that, if discovery were ever
 	// attempted, it would hit the (404-returning) default discovery path above rather than the
 	// discoveryURL used by other tests, making an accidental discovery call detectable.
-	source, err := NewSource(t.Context(), clientID, testServer.URL, "", testServer.URL+"/oauth/token", "", jwkKey)
+	source, err := NewSource(t.Context(), clientID, testServer.URL, "", "", testServer.URL+"/oauth/token", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -421,7 +423,7 @@ func TestDiscoveryCaching(t *testing.T) {
 	// rather than the outer token cache.
 	testServer, discoveryHits, tokenHits := newHappyPathServer(t, key, 0)
 
-	source, err := NewSource(t.Context(), clientID, testServer.URL, "", "", "", jwkKey)
+	source, err := NewSource(t.Context(), clientID, testServer.URL, "", "", "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -451,7 +453,7 @@ func TestTokenReuse(t *testing.T) {
 
 	testServer, discoveryHits, tokenHits := newHappyPathServer(t, key, 3600)
 
-	source, err := NewSource(t.Context(), clientID, testServer.URL, "", "", "", jwkKey)
+	source, err := NewSource(t.Context(), clientID, testServer.URL, "", "", "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -483,7 +485,7 @@ func TestPrivateKeyFlowTokenEndpointError(t *testing.T) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	})
 
-	source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", jwkKey)
+	source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -514,7 +516,7 @@ func TestPrivateKeyFlowMalformedTokenResponse(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", jwkKey)
+	source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -577,7 +579,7 @@ func TestResolveTokenEndpointDiscoveryFailures(t *testing.T) {
 			}))
 			t.Cleanup(testServer.Close)
 
-			source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", jwkKey)
+			source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", "", jwkKey)
 			require.NoError(t, err)
 
 			client := &http.Client{
@@ -615,7 +617,7 @@ func TestResolveTokenEndpointMissingTokenEndpoint(t *testing.T) {
 	}))
 	t.Cleanup(testServer.Close)
 
-	source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", jwkKey)
+	source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -643,7 +645,7 @@ func TestResolveTokenEndpointIssuerTrailingSlash(t *testing.T) {
 	// must be accepted.
 	testServer, _, tokenHits := newHappyPathServer(t, key, 3600)
 
-	source, err := NewSource(t.Context(), clientID, testServer.URL+"/", "", "", "", jwkKey)
+	source, err := NewSource(t.Context(), clientID, testServer.URL+"/", "", "", "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -705,7 +707,7 @@ func TestResolveTokenEndpointNoIssuerConfiguredSkipsMismatchCheck(t *testing.T) 
 
 	// issuerURL is deliberately left empty, as it would be when only a discovery metadata URL is
 	// configured and no issuer/auth endpoint is set.
-	source, err := NewSource(t.Context(), clientID, "", testServer.URL+customDiscoveryPath, "", "", jwkKey)
+	source, err := NewSource(t.Context(), clientID, "", "", testServer.URL+customDiscoveryPath, "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{
@@ -739,7 +741,7 @@ func TestResolveTokenEndpointIssuerMismatch(t *testing.T) {
 	}))
 	t.Cleanup(testServer.Close)
 
-	source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", jwkKey)
+	source, err := NewSource(t.Context(), "client-id", testServer.URL, "", "", "", "", jwkKey)
 	require.NoError(t, err)
 
 	client := &http.Client{

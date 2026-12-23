@@ -13,7 +13,7 @@ mappings:
     id: "{{ .repository.id }}"
     name: "{{ .repository.name }}"
     fullName: "{{ .repository.full_name }}"
-    description: "{{ .repository.description }}"
+    description: '{{ or (get "description" .repository "") "" | quote }}'
     htmlUrl: "{{ .repository.html_url }}"
     language: |-
       {{ $language := (get "language" .repository "") -}}

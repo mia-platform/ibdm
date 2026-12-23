@@ -13,49 +13,47 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
-func TestGetWebhookMissingBaseURL(t *testing.T) {
+func TestGetWebhookMissingVulnerabilityAPI(t *testing.T) {
 	t.Parallel()
 
-	s := &Source{
-		webhookConfig: webhookConfig{
-			WebhookPath: "/sysdig/webhook",
-			BearerToken: "test-token",
+	testCases := map[string]struct {
+		webhook     webhookSettings
+		expectedMsg string
+	}{
+		"missing url": {
+			webhook:     webhookSettings{WebhookPath: "/sysdig/webhook", VulnerabilityToken: "test-token"},
+			expectedMsg: "sysdig source: missing setting: /source/connection/parameters/url: required",
+		},
+		"missing token": {
+			webhook:     webhookSettings{WebhookPath: "/sysdig/webhook", VulnerabilityURL: "https://eu1.app.sysdig.com"},
+			expectedMsg: "sysdig source: missing setting: /source/connection/secrets/api-token: required",
 		},
 	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := s.GetWebhook(t.Context(), nil, nil)
-	require.ErrorIs(t, err, ErrSysdigSource)
-	require.ErrorIs(t, err, ErrMissingEnvVariable)
-	assert.Contains(t, err.Error(), "SYSDIG_BASE_URL")
-}
-
-func TestGetWebhookMissingBearerToken(t *testing.T) {
-	t.Parallel()
-
-	s := &Source{
-		webhookConfig: webhookConfig{
-			WebhookPath: "/sysdig/webhook",
-			BaseURL:     "https://eu1.app.sysdig.com",
-		},
+			s := &Source{webhook: tc.webhook}
+			_, err := s.GetWebhook(t.Context(), nil, nil)
+			require.ErrorIs(t, err, ErrSysdigSource)
+			require.ErrorIs(t, err, settings.ErrMissingSetting)
+			assert.EqualError(t, err, tc.expectedMsg)
+		})
 	}
-
-	_, err := s.GetWebhook(t.Context(), nil, nil)
-	require.ErrorIs(t, err, ErrSysdigSource)
-	require.ErrorIs(t, err, ErrMissingEnvVariable)
-	assert.Contains(t, err.Error(), "SYSDIG_BEARER_TOKEN")
 }
 
 func TestGetWebhookValidConfig(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
-			WebhookPath: "/sysdig/webhook",
-			BaseURL:     "https://eu1.app.sysdig.com",
-			BearerToken: "test-token",
+		webhook: webhookSettings{
+			WebhookPath:        "/sysdig/webhook",
+			VulnerabilityURL:   "https://eu1.app.sysdig.com",
+			VulnerabilityToken: "test-token",
 		},
 	}
 
@@ -70,10 +68,10 @@ func TestWebhookHandlerInvalidJSON(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
-			WebhookPath: "/sysdig/webhook",
-			BaseURL:     "https://eu1.app.sysdig.com",
-			BearerToken: "test-token",
+		webhook: webhookSettings{
+			WebhookPath:        "/sysdig/webhook",
+			VulnerabilityURL:   "https://eu1.app.sysdig.com",
+			VulnerabilityToken: "test-token",
 		},
 	}
 
@@ -88,10 +86,10 @@ func TestWebhookHandlerUnknownEvent(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
-			WebhookPath: "/sysdig/webhook",
-			BaseURL:     "https://eu1.app.sysdig.com",
-			BearerToken: "test-token",
+		webhook: webhookSettings{
+			WebhookPath:        "/sysdig/webhook",
+			VulnerabilityURL:   "https://eu1.app.sysdig.com",
+			VulnerabilityToken: "test-token",
 		},
 	}
 
@@ -156,10 +154,10 @@ func TestWebhookHandlerValidEventViaEventID(t *testing.T) {
 	}))
 
 	s := &Source{
-		webhookConfig: webhookConfig{
-			WebhookPath: "/sysdig/webhook",
-			BaseURL:     vc.baseURL,
-			BearerToken: vc.bearerToken,
+		webhook: webhookSettings{
+			WebhookPath:        "/sysdig/webhook",
+			VulnerabilityURL:   vc.baseURL,
+			VulnerabilityToken: vc.bearerToken,
 		},
 		vulnClient: vc,
 	}
@@ -235,10 +233,10 @@ func TestWebhookHandlerValidEventViaEventDataName(t *testing.T) {
 	}))
 
 	s := &Source{
-		webhookConfig: webhookConfig{
-			WebhookPath: "/sysdig/webhook",
-			BaseURL:     vc.baseURL,
-			BearerToken: vc.bearerToken,
+		webhook: webhookSettings{
+			WebhookPath:        "/sysdig/webhook",
+			VulnerabilityURL:   vc.baseURL,
+			VulnerabilityToken: vc.bearerToken,
 		},
 		vulnClient: vc,
 	}
@@ -284,10 +282,10 @@ func TestWebhookHandlerProcessorError(t *testing.T) {
 	}))
 
 	s := &Source{
-		webhookConfig: webhookConfig{
-			WebhookPath: "/sysdig/webhook",
-			BaseURL:     vc.baseURL,
-			BearerToken: vc.bearerToken,
+		webhook: webhookSettings{
+			WebhookPath:        "/sysdig/webhook",
+			VulnerabilityURL:   vc.baseURL,
+			VulnerabilityToken: vc.bearerToken,
 		},
 		vulnClient: vc,
 	}

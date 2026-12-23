@@ -5,31 +5,31 @@ The Google Cloud Platform Integration of `ibdm` can work in two modes:
 - subscribing to a PubSub that is receiving events from a GCP Cloud Asset Feed
 - getting resources via the Cloud Asset REST APIs
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configuration](#configuration). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
-Once you have the `ibdm` binary available the run of the integration is straightforward.
-
-If you want to start a new integration with the PubSub subscription yuo can run the following
+If you want to start a new integration with the PubSub subscription you can run the following
 command:
 
 ```sh
-ibdm run gcp --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 if you want to start a Cloud Asset sync process run this instead:
 
 ```sh
-ibdm sync gcp --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list gcp` prints the internal mappings of this integration. Select them with
-`--include-internal-mappings`, as described in
+`mappings.include`, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
 Every internal mapping is selected on its own. The sync asks the Cloud Asset API for exactly the asset types
@@ -61,9 +61,9 @@ The outbound IPs of a GKE cluster are the ones of the Cloud NAT gateways of its 
 cluster. Select the `clusters`, `routers` and `addresses` mappings together with `networks`, then navigate:
 
 1. from the `Cluster` to its `Network`;
-2. from the `Network` to the `Router` items that are part of it, and keep the ones whose `spec.location` is the
+1. from the `Network` to the `Router` items that are part of it, and keep the ones whose `spec.location` is the
    region of the cluster (`spec.location` of the cluster);
-3. from each `Router` to the `Address` items it depends on: they are the NAT IPs, whether they were reserved by
+1. from each `Router` to the `Address` items it depends on: they are the NAT IPs, whether they were reserved by
    you (`MANUAL_ONLY` NAT) or allocated by Google Cloud (`AUTO_ONLY` NAT, `spec.purpose` is `nat_auto`).
 
 `spec.nats` of the router tells which NAT gateways it hosts, how they allocate IPs and which subnetworks they
@@ -99,22 +99,130 @@ a snapshot schedule are included, with `spec.autoCreated` set, and can be numero
 
 ## Configuration
 
-In addition to other environment variables the GCP source can require additional ones:
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
-- `GOOGLE_CLOUD_PUBSUB_PROJECT`: the project where the PubSub is located
-- `GOOGLE_CLOUD_PUBSUB_SUBSCRIPTION`: the name of the subscription where the source will connect
-- `GOOGLE_CLOUD_SYNC_PARENT`: name of the organization, folder, or project where the resources to
-	sync are located. Must be one of `organizations/[organization-number]`, `projects/[project-id]`,
-	`projects/[project-number]`, or `folders/[folder-number]`.
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `gcp`. |
+| `connection.authMethod` | string | `default` | when `connection` is present | `default`, `service-account-key`, `external-account` or `impersonation`: see [Authentication](#authentication). |
+| `connection.parameters.config-file` | absolute path | | with `external-account` | The path of the external account configuration file of workload identity federation, whose `type` is `external_account`. |
+| `connection.parameters.target-service-account` | string | | with `impersonation` | The email address of the service account to impersonate. |
+| `connection.parameters.delegates` | array of strings | | no | The email addresses of the service accounts of the delegation chain, from the base identity to the target service account. `impersonation` only. |
+| `connection.parameters.scopes` | array of strings | `["https://www.googleapis.com/auth/cloud-platform"]` | no | The OAuth 2.0 scopes of the impersonated credentials. `impersonation` only. |
+| `connection.secrets.service-account-key` | secret | | with `service-account-key` | The content of the JSON key of a service account, not its path: usually a file reference. Optional base identity of `impersonation`. |
+| `syncParent` | string | | in sync mode | The organization, folder or project where the resources to sync are located: `organizations/[organization-number]`, `folders/[folder-number]`, `projects/[project-id]` or `projects/[project-number]`. |
+| `pubsub.project` | string | | in run mode | The project where the PubSub subscription is located. |
+| `pubsub.subscription` | string | | in run mode | The name of the subscription the source connects to, without its project. |
 
-The `GOOGLE_CLOUD_PUBSUB_PROJECT` and `GOOGLE_CLOUD_PUBSUB_SUBSCRIPTION` are needed if you want
-to get date trough PubSub, and only `GOOGLE_CLOUD_SYNC_PARENT` is needed for getting data
-via the Cloud Asset API.
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
+
+Only `syncParent` is needed to get data through the Cloud Asset API, and only the `pubsub` block to
+get data through PubSub. A document used by both `ibdm sync` and `ibdm run` sets all three:
+`ibdm config validate` reports the missing ones as warnings that name the mode needing them.
+
+### Example
+
+A document that syncs the assets of a folder and, in run mode, reads the asset changes from a
+subscription, as a service account whose key is mounted as a file:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "gcp",
+    "connection": {
+      "authMethod": "service-account-key",
+      "secrets": {
+        "service-account-key": {"type": "file", "path": "/etc/ibdm/secrets/gcp-key.json"}
+      }
+    },
+    "syncParent": "folders/123456789012",
+    "pubsub": {
+      "project": "my-org-inventory",
+      "subscription": "ibdm-asset-feed"
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-gcp",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
 
 ## Authentication
 
-The GCP source support authentication through the [Application Default Credentials] or via
-a service account key file located at the path set in the `GOOGLE_APPLICATION_CREDENTIALS`
-env variable.
+The `connection` block selects the identity the source reads Google Cloud as, for both the Cloud
+Asset API and PubSub. A field of another method is an error.
+
+### Application Default Credentials
+
+Without `connection`, or with `"authMethod": "default"`, the source authenticates through the
+[Application Default Credentials]: the attached service account of the machine or the workload
+identity of the pod, or the key file at the path set in the `GOOGLE_APPLICATION_CREDENTIALS`
+environment variable, which the Google Cloud client libraries read by themselves.
+
+```json
+"connection": {
+  "authMethod": "default"
+}
+```
+
+### Service Account Key
+
+`service-account-key` uses the JSON key of a service account. The secret is the content of the key,
+so reference the key file with `{"type": "file"}`:
+
+```json
+"connection": {
+  "authMethod": "service-account-key",
+  "secrets": {
+    "service-account-key": {"type": "file", "path": "/etc/ibdm/secrets/gcp-key.json"}
+  }
+}
+```
+
+### Workload Identity Federation
+
+`external-account` uses an external account configuration file, generated by Google Cloud for
+workload identity federation. `ibdm` reads and checks the file when it loads the document:
+
+```json
+"connection": {
+  "authMethod": "external-account",
+  "parameters": {
+    "config-file": "/etc/ibdm/gcp/credential-configuration.json"
+  }
+}
+```
+
+### Impersonation
+
+`impersonation` impersonates `target-service-account`, with the `service-account-key` secret as base
+identity when given, or else with the Application Default Credentials. The base identity needs the
+Service Account Token Creator role on the target service account, or on each service account of
+`delegates`:
+
+```json
+"connection": {
+  "authMethod": "impersonation",
+  "parameters": {
+    "target-service-account": "ibdm-reader@my-org-inventory.iam.gserviceaccount.com"
+  }
+}
+```
 
 [Application Default Credentials]: https://docs.cloud.google.com/docs/authentication/application-default-credentials

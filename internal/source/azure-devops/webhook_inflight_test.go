@@ -24,7 +24,7 @@ func TestWebhookWorkStopsWhenContextIsDone(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		s := &Source{config: config{WebhookPath: "/azure-devops/webhook"}}
+		s := &Source{webhook: webhookSettings{WebhookPath: "/azure-devops/webhook"}}
 		typesToStream := map[string]source.MappingExtras{
 			gitRepositoryType: {testMappingName: {"eventNames": []any{"git.repo.created"}}},
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mia-platform/ibdm/internal/logger"
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
 const (
@@ -29,8 +30,8 @@ const (
 
 	webhookErrorBody = `{"error":"Internal Server Error","message":"error processing webhook message","statusCode":500}`
 
-	// testMaxBodySize is the default of HTTP_MAX_BODY_SIZE.
-	testMaxBodySize = 4 * 1024 * 1024
+	// testMaxBodySize is the default of Config.MaxBodySize.
+	testMaxBodySize = DefaultMaxBodySize
 )
 
 // syncBuffer is a bytes.Buffer safe for concurrent use: the server writes logs from its own
@@ -54,11 +55,11 @@ func (b *syncBuffer) String() string {
 
 // testConfig returns the default configuration of the server, bound to a random free port on
 // the loopback interface.
-func testConfig() config {
-	return config{
+func testConfig() Config {
+	return Config{
 		DisableStartupMessage: true,
-		HTTPHost:              "127.0.0.1",
-		HTTPPort:              0,
+		Host:                  "127.0.0.1",
+		Port:                  0,
 		MaxBodySize:           testMaxBodySize,
 	}
 }
@@ -72,7 +73,7 @@ func newTestServer(t *testing.T) (*impServer, *syncBuffer) {
 
 // newTestServerWithConfig returns a server built from cfg, whose logs are written to the
 // returned buffer.
-func newTestServerWithConfig(t *testing.T, cfg config) (*impServer, *syncBuffer) {
+func newTestServerWithConfig(t *testing.T, cfg Config) (*impServer, *syncBuffer) {
 	t.Helper()
 
 	buffer := new(syncBuffer)
@@ -150,8 +151,12 @@ func serve(srv *impServer, req *http.Request) *httptest.ResponseRecorder {
 }
 
 func TestNewServer(t *testing.T) {
+	t.Parallel()
+
 	t.Run("defaults", func(t *testing.T) {
-		srvInterface, err := NewServer(t.Context())
+		t.Parallel()
+
+		srvInterface, err := NewServer(t.Context(), DefaultConfig())
 		require.NoError(t, err)
 
 		srv, ok := srvInterface.(*impServer)
@@ -163,20 +168,25 @@ func TestNewServer(t *testing.T) {
 		require.Equal(t, http.StatusOK, response.Code)
 	})
 
-	t.Run("host and port from the environment", func(t *testing.T) {
-		t.Setenv("HTTP_HOST", "127.0.0.1")
-		t.Setenv("HTTP_PORT", "8080")
+	t.Run("host and port from the configuration", func(t *testing.T) {
+		t.Parallel()
 
-		srvInterface, err := NewServer(t.Context())
+		cfg := DefaultConfig()
+		cfg.Host = "127.0.0.1"
+		cfg.Port = 8080
+		srvInterface, err := NewServer(t.Context(), cfg)
 		require.NoError(t, err)
 		require.Equal(t, "127.0.0.1:8080", srvInterface.(*impServer).webhook.addr)
 	})
 
-	t.Run("invalid environment", func(t *testing.T) {
-		t.Setenv("HTTP_PORT", "655350")
+	t.Run("invalid configuration", func(t *testing.T) {
+		t.Parallel()
 
-		_, err := NewServer(t.Context())
-		require.ErrorIs(t, err, ErrEnvVariablesNotValid)
+		cfg := DefaultConfig()
+		cfg.Port = 655350
+		srv, err := NewServer(t.Context(), cfg)
+		require.ErrorIs(t, err, settings.ErrInvalidSetting)
+		require.Nil(t, srv)
 	})
 }
 

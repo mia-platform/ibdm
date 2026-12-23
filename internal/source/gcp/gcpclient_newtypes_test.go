@@ -147,7 +147,7 @@ func streamSingleEvent(t *testing.T, typeToStream string, eventPath string) sour
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	config := pubSubConfig{ProjectID: "test-project", SubscriptionID: "subscription-id"}
+	config := pubSubSettings{ProjectID: "test-project", SubscriptionID: "subscription-id"}
 	topicName := fmt.Sprintf(testTopicTemplate, config.ProjectID)
 	subscriptionName := fmt.Sprintf("projects/%s/subscriptions/%s", config.ProjectID, config.SubscriptionID)
 

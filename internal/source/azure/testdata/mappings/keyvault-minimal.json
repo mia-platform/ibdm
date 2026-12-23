@@ -1,0 +1,15 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.KeyVault/vaults/my-other-vault",
+  "name": "my-other-vault",
+  "type": "microsoft.keyvault/vaults",
+  "location": "westeurope",
+  "properties": {
+    "enableRbacAuthorization": false,
+    "enableSoftDelete": true,
+    "enabledForDeployment": true,
+    "provisioningState": "Succeeded",
+    "publicNetworkAccess": "Disabled",
+    "tenantId": "00000000-0000-0000-0000-000000000002",
+    "vaultUri": "https://my-other-vault.vault.azure.net/"
+  }
+}

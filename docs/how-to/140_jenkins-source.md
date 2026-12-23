@@ -4,27 +4,30 @@ The Jenkins Integration of `ibdm` connects to a self-hosted [Jenkins](https://ww
 through its [JSON REST API](https://www.jenkins.io/doc/book/using/remote-access-api/).
 It supports pull-based sync only.
 
-## Commands
+## Running the Integration
 
-The command below uses every internal mapping shipped for the integration. To choose which of them
-run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configuration](#configuration). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
 ### Sync
 
 ```sh
-ibdm sync jenkins --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 Performs a one-off synchronisation: walks the folder tree of the controller, reads the requested data
 and exits.
 
-The integration has no event stream: `ibdm run jenkins` is refused as an invalid integration name.
+The integration has no event stream: `ibdm run` refuses a document whose `source.type` is `jenkins`,
+with the error `jenkins does not support run: it supports sync only`.
 
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list jenkins` prints the internal mappings of this integration. Select them with
-`--include-internal-mappings`, as described in
+`mappings.include`, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
 | Internal mapping | Sync | Its relationships point at |
@@ -67,16 +70,58 @@ for how the source chooses between them and what each one provides.
 
 ## Configuration
 
-All configuration is read from environment variables.
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
-### Environment Variables
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `jenkins`. |
+| `connection.authMethod` | string | | always | `api-token`: a username and one of its API tokens. |
+| `connection.parameters.url` | URL | | always | URL of the controller, with scheme and an optional path (e.g. `https://ci.example.com` or `https://ci.example.com/jenkins`). It must not include user information, a query or a fragment. It also identifies the controller in the Catalog: see [Items Are Identified by the Controller URL](#items-are-identified-by-the-controller-url). |
+| `connection.parameters.username` | string | | always | Jenkins user that owns the API token. Sent as the HTTP Basic Auth username. |
+| `connection.secrets.api-token` | secret | | always | [API token](https://www.jenkins.io/doc/book/system-administration/authenticating-scripted-clients/) of the user. Sent as the HTTP Basic Auth password and never logged. |
+| `httpTimeout` | duration | `30s` | no | The timeout of every request to the controller, such as `30s` or `1m`. Must be positive. |
 
-| Env Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `JENKINS_URL` | Yes | _(empty)_ | URL of the controller, with scheme and an optional path (e.g. `https://ci.example.com` or `https://ci.example.com/jenkins`). It must not include user information, a query or a fragment. It also identifies the controller in the Catalog: see [Items Are Identified by the Controller URL](#items-are-identified-by-the-controller-url). |
-| `JENKINS_USERNAME` | Yes | _(empty)_ | Jenkins user that owns the API token. Sent as the HTTP Basic Auth username. |
-| `JENKINS_API_TOKEN` | Yes | _(empty)_ | [API token](https://www.jenkins.io/doc/book/system-administration/authenticating-scripted-clients/) of the user. Sent as the HTTP Basic Auth password and never logged. |
-| `JENKINS_HTTP_TIMEOUT` | No | `30s` | Timeout for HTTP requests, parsed as a Go `time.Duration`. Must be positive. |
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
+
+### Example
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "jenkins",
+    "connection": {
+      "authMethod": "api-token",
+      "parameters": {
+        "url": "https://ci.example.com/jenkins",
+        "username": "ibdm-reader"
+      },
+      "secrets": {
+        "api-token": {"type": "env", "key": "JENKINS_API_TOKEN"}
+      }
+    },
+    "httpTimeout": "1m"
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-jenkins",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
 
 ## Authentication
 
@@ -96,7 +141,7 @@ When the user lacks the permission to list the plugins, the sync logs the missin
 Warn level, emits no `plugin` item and still succeeds with the other data types. Any other failure
 listing the plugins is reported as an error.
 
-Every request is built from `JENKINS_URL`: the URLs returned by Jenkins are only reported in the
+Every request is built from `connection.parameters.url`: the URLs returned by Jenkins are only reported in the
 data and never called, so the credentials are only sent to the configured controller.
 
 Every request asks for English responses with the `Accept-Language: en` header, so the texts that
@@ -116,8 +161,8 @@ is set to ignore the language of the request answers in its own language instead
 | `credential` | ✅ |
 | `plugin` | ✅ |
 
-Every data type carries a `controller` key shaped as `{key, url}`: `url` is `JENKINS_URL` without its
-trailing slash, and `key` is `JENKINS_URL` normalised as described in
+Every data type carries a `controller` key shaped as `{key, url}`: `url` is `connection.parameters.url`
+without its trailing slash, and `key` is that URL normalised as described in
 [Items Are Identified by the Controller URL](#items-are-identified-by-the-controller-url), for
 example `ci.example.com/jenkins`. Both come from the configuration, never from the URLs in the Jenkins
 responses, which follow the root URL setting of the controller. The Jenkins names (`fullName`,
@@ -389,11 +434,8 @@ completed builds, or `primaryBranch` and the counters of a multibranch project w
 null in the item. The optional fields nested in an object, such as `failure` of a stage, are
 absent.
 
-For local development and debugging, add the `--local-output` flag to send results to stdout:
-
-```sh
-ibdm sync jenkins --include-internal-mappings=all --local-output
-```
+For local development and debugging, write the results to the standard output with the `stdout`
+destination: see [Standard Output](./020_destinations.md#standard-output).
 
 ## Error Handling
 
@@ -480,7 +522,7 @@ multibranch projects only takes 2, because the branches are not walked.
 
 The Jenkins names, such as the `fullName` of a job or the id of a credential, are unique only within
 one controller. The internal mappings combine them with the controller key, derived from
-`JENKINS_URL`:
+`connection.parameters.url`:
 
 - the scheme is dropped, so moving from `http` to `https` keeps the same items;
 - the host is lowercased;
@@ -494,7 +536,7 @@ For example, `HTTPS://CI.Example.com:443/jenkins/` and `https://ci.example.com/j
 key `ci.example.com/jenkins`. Several controllers can therefore write to the same Catalog, with two
 consequences:
 
-- changing `JENKINS_URL` to an address with a different key, such as a new domain, a different path
+- changing `connection.parameters.url` to an address with a different key, such as a new domain, a different path
   or an internal address of the same controller, creates a new set of items, and the old ones stay
   in the Catalog, as described in [Items Are Never Deleted](#items-are-never-deleted);
 - two controllers reached through the same address, such as the same in-cluster service name in two

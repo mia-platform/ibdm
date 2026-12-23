@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1",
+  "title": "ibdm configuration document",
+  "description": "The configuration of one ibdm process: the source it reads, the mappings it applies, the destination it writes to, the HTTP server of run mode and the log level.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "The schema of the document, for editors. ibdm ignores it.",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the document format.",
+      "const": 1
+    },
+    "source": {
+      "description": "The integration that ibdm reads from, selected by its type, and its settings.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "The integration.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "mappings": {
+      "$ref": "urn:ibdm:config:v1:mappings"
+    },
+    "destination": {
+      "$ref": "urn:ibdm:config:v1:destination"
+    },
+    "server": {
+      "$ref": "urn:ibdm:config:v1:server"
+    },
+    "log": {
+      "$ref": "urn:ibdm:config:v1:log"
+    }
+  },
+  "required": [
+    "version",
+    "source",
+    "destination"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "secret": {
+      "title": "Secret",
+      "description": "A secret: either the value itself as a string, or a reference to an environment variable or a file that holds it. Prefer references: a value written in the document is accepted with a warning in run mode.",
+      "type": [
+        "string",
+        "object"
+      ],
+      "if": {
+        "type": "object"
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "description": "The kind of reference.",
+            "enum": [
+              "env",
+              "file"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "env"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/secretEnv"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "file"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/secretFile"
+            }
+          }
+        ]
+      }
+    },
+    "secretEnv": {
+      "title": "Environment variable",
+      "description": "The value of an environment variable. The variable must be set when the secret is read; it may be set to the empty string.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "env"
+        },
+        "key": {
+          "description": "The name of the environment variable.",
+          "type": "string",
+          "minLength": 1
+        },
+        "encoding": {
+          "$ref": "#/$defs/secretEncoding"
+        }
+      },
+      "required": [
+        "type",
+        "key"
+      ],
+      "additionalProperties": false
+    },
+    "secretFile": {
+      "title": "File",
+      "description": "The content of a file, without one trailing newline, or the value of one key in it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "file"
+        },
+        "path": {
+          "description": "The absolute path of the file.",
+          "$ref": "#/$defs/absolutePath"
+        },
+        "key": {
+          "description": "The key to read from the file instead of its whole content. In a file with the .json extension it is a path such as \"database.credentials.[0].password\"; any other file is read as INI and the key is looked up in its default section. The value found must be a string.",
+          "type": "string"
+        },
+        "encoding": {
+          "$ref": "#/$defs/secretEncoding"
+        }
+      },
+      "required": [
+        "type",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "secretEncoding": {
+      "description": "How the value read is encoded. It is decoded after the key, if any, is extracted.",
+      "type": "string",
+      "enum": [
+        "base64"
+      ]
+    },
+    "duration": {
+      "description": "A duration in Go syntax, such as \"30s\", \"1m30s\" or \"250ms\".",
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+    },
+    "absolutePath": {
+      "description": "An absolute file path, such as \"/etc/ibdm/mappings\" or \"C:\\ibdm\\mappings\".",
+      "type": "string",
+      "pattern": "^(/|[A-Za-z]:\\\\)"
+    },
+    "httpUrl": {
+      "description": "An absolute http or https URL.",
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://"
+    }
+  }
+}

@@ -11,10 +11,10 @@ mappings:
     fullName: "{{ .repository.full_name }}"
     uuid: "{{ .repository.uuid | trimPrefix \"{\" | trimSuffix \"}\" }}"
     name: "{{ .repository.name }}"
-    slug: "{{ .repository.slug }}"
-    description: |-
-      {{ $d := (get "description" .repository "") -}}
-      {{- if $d -}}{{- .repository.description -}}{{- else -}}{{- "" | quote -}}{{- end }}
+    slug: |-
+      {{ $s := (get "slug" .repository "") -}}
+      {{- if $s -}}{{- .repository.slug -}}{{- else -}}{{- "" | quote -}}{{- end }}
+    description: '{{ or (get "description" .repository "") "" | quote }}'
     isPrivate: "{{ .repository.is_private }}"
     scm: "{{ .repository.scm }}"
     language: |-
@@ -24,11 +24,15 @@ mappings:
     defaultBranch: |-
       {{ $mb := (get "mainbranch" .repository "") -}}
       {{- if $mb -}}{{- .repository.mainbranch.name -}}{{- else -}}{{- "" | quote -}}{{- end }}
-    createdOn: "{{ .repository.created_on }}"
-    updatedOn: "{{ .repository.updated_on }}"
+    createdOn: |-
+      {{ $c := (get "created_on" .repository "") -}}
+      {{- if $c -}}{{- .repository.created_on -}}{{- else -}}{{- "" | quote -}}{{- end }}
+    updatedOn: |-
+      {{ $u := (get "updated_on" .repository "") -}}
+      {{- if $u -}}{{- .repository.updated_on -}}{{- else -}}{{- "" | quote -}}{{- end }}
     projectName: |-
-      {{ $p := (get "project" .repository "") -}}
-      {{- if $p -}}{{- .repository.project.name -}}{{- else -}}{{- "" | quote -}}{{- end }}
+      {{ $p := (or (get "project" .repository (object)) (object)) -}}
+      {{- or (get "name" $p "") "" | quote }}
     workspaceName: |-
-      {{ $w := (get "workspace" .repository "") -}}
-      {{- if $w -}}{{- .repository.workspace.name -}}{{- else -}}{{- "" | quote -}}{{- end }}
+      {{ $w := (or (get "workspace" .repository (object)) (object)) -}}
+      {{- or (get "name" $w "") "" | quote }}

@@ -368,7 +368,7 @@ func TestCountIssuesFailures(t *testing.T) {
 			if len(tc.responses) > 1 {
 				routes[idRoute(testListingJQL, pageToken(1))] = tc.responses[1:]
 			}
-			src, _ := newTestSource(t, newFakeJira(routes), func(s *settings) { s.retry.maxAttempts = 1 })
+			src, _ := newTestSource(t, newFakeJira(routes), func(s *sourceSettings) { s.retry.maxAttempts = 1 })
 
 			total, err := src.client.countIssues(t.Context(), testListingJQL)
 			require.Error(t, err)

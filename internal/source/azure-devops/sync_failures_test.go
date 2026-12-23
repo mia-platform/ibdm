@@ -124,7 +124,7 @@ func (api *fakeAPI) received() []string {
 // newTestSource returns a Source reading from api.
 func newTestSource(api *fakeAPI) *Source {
 	return &Source{
-		config: config{
+		api: apiSettings{
 			OrganizationURL: api.URL,
 			PersonalToken:   testPersonalToken,
 		},

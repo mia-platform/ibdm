@@ -32,17 +32,17 @@ const (
 func (s *Source) GetWebhook(_ context.Context, typesToStream map[string]source.MappingExtras, results chan<- source.Data) (source.Webhook, error) {
 	return source.Webhook{
 		Method: http.MethodPost,
-		Path:   s.webhookConfig.WebhookPath,
+		Path:   s.webhook.WebhookPath,
 		Handler: func(ctx context.Context, headers http.Header, body []byte) error {
 			log := logger.FromContext(ctx).WithName(loggerName)
 
 			signature := headers.Get(nexusSignatureHeader)
-			hasSecret := s.webhookConfig.WebhookSecret != ""
+			hasSecret := s.webhook.WebhookSecret != ""
 			hasSignature := signature != ""
 
 			switch {
 			case !hasSecret && hasSignature:
-				err := fmt.Errorf("%w: received %s but NEXUS_WEBHOOK_SECRET is not configured", ErrNexusSource, nexusSignatureHeader)
+				err := fmt.Errorf("%w: received %s but %s is not configured", ErrNexusSource, nexusSignatureHeader, webhookSecretPath)
 				log.Error("webhook request carries a signature but no secret is configured", "error", err.Error())
 				return err
 			case hasSecret && !hasSignature:
@@ -50,7 +50,7 @@ func (s *Source) GetWebhook(_ context.Context, typesToStream map[string]source.M
 				log.Error("webhook request missing signature header", "error", err.Error())
 				return err
 			case hasSecret && hasSignature:
-				if !verifySignature(body, signature, s.webhookConfig.WebhookSecret) {
+				if !verifySignature(body, signature, s.webhook.WebhookSecret) {
 					err := fmt.Errorf("%w: invalid webhook signature", ErrNexusSource)
 					log.Error("webhook request with invalid signature", "error", err.Error())
 					return err
@@ -65,7 +65,7 @@ func (s *Source) GetWebhook(_ context.Context, typesToStream map[string]source.M
 					return
 				}
 
-				data, err := processor.process(ctx, s.client, s.config.URLHost, typesToStream, body)
+				data, err := processor.process(ctx, s.client, s.api.URLHost, typesToStream, body)
 				if err != nil {
 					log.Error("error processing webhook event", "event", eventType, "error", err.Error())
 					return

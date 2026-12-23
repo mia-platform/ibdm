@@ -8,25 +8,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"sync/atomic"
 
-	"github.com/caarlos0/env/v11"
-
 	"github.com/mia-platform/ibdm/internal/destination"
 	"github.com/mia-platform/ibdm/internal/info"
 	"github.com/mia-platform/ibdm/internal/jwk"
+	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
-var (
-	errMissingClientID            = errors.New("MIA_CATALOG_CLIENT_ID is required when MIA_CATALOG_CLIENT_SECRET is set")
-	errMissingClientSecret        = errors.New("MIA_CATALOG_CLIENT_SECRET is required when MIA_CATALOG_CLIENT_ID is set")
-	errMissingClientIDForPrivKey  = errors.New("MIA_CATALOG_CLIENT_ID is required when MIA_CATALOG_PRIVATE_KEY is set")
-	errPrivateKeyWithClientSecret = errors.New("MIA_CATALOG_PRIVATE_KEY cannot be used with MIA_CATALOG_CLIENT_SECRET")
-	errMissingIssuerConfig        = errors.New("private-key JWT authentication requires one of MIA_CATALOG_ISSUER, MIA_CATALOG_ISSUER_METADATA or MIA_CATALOG_TOKEN_ENDPOINT")
-)
+// defaultAuthEndpointPath is the path of the default token endpoint of the client credentials
+// flow, on the host of the Catalog endpoint.
+const defaultAuthEndpointPath = "/oauth/token"
 
 var _ destination.Sender = &catalogDestination{}
 
@@ -54,134 +48,107 @@ func (e *CatalogError) Is(target error) bool {
 
 // catalogDestination implements destination.Sender against the Mia-Platform Catalog API.
 type catalogDestination struct {
-	// CatalogEndpoint is the base URL of the Mia-Platform Catalog API that receives sent data.
-	CatalogEndpoint string `env:"MIA_CATALOG_ENDPOINT,required"`
-	// ClientID is the OAuth2 client identifier used for either the client-credentials flow (with
-	// MIA_CATALOG_CLIENT_SECRET) or private-key JWT authentication (with MIA_CATALOG_PRIVATE_KEY_PATH).
-	ClientID string `env:"MIA_CATALOG_CLIENT_ID"`
-	// ClientSecret is the OAuth2 client secret used together with MIA_CATALOG_CLIENT_ID for the
-	// client-credentials flow. It cannot be combined with MIA_CATALOG_PRIVATE_KEY_PATH.
-	ClientSecret string `env:"MIA_CATALOG_CLIENT_SECRET"`
-	// PrivateKeyPath is the filesystem path to the private key used for private-key JWT
-	// authentication together with MIA_CATALOG_CLIENT_ID.
-	PrivateKeyPath string `env:"MIA_CATALOG_PRIVATE_KEY_PATH"`
-	// AuthEndpoint is the token endpoint used by the client-credentials flow. It is only meaningful
-	// together with MIA_CATALOG_CLIENT_ID and MIA_CATALOG_CLIENT_SECRET. When unset it defaults to
-	// the host of MIA_CATALOG_ENDPOINT with the /oauth/token path.
-	AuthEndpoint string `env:"MIA_CATALOG_AUTH_ENDPOINT"`
-	// Issuer is the OIDC issuer URL used as the discovery base and expected issuer for private-key
-	// JWT authentication. It is only meaningful together with MIA_CATALOG_CLIENT_ID and
-	// MIA_CATALOG_PRIVATE_KEY_PATH.
-	Issuer string `env:"MIA_CATALOG_ISSUER"`
-	// IssuerMetadata, when set, is fetched verbatim as the OIDC discovery document instead of the
-	// URL derived from MIA_CATALOG_ISSUER, to resolve the token endpoint for private-key JWT
-	// authentication. It is only meaningful together with MIA_CATALOG_CLIENT_ID and
-	// MIA_CATALOG_PRIVATE_KEY_PATH.
-	IssuerMetadata string `env:"MIA_CATALOG_ISSUER_METADATA"`
-	// TokenEndpoint, when set, is used directly as the token endpoint for private-key JWT
-	// authentication, skipping OIDC discovery entirely. It is only meaningful together with
-	// MIA_CATALOG_CLIENT_ID and MIA_CATALOG_PRIVATE_KEY_PATH.
-	TokenEndpoint string `env:"MIA_CATALOG_TOKEN_ENDPOINT"`
-	// CustomScope, when set, is used as the scope for private-key JWT authentication. It is only
-	// meaningful together with MIA_CATALOG_CLIENT_ID and MIA_CATALOG_PRIVATE_KEY_PATH.
-	CustomScope string `env:"MIA_CATALOG_CUSTOM_SCOPE"`
+	// CatalogEndpoint is the URL the items are posted to: the endpoint of the configuration, with
+	// the client id appended as one escaped path segment when the authentication method has one.
+	CatalogEndpoint string
+	// ClientID is the OAuth2 client identifier of the client credentials flow or of private-key
+	// JWT authentication.
+	ClientID string
+	// ClientSecret is the OAuth2 client secret of the client credentials flow.
+	ClientSecret string
+	// AuthEndpoint is the token endpoint of the client credentials flow.
+	AuthEndpoint string
+	// Issuer is the OIDC issuer of private-key JWT authentication.
+	Issuer string
+	// DiscoveryPath is the path of the OIDC discovery document under Issuer.
+	DiscoveryPath string
+	// IssuerMetadata is the URL of the OIDC discovery document of private-key JWT authentication,
+	// fetched instead of the one derived from Issuer.
+	IssuerMetadata string
+	// TokenEndpoint is the token endpoint of private-key JWT authentication, which skips the OIDC
+	// discovery.
+	TokenEndpoint string
+	// CustomScope is the scope requested by private-key JWT authentication.
+	CustomScope string
+	// ACLContextHeader is the value of the tenant selector header sent with every item, or empty
+	// to send no such header.
+	ACLContextHeader string
 
 	keys   *jwk.Keys
 	client atomic.Pointer[http.Client]
 }
 
-// NewDestination loads configuration from environment variables and returns a Catalog-backed destination.Sender.
-func NewDestination() (destination.Sender, error) {
-	destination := new(catalogDestination)
-	if err := env.Parse(destination); err != nil {
+// NewDestination returns a Catalog-backed destination.Sender configured by cfg, which it validates
+// first (see Config.Validate). The secrets of cfg must be resolved. Every error is a *CatalogError.
+func NewDestination(cfg Config) (destination.Sender, error) {
+	if err := cfg.Validate(); err != nil {
 		return nil, handleError(err)
 	}
 
-	endpointURL, err := url.Parse(destination.CatalogEndpoint)
+	publish, err := publishURL(cfg)
 	if err != nil {
-		return nil, handleError(fmt.Errorf("invalid MIA_CATALOG_ENDPOINT: %w", err))
-	}
-
-	if err := destination.validateAuthConfig(); err != nil {
 		return nil, handleError(err)
 	}
 
-	if len(destination.PrivateKeyPath) > 0 {
-		keys, err := jwk.LoadKeys(destination.PrivateKeyPath)
+	endpointURL, err := url.Parse(cfg.Endpoint)
+	if err != nil {
+		return nil, handleError(err)
+	}
+	endpointURL.Path = defaultAuthEndpointPath
+
+	dest := &catalogDestination{
+		CatalogEndpoint: publish,
+		AuthEndpoint:    endpointURL.String(),
+	}
+
+	if cfg.ACLContext != nil {
+		dest.ACLContextHeader, err = cfg.ACLContext.headerValue()
 		if err != nil {
 			return nil, handleError(err)
 		}
-		destination.keys = keys
 	}
 
-	if len(destination.AuthEndpoint) == 0 {
-		endpointURL.Path = "/oauth/token"
-		destination.AuthEndpoint = endpointURL.String()
-	} else {
-		_, err := url.Parse(destination.AuthEndpoint)
-		if err != nil {
-			return nil, handleError(fmt.Errorf("invalid MIA_CATALOG_AUTH_ENDPOINT: %w", err))
+	switch cfg.Auth.Method {
+	case AuthMethodClientCredentials:
+		dest.ClientID = cfg.Auth.ClientID
+		dest.ClientSecret = cfg.Auth.ClientSecret.Read()
+		if len(cfg.Auth.TokenEndpoint) > 0 {
+			dest.AuthEndpoint = cfg.Auth.TokenEndpoint
 		}
-	}
-
-	if len(destination.Issuer) > 0 {
-		_, err := url.Parse(destination.Issuer)
+	case AuthMethodPrivateKeyJWT:
+		keys, err := jwk.LoadKeys([]byte(cfg.Auth.PrivateKey.Read()), cfg.Auth.KeyID)
 		if err != nil {
-			return nil, handleError(fmt.Errorf("invalid MIA_CATALOG_ISSUER: %w", err))
+			return nil, handleError(err)
 		}
+		dest.keys = keys
+		dest.ClientID = cfg.Auth.ClientID
+		dest.Issuer = cfg.Auth.Issuer
+		dest.DiscoveryPath = cfg.Auth.DiscoveryPath
+		dest.IssuerMetadata = cfg.Auth.IssuerMetadata
+		dest.TokenEndpoint = cfg.Auth.TokenEndpoint
+		dest.CustomScope = cfg.Auth.Scope
 	}
 
-	if len(destination.IssuerMetadata) > 0 {
-		_, err := url.Parse(destination.IssuerMetadata)
-		if err != nil {
-			return nil, handleError(fmt.Errorf("invalid MIA_CATALOG_ISSUER_METADATA: %w", err))
-		}
-	}
-
-	if len(destination.TokenEndpoint) > 0 {
-		_, err := url.Parse(destination.TokenEndpoint)
-		if err != nil {
-			return nil, handleError(fmt.Errorf("invalid MIA_CATALOG_TOKEN_ENDPOINT: %w", err))
-		}
-	}
-
-	return destination, nil
+	return dest, nil
 }
 
-// validateAuthConfig ensures that the configured authentication method has all of its required
-// environment variables set.
-func (d *catalogDestination) validateAuthConfig() error {
-	hasClientID := len(d.ClientID) > 0
-	hasClientSecret := len(d.ClientSecret) > 0
-	hasPrivateKey := len(d.PrivateKeyPath) > 0
-
-	switch {
-	case hasPrivateKey:
-		return d.validatePrivateKeyAuthConfig()
-	case hasClientID && !hasClientSecret:
-		return errMissingClientSecret
-	case hasClientSecret && !hasClientID:
-		return errMissingClientID
+// publishURL returns the URL the items are posted to: the endpoint of cfg with its client id
+// appended as one escaped path segment, or the endpoint as written when the authentication method
+// has no client id.
+func publishURL(cfg Config) (string, error) {
+	if cfg.Auth.Method == AuthMethodNone || cfg.Auth.ClientID == "" {
+		return cfg.Endpoint, nil
 	}
 
-	return nil
-}
-
-// validatePrivateKeyAuthConfig validates the environment variables required by the private-key
-// JWT authentication method. It assumes MIA_CATALOG_PRIVATE_KEY_PATH is set.
-func (d *catalogDestination) validatePrivateKeyAuthConfig() error {
-	hasIssuerSource := len(d.Issuer) > 0 || len(d.IssuerMetadata) > 0 || len(d.TokenEndpoint) > 0
-
-	switch {
-	case len(d.ClientSecret) > 0:
-		return errPrivateKeyWithClientSecret
-	case len(d.ClientID) == 0:
-		return errMissingClientIDForPrivKey
-	case !hasIssuerSource:
-		return errMissingIssuerConfig
+	endpoint, err := url.Parse(cfg.Endpoint)
+	if err != nil {
+		return "", err
 	}
-
-	return nil
+	joined, err := urlpath.Join(endpoint, cfg.Auth.ClientID)
+	if err != nil {
+		return "", err
+	}
+	return joined.String(), nil
 }
 
 // SendData implements destination.Sender.
@@ -213,6 +180,9 @@ func (d *catalogDestination) handleRequest(ctx context.Context, method string, d
 	request.Header.Set("Accept", "application/json")
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	if d.ACLContextHeader != "" {
+		request.Header.Set(aclContextHeader, d.ACLContextHeader)
 	}
 
 	//nolint:contextcheck // need a new context because it will be used in token requests
@@ -256,11 +226,6 @@ func userAgentString() string {
 
 // handleError normalizes errors emitted by the Catalog destination.
 func handleError(err error) error {
-	var parseErr env.AggregateError
-	if errors.As(err, &parseErr) {
-		err = parseErr.Errors[0]
-	}
-
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}
@@ -276,7 +241,7 @@ func (d *catalogDestination) getClient(ctx context.Context) (*http.Client, error
 		return client, nil
 	}
 
-	transport, err := NewTransport(ctx, d.AuthEndpoint, d.ClientID, d.ClientSecret, d.Issuer, d.IssuerMetadata, d.TokenEndpoint, d.CustomScope, d.keys)
+	transport, err := NewTransport(ctx, d.AuthEndpoint, d.ClientID, d.ClientSecret, d.Issuer, d.DiscoveryPath, d.IssuerMetadata, d.TokenEndpoint, d.CustomScope, d.keys)
 	if err != nil {
 		return nil, err
 	}

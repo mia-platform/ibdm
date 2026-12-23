@@ -1,0 +1,7 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.NotificationHubs/namespaces/my-hub-namespace/notificationHubs/my-other-hub",
+  "name": "my-hub-namespace/my-other-hub",
+  "type": "microsoft.notificationhubs/namespaces/notificationhubs",
+  "location": "westeurope",
+  "properties": {"dailyMaxActiveDevices": 100, "registrationTtl": "90.00:00:00"}
+}

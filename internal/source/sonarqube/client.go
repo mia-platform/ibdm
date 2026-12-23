@@ -65,8 +65,8 @@ type client struct {
 	httpClient *http.Client
 }
 
-// newClient builds a client from the source configuration.
-func newClient(cfg config) *client {
+// newClient builds a client from the settings of the Web API.
+func newClient(cfg apiSettings) *client {
 	return &client{
 		baseURL:       cfg.URL,
 		token:         cfg.Token,
@@ -156,7 +156,7 @@ type analysisIssues struct {
 	// rules are the rules the issues cite, by rule key.
 	rules map[string]map[string]any
 	// truncated reports that SonarQube holds more issues than were read,
-	// because SONARQUBE_MAX_ISSUES was hit or a severity bucket is itself past
+	// because the maxIssues limit was hit or a severity bucket is itself past
 	// the pagination ceiling.
 	truncated bool
 
@@ -253,7 +253,7 @@ func (c *client) absorb(ctx context.Context, response *searchResponse, result *a
 		}
 		if len(result.issues) >= c.maxIssues {
 			result.truncated = true
-			logger.FromContext(ctx).WithName(loggerName).Warn("reached SONARQUBE_MAX_ISSUES; the rest of this analysis is not recorded", "limit", c.maxIssues)
+			logger.FromContext(ctx).WithName(loggerName).Warn("reached the limit set by "+maxIssuesPath+"; the rest of this analysis is not recorded", "limit", c.maxIssues)
 			return false
 		}
 		result.seen[key] = struct{}{}

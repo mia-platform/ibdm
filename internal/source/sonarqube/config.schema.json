@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:sonarqube",
+  "title": "SonarQube source",
+  "description": "The issues and analysis runs of a SonarQube server, read through its Web API, and the analyses it announces through a webhook.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "sonarqube"
+    },
+    "connection": {
+      "description": "The SonarQube server and the credentials ibdm reads it with.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: a token sent as a bearer token.",
+          "enum": [
+            "token"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "description": "The root of the SonarQube server every Web API request goes to, such as \"https://sonarqube.example.com\", with its context path if any. The server URL a webhook delivery carries is never followed. It must not be the root of the Web API: a path that is, ends in or goes below /api is rejected.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            },
+            "public-url": {
+              "description": "The address a person opens SonarQube at, used for the links on the items. When omitted, the links use the server URL a webhook delivery carries, and url in a sync. Set it when url is an address people cannot reach, such as an in-cluster address. Like url, it must be the root of the server, not of its Web API.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "token": {
+              "description": "A global analysis token, or a user token allowed to browse the analysed projects.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "required": [
+            "token"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod",
+        "parameters",
+        "secrets"
+      ],
+      "additionalProperties": false
+    },
+    "httpTimeout": {
+      "description": "The timeout of every request to the SonarQube Web API.",
+      "$ref": "urn:ibdm:config:v1#/$defs/duration",
+      "default": "30s"
+    },
+    "issueStatuses": {
+      "description": "The statuses of the issues read, such as \"OPEN\", \"CONFIRMED\" or \"ACCEPTED\": the issueStatuses filter of the Web API. Each status is one upper-case name, listed once.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[A-Z_]+$"
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "default": [
+        "OPEN",
+        "CONFIRMED"
+      ]
+    },
+    "newCodeOnly": {
+      "description": "Read only the issues in the new code period of each project.",
+      "type": "boolean",
+      "default": false
+    },
+    "maxIssues": {
+      "description": "The number of issues read at most for one project ref. A read that stops short is logged as a warning.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 20000
+    },
+    "projectKeys": {
+      "description": "The keys of the projects a sync reads. When omitted or empty, a sync reads every project the token can browse.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "scm": {
+      "description": "The links from the items to the analysed source code.",
+      "type": "object",
+      "properties": {
+        "provider": {
+          "description": "The forge the analysed repositories are on. \"auto\" recognises only gitlab.com, github.com, bitbucket.org and dev.azure.com; \"custom\" uses urlTemplate only; \"none\" writes no link.",
+          "enum": [
+            "auto",
+            "gitlab",
+            "github",
+            "bitbucket",
+            "bitbucket-server",
+            "azure-devops",
+            "custom",
+            "none"
+          ],
+          "default": "auto"
+        },
+        "urlTemplate": {
+          "description": "The shape of the link to a file and a line, overriding the shape of the forge. Placeholders: {repo}, {ref}, {path} and, in the trailing anchor, {line}.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "webhook": {
+      "description": "The webhook SonarQube calls in run mode.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The path the webhook is served on.",
+          "type": "string",
+          "pattern": "^/",
+          "default": "/sonarqube/webhook"
+        },
+        "secret": {
+          "description": "The secret configured on the SonarQube webhook, which signs every delivery. Required in run mode unless allowUnsigned is true; when set, every delivery is verified.",
+          "$ref": "urn:ibdm:config:v1#/$defs/secret"
+        },
+        "allowUnsigned": {
+          "description": "Accept unsigned deliveries when no secret is set. For a local setup only: the webhook has no other authentication.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "connection"
+  ],
+  "additionalProperties": false
+}

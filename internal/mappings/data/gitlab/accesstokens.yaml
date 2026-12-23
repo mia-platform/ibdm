@@ -6,19 +6,13 @@ mappings:
   identifier: |-
     {{ printf "%s" .token.id | sha256sum }}
   metadata:
-    title: "{{ .token.name }}"
+    title: '{{ .token.name | quote }}'
   spec:
     id: "{{ .token.id }}"
-    name: "{{ .token.name }}"
+    name: '{{ .token.name | quote }}'
     revoked: "{{ .token.revoked }}"
     createdAt: "{{ .token.created_at }}"
-    description: |-
-      {{ $description := (get "description" .token "") -}}
-      {{- if $description -}}
-        {{- .token.description -}}
-      {{- else -}}
-        {{- "" | quote -}}
-      {{- end }}
+    description: '{{ or (get "description" .token "") "" | quote }}'
     scopes: "{{ .token.scopes | toJSON }}"
     userId: "{{ .token.user_id }}"
     lastUsedAt: |-

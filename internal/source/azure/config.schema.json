@@ -1,0 +1,546 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:azure",
+  "title": "Azure source",
+  "description": "The resources of an Azure subscription: listed through Azure Resource Graph by a sync, and read from the Event Hub of an Event Grid system topic in run mode, which keeps its checkpoints in a Blob Storage container.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "azure"
+    },
+    "connections": {
+      "description": "Where and who ibdm reads Azure as: the credentials, and the Event Hub and checkpoint store of run mode.",
+      "type": "object",
+      "properties": {
+        "credentials": {
+          "description": "The identity ibdm reads Azure as: for the Resource Graph and Resources APIs, and for the Event Hub and the checkpoint store when they use the azure-identity method. Each authentication method takes its own parameters and secrets. When omitted, ibdm authenticates with the default credential chain of the Azure SDK, as with the default method.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The identifier of the connection in a connection registry. Ignored.",
+              "type": "string"
+            },
+            "name": {
+              "description": "The name of the connection. Ignored.",
+              "type": "string"
+            },
+            "title": {
+              "description": "The display name of the connection. Ignored.",
+              "type": "string"
+            },
+            "description": {
+              "description": "A description of the connection. Ignored.",
+              "type": "string"
+            },
+            "template": {
+              "description": "The template the connection was created from. Ignored.",
+              "type": "string"
+            },
+            "authMethod": {
+              "description": "The authentication method: default uses the default credential chain of the Azure SDK, which reads the AZURE_* environment variables; client-secret and client-certificate authenticate as a service principal with the client-secret or certificate secret; workload-identity uses the federated token in the token-file parameter; managed-identity uses the managed identity of the host, system-assigned or the user-assigned one at the client-id or resource-id parameter.",
+              "enum": [
+                "default",
+                "client-secret",
+                "client-certificate",
+                "workload-identity",
+                "managed-identity"
+              ],
+              "default": "default"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "tenant-id": {
+                  "description": "The Microsoft Entra tenant of the service principal or of the workload identity. Required by the client-secret, client-certificate and workload-identity methods, not allowed by the others.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "client-id": {
+                  "description": "The client ID of the service principal or of the workload identity, required by the client-secret, client-certificate and workload-identity methods; with the managed-identity method, the optional client ID of a user-assigned identity. Not allowed by the default method.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "token-file": {
+                  "description": "The absolute path of the file holding the federated token of the workload identity. Required by the workload-identity method, not allowed by the others.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "resource-id": {
+                  "description": "The resource ID of a user-assigned identity. Only for the managed-identity method, and not together with client-id.",
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            "secrets": {
+              "type": "object",
+              "properties": {
+                "client-secret": {
+                  "description": "The client secret of the service principal. Required by the client-secret method, not allowed by the others.",
+                  "$ref": "urn:ibdm:config:v1#/$defs/secret"
+                },
+                "certificate": {
+                  "description": "The PEM certificate of the service principal followed by its unencrypted RSA private key. Required by the client-certificate method, not allowed by the others.",
+                  "$ref": "urn:ibdm:config:v1#/$defs/secret"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "authMethod"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "authMethod": {
+                    "const": "default"
+                  }
+                },
+                "required": [
+                  "authMethod"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "parameters": {
+                    "properties": {
+                      "tenant-id": false,
+                      "client-id": false,
+                      "token-file": false,
+                      "resource-id": false
+                    }
+                  },
+                  "secrets": {
+                    "properties": {
+                      "client-secret": false,
+                      "certificate": false
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "authMethod": {
+                    "const": "client-secret"
+                  }
+                },
+                "required": [
+                  "authMethod"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "parameters": {
+                    "properties": {
+                      "token-file": false,
+                      "resource-id": false
+                    },
+                    "required": [
+                      "tenant-id",
+                      "client-id"
+                    ]
+                  },
+                  "secrets": {
+                    "properties": {
+                      "certificate": false
+                    },
+                    "required": [
+                      "client-secret"
+                    ]
+                  }
+                },
+                "required": [
+                  "parameters",
+                  "secrets"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "authMethod": {
+                    "const": "client-certificate"
+                  }
+                },
+                "required": [
+                  "authMethod"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "parameters": {
+                    "properties": {
+                      "token-file": false,
+                      "resource-id": false
+                    },
+                    "required": [
+                      "tenant-id",
+                      "client-id"
+                    ]
+                  },
+                  "secrets": {
+                    "properties": {
+                      "client-secret": false
+                    },
+                    "required": [
+                      "certificate"
+                    ]
+                  }
+                },
+                "required": [
+                  "parameters",
+                  "secrets"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "authMethod": {
+                    "const": "workload-identity"
+                  }
+                },
+                "required": [
+                  "authMethod"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "parameters": {
+                    "properties": {
+                      "resource-id": false
+                    },
+                    "required": [
+                      "tenant-id",
+                      "client-id",
+                      "token-file"
+                    ]
+                  },
+                  "secrets": {
+                    "properties": {
+                      "client-secret": false,
+                      "certificate": false
+                    }
+                  }
+                },
+                "required": [
+                  "parameters"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "authMethod": {
+                    "const": "managed-identity"
+                  }
+                },
+                "required": [
+                  "authMethod"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "parameters": {
+                    "properties": {
+                      "tenant-id": false,
+                      "token-file": false
+                    }
+                  },
+                  "secrets": {
+                    "properties": {
+                      "client-secret": false,
+                      "certificate": false
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "eventHub": {
+          "description": "The Event Hub run mode reads the resource changes from, fed by an Event Grid system topic of the subscription. Required in run mode.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The identifier of the connection in a connection registry. Ignored.",
+              "type": "string"
+            },
+            "name": {
+              "description": "The name of the connection. Ignored.",
+              "type": "string"
+            },
+            "title": {
+              "description": "The display name of the connection. Ignored.",
+              "type": "string"
+            },
+            "description": {
+              "description": "A description of the connection. Ignored.",
+              "type": "string"
+            },
+            "template": {
+              "description": "The template the connection was created from. Ignored.",
+              "type": "string"
+            },
+            "authMethod": {
+              "description": "The authentication method: connection-string uses the connection-string secret; azure-identity uses the identity of the credentials connection.",
+              "enum": [
+                "connection-string",
+                "azure-identity"
+              ]
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "The name of the Event Hub. Required by the azure-identity method; with the connection-string method, required when the connection string has no EntityPath and not allowed when it has one.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "namespace": {
+                  "description": "The Event Hubs namespace, as its name or as its fully qualified host name. Required by the azure-identity method, not allowed by the other.",
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            "secrets": {
+              "type": "object",
+              "properties": {
+                "connection-string": {
+                  "description": "The connection string of the Event Hubs namespace or of the Event Hub. Required by the connection-string method, not allowed by the other.",
+                  "$ref": "urn:ibdm:config:v1#/$defs/secret"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "authMethod"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "authMethod": {
+                    "const": "connection-string"
+                  }
+                },
+                "required": [
+                  "authMethod"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "parameters": {
+                    "properties": {
+                      "namespace": false
+                    }
+                  },
+                  "secrets": {
+                    "required": [
+                      "connection-string"
+                    ]
+                  }
+                },
+                "required": [
+                  "secrets"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "authMethod": {
+                    "const": "azure-identity"
+                  }
+                },
+                "required": [
+                  "authMethod"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "parameters": {
+                    "required": [
+                      "name",
+                      "namespace"
+                    ]
+                  },
+                  "secrets": {
+                    "properties": {
+                      "connection-string": false
+                    }
+                  }
+                },
+                "required": [
+                  "parameters"
+                ]
+              }
+            }
+          ]
+        },
+        "checkpointStore": {
+          "description": "The Blob Storage container run mode keeps the Event Hub checkpoints in. Required in run mode.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The identifier of the connection in a connection registry. Ignored.",
+              "type": "string"
+            },
+            "name": {
+              "description": "The name of the connection. Ignored.",
+              "type": "string"
+            },
+            "title": {
+              "description": "The display name of the connection. Ignored.",
+              "type": "string"
+            },
+            "description": {
+              "description": "A description of the connection. Ignored.",
+              "type": "string"
+            },
+            "template": {
+              "description": "The template the connection was created from. Ignored.",
+              "type": "string"
+            },
+            "authMethod": {
+              "description": "The authentication method: connection-string uses the connection-string secret; azure-identity uses the identity of the credentials connection.",
+              "enum": [
+                "connection-string",
+                "azure-identity"
+              ]
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "container": {
+                  "description": "The name of the Blob Storage container. Required by both methods.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "account-name": {
+                  "description": "The storage account, as its name or as the URL of its blob service. Required by the azure-identity method, not allowed by the other.",
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            "secrets": {
+              "type": "object",
+              "properties": {
+                "connection-string": {
+                  "description": "The connection string of the storage account. Required by the connection-string method, not allowed by the other.",
+                  "$ref": "urn:ibdm:config:v1#/$defs/secret"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "authMethod"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "authMethod": {
+                    "const": "connection-string"
+                  }
+                },
+                "required": [
+                  "authMethod"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "parameters": {
+                    "properties": {
+                      "account-name": false
+                    },
+                    "required": [
+                      "container"
+                    ]
+                  },
+                  "secrets": {
+                    "required": [
+                      "connection-string"
+                    ]
+                  }
+                },
+                "required": [
+                  "parameters",
+                  "secrets"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "authMethod": {
+                    "const": "azure-identity"
+                  }
+                },
+                "required": [
+                  "authMethod"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "parameters": {
+                    "required": [
+                      "container",
+                      "account-name"
+                    ]
+                  },
+                  "secrets": {
+                    "properties": {
+                      "connection-string": false
+                    }
+                  }
+                },
+                "required": [
+                  "parameters"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "subscriptionId": {
+      "description": "The ID of the subscription whose resources a sync lists and the event stream reads.",
+      "type": "string",
+      "minLength": 1
+    },
+    "eventHub": {
+      "description": "How run mode reads the Event Hub of connections.eventHub.",
+      "type": "object",
+      "properties": {
+        "consumerGroup": {
+          "description": "The consumer group the event stream reads the Event Hub as.",
+          "type": "string",
+          "minLength": 1,
+          "default": "$Default"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "subscriptionId"
+  ],
+  "additionalProperties": false
+}

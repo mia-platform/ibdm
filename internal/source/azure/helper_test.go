@@ -3,8 +3,8 @@
 
 package azure
 
-// testMappingName names the single mapping a test registers for a type, reproducing the
-// one-extra-per-type configuration sources received before extras were grouped by mapping.
+// testMappingName names the single mapping a test registers for a type, so each type has
+// exactly one group of extras.
 const testMappingName = "my-mapping"
 
 // Fixtures of the two App Service sites the sub-type tests import, shared by the sync, the stream

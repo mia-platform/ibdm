@@ -1,0 +1,26 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.ApiManagement/service/my-consumption-apim",
+  "name": "my-consumption-apim",
+  "type": "microsoft.apimanagement/service",
+  "location": "westeurope",
+  "properties": {
+    "apiVersionConstraint": {},
+    "createdAtUtc": "2025-02-01T00:00:00Z",
+    "customProperties": {},
+    "developerPortalStatus": "Disabled",
+    "developerPortalUrl": "",
+    "disableGateway": false,
+    "gatewayRegionalUrl": "",
+    "gatewayUrl": "https://my-consumption-apim.azure-api.net",
+    "legacyPortalStatus": "Disabled",
+    "managementApiUrl": "",
+    "notificationSenderEmail": "apimgmt-noreply@example.com",
+    "platformVersion": "mtv1",
+    "provisioningState": "Succeeded",
+    "publicIPAddresses": null,
+    "publicNetworkAccess": "Enabled",
+    "publisherEmail": "my-team@example.com",
+    "publisherName": "My Team",
+    "scmUrl": ""
+  }
+}

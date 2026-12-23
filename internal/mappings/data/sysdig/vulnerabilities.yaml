@@ -22,19 +22,20 @@ mappings:
       {{- else -}}
         {{- "" | quote -}}
       {{- end }}
-    fixedInVersion: |-
-      {{ $fixedInVersion := (get "fixedInVersion" .vuln "") -}}
-      {{- if $fixedInVersion -}}
-        {{- .vuln.fixedInVersion  -}}
+    fixedInVersion: '{{ or (get "fixedInVersion" .vuln "") "" | quote }}'
+    globalId: '{{ or (get "globalId" .vuln "") "" | quote }}'
+    hasExploit: "{{ get \"hasExploit\" .vuln (get \"exploitable\" .vuln (\"\" | quote)) }}"
+    hasFix: |-
+      {{ $hasFix := (get "hasFix" .vuln nil) -}}
+      {{- if ne $hasFix nil -}}
+        {{- $hasFix -}}
       {{- else -}}
-        {{- "" | quote -}}
+        {{- $fixedInVersion := (get "fixedInVersion" .vuln "") -}}
+        {{- and (isString $fixedInVersion) (ne $fixedInVersion "") -}}
       {{- end }}
-    globalId: "{{ get \"globalId\" .vuln (\"\" | quote) }}"
-    hasExploit: "{{ get \"hasExploit\" .vuln (\"\" | quote) }}"
-    hasFix: "{{ get \"hasFix\" .vuln (\"\" | quote) }}"
-    hash: "{{ get \"hash\" .vuln (\"\" | quote) }}"
-    inUse: "{{ get \"inUse\" .vuln (\"\" | quote) }}"
-    knownRansomwareCampaignUse: "{{ get \"knownRansomwareCampaignUse\" .vuln (\"\" | quote) }}"
+    hash: '{{ or (get "hash" .vuln "") "" | quote }}'
+    inUse: '{{ get "inUse" .vuln nil | toJSON }}'
+    knownRansomwareCampaignUse: '{{ get "knownRansomwareCampaignUse" .vuln nil | toJSON }}'
     lastModified: "{{ get \"lastModified\" .vuln (\"\" | quote) }}"
     name: "{{ .vuln.name }}"
     namespace: "{{ get \"namespace\" .vuln (list) | toJSON }}"
@@ -42,7 +43,7 @@ mappings:
     packageName: "{{ get \"packageName\" .vuln (\"\" | quote) }}"
     packagePath: "{{ get \"packagePath\" .vuln (\"\" | quote) }}"
     packageType: "{{ get \"packageType\" .vuln (\"\" | quote) }}"
-    packageVersion: "{{ get \"packageVersion\" .vuln (\"\" | quote) }}"
+    packageVersion: '{{ or (get "packageVersion" .vuln "") "" | quote }}'
     publicationDate: |-
       {{ $publicationDate := (get "publicationDate" .vuln "") -}}
       {{- if $publicationDate -}}
@@ -59,13 +60,7 @@ mappings:
       {{- else -}}
         {{- "" | quote -}}
       {{- end }}
-    suggestedFix: |-
-      {{ $suggestedFix := (get "suggestedFix" .vuln "") -}}
-      {{- if $suggestedFix -}}
-        {{- .vuln.suggestedFix  -}}
-      {{- else -}}
-        {{- "" | quote -}}
-      {{- end }}
+    suggestedFix: '{{ or (get "suggestedFix" .vuln "") "" | quote }}'
   extra:
     - apiVersion: mia-platform.eu/v1
       itemFamily: relationships

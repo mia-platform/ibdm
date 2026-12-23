@@ -4,10 +4,11 @@
 package jenkins
 
 import (
-	"fmt"
 	"net"
 	"net/url"
 	"strings"
+
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
 const (
@@ -28,7 +29,7 @@ type controllerRef struct {
 }
 
 // newControllerRef returns the reference of the controller reached at rawURL, the validated
-// JENKINS_URL. The reference is derived from the configured URL only: the URLs found in the
+// controller URL. The reference is derived from the configured URL only: the URLs found in the
 // responses follow the root URL setting of the controller, which can be empty or differ.
 func newControllerRef(rawURL string) (controllerRef, error) {
 	key, err := controllerKey(rawURL)
@@ -45,7 +46,7 @@ func newControllerRef(rawURL string) (controllerRef, error) {
 func controllerKey(rawURL string) (string, error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return "", fmt.Errorf("%w: %s is not a valid URL", ErrInvalidEnvVariable, urlEnvName)
+		return "", fieldError(settings.ErrInvalidSetting, urlPath, msgInvalidURL)
 	}
 
 	host := strings.ToLower(parsed.Hostname())

@@ -1,0 +1,11 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.Compute/virtualMachines/my-custom-vm",
+  "name": "my-custom-vm",
+  "type": "microsoft.compute/virtualmachines",
+  "location": "westeurope",
+  "properties": {
+    "provisioningState": "Creating",
+    "hardwareProfile": {"vmSize": "Standard_B2s"},
+    "storageProfile": {"osDisk": {"osType": "Windows"}}
+  }
+}

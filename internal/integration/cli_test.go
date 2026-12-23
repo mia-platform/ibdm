@@ -8,7 +8,6 @@ package integration
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,14 +23,18 @@ const (
 	githubNoOpMessage = "github: no mappings selected, nothing to do"
 )
 
-// githubEnv points the GitHub source at upstream, and the Catalog destination at catalog.
-func githubEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["GITHUB_URL"] = upstream.baseURL()
-	env["GITHUB_TOKEN"] = "test-token"
-	env["GITHUB_ORG"] = "acme-widgets"
-	env["GITHUB_WEBHOOK_SECRET"] = "test-webhook-secret"
-	return env
+// githubConfig points the GitHub source at upstream through its api-url, and the Catalog
+// destination at catalog.
+func githubConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("github", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "pat",
+		"parameters": map[string]any{"api-url": upstream.baseURL()},
+		"secrets":    map[string]any{"token": doc.envSecret("GITHUB_TOKEN", "test-token")},
+	}
+	doc.Source["organization"] = "acme-widgets"
+	doc.Source["webhook"] = map[string]any{"secret": doc.envSecret("GITHUB_WEBHOOK_SECRET", webhookSecret)}
+	return doc
 }
 
 // cliMapping returns the path of a CLI scenario mapping file.
@@ -46,71 +49,82 @@ func TestCLIStopsBeforeAnyTraffic(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args             []string
+		command          string
+		mappings         *mappingsBlock
 		expectedExitCode int
 		expectedLogs     [][2]string
 		expectedStderr   []string
 	}{
 		"sync with nothing selected does nothing": {
-			args:         []string{"sync", "github"},
+			command:      "sync",
 			expectedLogs: [][2]string{{levelInfo, githubNoOpMessage}},
 		},
 		"run with nothing selected returns without starting the server": {
-			args:         []string{"run", "github"},
+			command:      "run",
 			expectedLogs: [][2]string{{levelInfo, githubNoOpMessage}},
 		},
 		"exclude alone warns and does nothing": {
-			args: []string{"sync", "github", "--exclude-internal-mappings=workflowruns"},
+			command:  "sync",
+			mappings: &mappingsBlock{Exclude: []string{"workflowruns"}},
 			expectedLogs: [][2]string{
-				{levelWarn, "--exclude-internal-mappings without --include-internal-mappings selects no internal mapping"},
+				{levelWarn, "/mappings/exclude without /mappings/include selects no internal mapping"},
 				{levelInfo, githubNoOpMessage},
 			},
 		},
 		"unknown internal name is refused with the valid names": {
-			args:             []string{"sync", "github", "--include-internal-mappings=nope"},
+			command:          "sync",
+			mappings:         new(include("nope")),
 			expectedExitCode: 1,
-			expectedStderr:   []string{`unknown internal mapping "nope"`, "repositories, workflowruns"},
+			expectedStderr:   []string{`unknown internal mapping "nope" in /mappings/include`, "repositories, workflowruns"},
 		},
-		"all mixed with names is refused": {
-			args:             []string{"sync", "github", "--include-internal-mappings=all,repositories"},
+		"all mixed with names is refused by the schema": {
+			command:          "sync",
+			mappings:         new(include("all", "repositories")),
 			expectedExitCode: 1,
-			expectedStderr:   []string{"'all' cannot be combined with other mapping names"},
+			expectedStderr:   []string{"invalid configuration: /mappings/include: must have at most 1 item"},
 		},
-		"exclude all is refused": {
-			args:             []string{"sync", "github", "--include-internal-mappings=all", "--exclude-internal-mappings=all"},
+		"exclude all is refused by the schema": {
+			command:          "sync",
+			mappings:         new(includeAll().excluding("all")),
 			expectedExitCode: 1,
-			expectedStderr:   []string{"'all' is not a valid value for --exclude-internal-mappings"},
+			expectedStderr:   []string{"invalid configuration: /mappings/exclude/0: not allowed"},
 		},
 		"external mapping on a reserved domain is refused": {
-			args:             []string{"sync", "github", "-f", cliMapping("reserved.yaml")},
+			command:          "sync",
+			mappings:         new(mappingsBlock{}.withFiles(t, cliMapping("reserved.yaml"))),
 			expectedExitCode: 1,
 			expectedStderr:   []string{"reserved domain mia-platform.eu", "publish it to your own domain instead"},
 		},
-		"external mapping named like an internal one on a reserved domain suggests the include flag": {
-			args:             []string{"sync", "github", "-f", cliMapping("reserved-internal-name.yaml")},
+		"external mapping named like an internal one on a reserved domain suggests including it": {
+			command:          "sync",
+			mappings:         new(mappingsBlock{}.withFiles(t, cliMapping("reserved-internal-name.yaml"))),
 			expectedExitCode: 1,
-			expectedStderr:   []string{"reserved domain mia-platform.eu", "use --include-internal-mappings=repositories to load the internal mapping instead"},
+			expectedStderr:   []string{"reserved domain mia-platform.eu", `add "repositories" to /mappings/include to load the internal mapping instead`},
 		},
 		"external mapping on a reserved subdomain is refused": {
-			args:             []string{"sync", "github", "-f", cliMapping("reserved-subdomain.yaml")},
+			command:          "sync",
+			mappings:         new(mappingsBlock{}.withFiles(t, cliMapping("reserved-subdomain.yaml"))),
 			expectedExitCode: 1,
 			expectedStderr:   []string{"reserved domain mia-platform.eu", `"github.mia-platform.eu/v1"`},
 		},
 		"external mapping on the experimental domain is accepted": {
-			args: []string{"sync", "github", "-f", cliMapping("experimental.yaml")},
+			command:  "sync",
+			mappings: new(mappingsBlock{}.withFiles(t, cliMapping("experimental.yaml"))),
 			expectedLogs: [][2]string{
 				{levelInfo, "github: using 0 internal mappings and 1 external mappings"},
 			},
 		},
 		"external mapping named like a selected internal one is refused": {
-			args:             []string{"sync", "github", "--include-internal-mappings=all", "-f", cliMapping("duplicate-name.yaml")},
+			command:          "sync",
+			mappings:         new(includeAll().withFiles(t, cliMapping("duplicate-name.yaml"))),
 			expectedExitCode: 1,
 			expectedStderr:   []string{`duplicate mapping name "repositories"`},
 		},
 		"mappings sharing an item type block the start": {
-			args:             []string{"sync", "github", "-f", cliMapping("shared-item-type-a.yaml"), "-f", cliMapping("shared-item-type-b.yaml")},
+			command:          "sync",
+			mappings:         new(mappingsBlock{}.withFiles(t, cliMapping("shared-item-type-a.yaml"), cliMapping("shared-item-type-b.yaml"))),
 			expectedExitCode: 1,
-			expectedStderr:   []string{"several mappings write the same item type", "--allow-shared-item-types"},
+			expectedStderr:   []string{"several mappings write the same item type", "set /mappings/allowSharedItemTypes to true to start anyway"},
 		},
 	}
 
@@ -120,11 +134,11 @@ func TestCLIStopsBeforeAnyTraffic(t *testing.T) {
 
 			upstream := newFakeUpstream(t, nil)
 			catalog := newFakeCatalog(t)
-			env := githubEnv(upstream, catalog)
-			env["HTTP_HOST"] = "127.0.0.1"
-			env["HTTP_PORT"] = strconv.Itoa(freePort(t))
+			doc := githubConfig(upstream, catalog)
+			doc.Mappings = test.mappings
+			doc.Server = map[string]any{"host": loopbackHost, "port": freePort(t)}
 
-			result := runIBDM(t, env, test.args...)
+			result := runIBDM(t, doc, test.command)
 
 			require.Equal(t, test.expectedExitCode, result.exitCode, "stderr:\n%s", result.stderr)
 			for _, expected := range test.expectedLogs {
@@ -171,7 +185,7 @@ func TestMappingsCommands(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			result := runIBDM(t, nil, test.args...)
+			result := runCommand(t, nil, test.args...)
 
 			require.Equal(t, test.expectedExitCode, result.exitCode, "stderr:\n%s", result.stderr)
 			assert.Equal(t, test.expectedStdout, result.stdout)
@@ -188,7 +202,7 @@ func TestRunServesReadiness(t *testing.T) {
 	upstream := newFakeUpstream(t, nil)
 	catalog := newFakeCatalog(t)
 
-	proc := startIBDM(t, githubEnv(upstream, catalog), "run", "github", "--include-internal-mappings=all")
+	proc := startIBDM(t, githubConfig(upstream, catalog).withMappings(includeAll()))
 
 	assert.Equal(t, 1, countLogs(proc.logs(), levelInfo, "github: using 2 internal mappings and 0 external mappings"))
 	assert.Empty(t, upstream.received())

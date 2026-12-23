@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:server",
+  "title": "HTTP server",
+  "description": "The HTTP server that receives webhooks and answers health checks. Used in run mode only.",
+  "type": "object",
+  "properties": {
+    "host": {
+      "description": "The address the server listens on.",
+      "type": "string",
+      "minLength": 1,
+      "default": "0.0.0.0"
+    },
+    "port": {
+      "description": "The TCP port the server listens on.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "default": 3000
+    },
+    "maxBodySize": {
+      "description": "The largest request body accepted, in bytes; larger bodies are answered 413.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 4194304
+    },
+    "disableStartupMessage": {
+      "description": "Log the addresses the server listens on at debug level instead of info level.",
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "additionalProperties": false
+}

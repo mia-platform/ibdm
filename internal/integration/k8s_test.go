@@ -40,16 +40,19 @@ const (
 	k8sStatefulSetURNPrefix = "urn:mia-platform-catalog:k8s.mia-platform.eu:v1:K8sStatefulSet:"
 )
 
-// k8sEnv points the k8s source at the fictional API server, reached through upstream acting as
+// k8sConfig points the k8s source at the fictional API server, reached through upstream acting as
 // an HTTP proxy, and the Catalog destination at catalog. The Catalog, on a loopback address, is
 // never proxied; NO_PROXY makes it explicit.
-func k8sEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["HTTP_PROXY"] = upstream.baseURL()
-	env["NO_PROXY"] = "127.0.0.1,localhost"
-	env["K8S_API_SERVER"] = k8sAPIServer
-	env["K8S_BEARER_TOKEN"] = "test-token"
-	return env
+func k8sConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("k8s", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "service-account-token",
+		"parameters": map[string]any{"api-server": k8sAPIServer},
+		"secrets":    map[string]any{"bearer-token": doc.envSecret("K8S_BEARER_TOKEN", "test-token")},
+	}
+	doc.env["HTTP_PROXY"] = upstream.baseURL()
+	doc.env["NO_PROXY"] = "127.0.0.1,localhost"
+	return doc
 }
 
 // k8sRoutes returns overrides followed by the fixture routes: the first matching route wins, so an
@@ -91,15 +94,15 @@ func TestK8sSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args             []string
+		mappings         mappingsBlock
 		overrides        func(t *testing.T) []route
 		expectedExitCode int
 		golden           string
 		check            func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "k8s/all",
+			mappings: includeAll(),
+			golden:   "k8s/all",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
@@ -124,8 +127,8 @@ func TestK8sSync(t *testing.T) {
 			},
 		},
 		"a relationship mapping alone lists its objects without writing them": {
-			args:   []string{"--include-internal-mappings=pod-owner-relationships"},
-			golden: "k8s/pod-owner-relationships-only",
+			mappings: include("pod-owner-relationships"),
+			golden:   "k8s/pod-owner-relationships-only",
 			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, map[string]int{relationshipsAPIVersion + " relationships": 2}, countItems(items))
@@ -136,8 +139,8 @@ func TestK8sSync(t *testing.T) {
 			},
 		},
 		"a resource and a relationship derived from it list the objects twice": {
-			args:   []string{"--include-internal-mappings=pods,pod-owner-relationships"},
-			golden: "k8s/pods-and-owners",
+			mappings: include("pods", "pod-owner-relationships"),
+			golden:   "k8s/pods-and-owners",
 			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, 2, upstream.calls(http.MethodGet, k8sPodsPath))
@@ -145,8 +148,8 @@ func TestK8sSync(t *testing.T) {
 			},
 		},
 		"service to workload links follow the selectors": {
-			args:   []string{"--include-internal-mappings=service-workload-relationships"},
-			golden: "k8s/service-workload-relationships-only",
+			mappings: include("service-workload-relationships"),
+			golden:   "k8s/service-workload-relationships-only",
 			check: func(t *testing.T, _ result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				for _, path := range []string{k8sServicesPath, k8sDeploymentsPath, k8sStatefulSetsPath, k8sDaemonSetsPath} {
@@ -158,7 +161,7 @@ func TestK8sSync(t *testing.T) {
 			},
 		},
 		"a custom resource that is not installed is skipped": {
-			args: []string{"--include-internal-mappings=ingressroutes,certificates"},
+			mappings: include("ingressroutes", "certificates"),
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{k8sRoute(t, "/apis", http.StatusOK, "api-groups-without-traefik.json")}
@@ -174,7 +177,7 @@ func TestK8sSync(t *testing.T) {
 			},
 		},
 		"a failing type is logged, the others are written, and the sync fails at the end": {
-			args: []string{"--include-internal-mappings=all"},
+			mappings: includeAll(),
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{k8sRoute(t, k8sNetworkPoliciesPath, http.StatusInternalServerError, "status-error.json")}
@@ -201,7 +204,7 @@ func TestK8sSync(t *testing.T) {
 			upstream := newFakeUpstream(t, k8sRoutes(t, overrides...), "Authorization")
 			catalog := newFakeCatalog(t)
 
-			run := runIBDM(t, k8sEnv(upstream, catalog), append([]string{"sync", "k8s"}, test.args...)...)
+			run := runIBDM(t, k8sConfig(upstream, catalog).withMappings(test.mappings), "sync")
 			require.Equal(t, test.expectedExitCode, run.exitCode, "stderr:\n%s", run.stderr)
 
 			test.check(t, run, catalog.received(), upstream)

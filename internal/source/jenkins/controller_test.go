@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mia-platform/ibdm/internal/settings"
 )
 
 func TestControllerKey(t *testing.T) {
@@ -57,7 +59,7 @@ func TestControllerKeyInvalidURL(t *testing.T) {
 	t.Parallel()
 
 	_, err := controllerKey("https://ci.example.com/%zz")
-	require.ErrorIs(t, err, ErrInvalidEnvVariable)
+	require.ErrorIs(t, err, settings.ErrInvalidSetting)
 }
 
 func TestNewControllerRef(t *testing.T) {

@@ -1,0 +1,45 @@
+assetType: compute.googleapis.com/Instance
+name: //compute.googleapis.com/projects/example-project/zones/europe-west1-b/instances/my-vm
+resource:
+  data:
+    confidentialInstanceConfig:
+      enableConfidentialCompute: false
+    cpuPlatform: Intel Broadwell
+    creationTimestamp: '2026-10-26T21:12:01.081-07:00'
+    deletionProtection: true
+    description: 'Runs the batch jobs: nightly #1'
+    disks:
+    - autoDelete: true
+      boot: true
+      deviceName: my-vm
+      diskSizeGb: '50'
+      index: 0
+      mode: READ_WRITE
+      source: https://www.googleapis.com/compute/v1/projects/example-project/zones/europe-west1-b/disks/my-vm
+      type: PERSISTENT
+    id: '1234567890123456789'
+    labels:
+      owner: platform
+    lastStartTimestamp: '2026-10-26T21:12:10.000-07:00'
+    machineType: https://www.googleapis.com/compute/v1/projects/example-project/zones/europe-west1-b/machineTypes/e2-medium
+    name: my-vm
+    networkInterfaces:
+    - name: nic0
+      network: https://www.googleapis.com/compute/v1/projects/example-project/global/networks/my-network
+      networkIP: 10.0.0.5
+      stackType: IPV4_ONLY
+      subnetwork: https://www.googleapis.com/compute/v1/projects/example-project/regions/europe-west1/subnetworks/my-subnet
+    shieldedInstanceConfig:
+      enableIntegrityMonitoring: true
+      enableSecureBoot: false
+      enableVtpm: true
+    status: RUNNING
+    tags:
+      items:
+      - http-server
+    zone: https://www.googleapis.com/compute/v1/projects/example-project/zones/europe-west1-b
+  discoveryName: Instance
+  location: europe-west1-b
+  parent: //cloudresourcemanager.googleapis.com/projects/123456789012
+  version: v1
+updateTime: '2026-10-27T04:12:08.401686Z'

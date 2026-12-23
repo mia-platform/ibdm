@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mia-platform/ibdm/internal/inflight"
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/source"
 )
 
@@ -234,7 +235,7 @@ func webhookTypes() map[string]source.MappingExtras {
 }
 
 // withWebhookSecret sets the webhook secret of the settings.
-func withWebhookSecret(s *settings) {
+func withWebhookSecret(s *sourceSettings) {
 	s.webhook.secret = newCredential(testWebhookSecret)
 }
 
@@ -267,7 +268,7 @@ type webhookHarness struct {
 // newWebhookHarness starts a webhook stream for typesToStream against routes, for the projects
 // PROJ and OPS, with hours enabled and the settings changed by options. The work started after
 // the deliveries is counted by the harness, which waits for it with wait.
-func newWebhookHarness(t *testing.T, routes map[string][]fakeResponse, typesToStream map[string]source.MappingExtras, options ...func(*settings)) *webhookHarness {
+func newWebhookHarness(t *testing.T, routes map[string][]fakeResponse, typesToStream map[string]source.MappingExtras, options ...func(*sourceSettings)) *webhookHarness {
 	t.Helper()
 	return startWebhookHarness(t, nil, routes, typesToStream, options...)
 }
@@ -282,11 +283,11 @@ func newInflightWebhookHarness(t *testing.T, routes map[string][]fakeResponse, t
 
 // startWebhookHarness starts the harness of newWebhookHarness, starting the work after the
 // deliveries with start, or counting it when start is nil.
-func startWebhookHarness(t *testing.T, start startFunc, routes map[string][]fakeResponse, typesToStream map[string]source.MappingExtras, options ...func(*settings)) *webhookHarness {
+func startWebhookHarness(t *testing.T, start startFunc, routes map[string][]fakeResponse, typesToStream map[string]source.MappingExtras, options ...func(*sourceSettings)) *webhookHarness {
 	t.Helper()
 
 	fake := newFakeJira(routes)
-	base := []func(*settings){withProjects(testProjectKey, testOtherKey), withWebhookSecret, withHours(defaultHoursCloseDay, nil)}
+	base := []func(*sourceSettings){withProjects(testProjectKey, testOtherKey), withWebhookSecret, withHours(defaultHoursCloseDay, nil)}
 	src, _ := newTestSource(t, fake, append(base, options...)...)
 	clock := &fakeClock{}
 	src.afterFunc = clock.afterFunc
@@ -401,7 +402,7 @@ func TestGetWebhook(t *testing.T) {
 		t.Parallel()
 
 		fake := newFakeJira(webhookRoutes())
-		src, _ := newTestSource(t, fake, withWebhookSecret, func(s *settings) { s.webhook.path = "/my/jira/webhook" })
+		src, _ := newTestSource(t, fake, withWebhookSecret, func(s *sourceSettings) { s.webhook.path = "/my/jira/webhook" })
 		results := make(chan source.Data, 10)
 
 		webhook, err := src.GetWebhook(t.Context(), map[string]source.MappingExtras{projectType: {}}, results)
@@ -436,9 +437,8 @@ func TestGetWebhook(t *testing.T) {
 		src, _ := newTestSource(t, fake)
 		_, err := src.GetWebhook(t.Context(), webhookTypes(), make(chan source.Data))
 		require.ErrorIs(t, err, ErrJiraSource)
-		require.ErrorIs(t, err, ErrInvalidSettings)
-		require.ErrorIs(t, err, ErrMissingEnvVariable)
-		require.ErrorContains(t, err, "missing environment variable: JIRA_WEBHOOK_SECRET")
+		require.ErrorIs(t, err, settings.ErrMissingSetting)
+		require.EqualError(t, err, "jira source: missing setting: /source/webhook/secret: required in run mode")
 		assert.Empty(t, fake.recorded(), "nothing is read")
 	})
 
@@ -994,7 +994,7 @@ func TestWebhookWorklogMonths(t *testing.T) {
 	t.Run("hours disabled", func(t *testing.T) {
 		t.Parallel()
 
-		h := newWebhookHarness(t, webhookRoutes(), webhookTypes(), func(s *settings) { s.hours.enabled = false })
+		h := newWebhookHarness(t, webhookRoutes(), webhookTypes(), func(s *sourceSettings) { s.hours.enabled = false })
 		assert.Len(t, entriesWithMessage(t, h.logs.String(), "hours are disabled, the worklogTotal data type is not read"), 1)
 		h.deliver(worklogEvent(eventWorklogCreated, testIssueID, "2026-01-12T09:00:00.000+0100"))
 		assert.Empty(t, h.requests())
@@ -1501,11 +1501,11 @@ func TestWebhookSettings(t *testing.T) {
 	assert.True(t, s.webhook.secret.isEmpty())
 
 	testCases := map[string]struct {
-		change  func(*settings)
+		change  func(*sourceSettings)
 		message string
 	}{
-		"relative path": {change: func(s *settings) { s.webhook.path = "jira/webhook" }, message: "the webhook path must start with /"},
-		"zero delay":    {change: func(s *settings) { s.webhook.recomputeDelay = 0 }, message: "the recompute delay must be positive"},
+		"relative path": {change: func(s *sourceSettings) { s.webhook.path = "jira/webhook" }, message: "the webhook path must start with /"},
+		"zero delay":    {change: func(s *sourceSettings) { s.webhook.recomputeDelay = 0 }, message: "the recompute delay must be positive"},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {

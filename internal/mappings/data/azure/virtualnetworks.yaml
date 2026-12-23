@@ -19,7 +19,11 @@ mappings:
       {{- $subnets := .properties.subnets -}}
       {{- range $subnets -}}
         {{- $obj := object "name" .name -}}
-        {{- $obj = set "addressPrefix" .properties.addressPrefix $obj -}}
+        {{- $obj = set "addressPrefix" (get "addressPrefix" .properties "") $obj -}}
+        {{- $prefixes := get "addressPrefixes" .properties "" -}}
+        {{- if $prefixes -}}
+          {{- $obj = set "addressPrefixes" $prefixes $obj -}}
+        {{- end -}}
         {{- $obj = set "provisioningState" (.properties.provisioningState | lower) $obj -}}
         {{- $subs = append $subs $obj -}}
       {{- end -}}

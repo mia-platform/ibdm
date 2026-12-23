@@ -33,7 +33,7 @@ func newTestSource(t *testing.T, handler http.Handler, specificRepository string
 	require.NoError(t, err)
 
 	return &Source{
-		config: config{
+		api: apiSettings{
 			URLSchema:          u.Scheme,
 			URLHost:            u.Host,
 			TokenName:          "test-token",
@@ -41,7 +41,7 @@ func newTestSource(t *testing.T, handler http.Handler, specificRepository string
 			HTTPTimeout:        5 * time.Second,
 			SpecificRepository: specificRepository,
 		},
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookPath: "/nexus/webhook",
 		},
 		client: &client{
@@ -62,4 +62,23 @@ func collectData(t *testing.T, ch <-chan source.Data) []source.Data {
 		result = append(result, d)
 	}
 	return result
+}
+
+func testClient(t *testing.T, handler http.Handler) *client {
+	t.Helper()
+
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+
+	u, err := url.Parse(server.URL)
+	require.NoError(t, err)
+
+	return &client{
+		baseURL:       u,
+		tokenName:     "test-token",
+		tokenPasscode: "test-passcode",
+		httpClient: &http.Client{
+			Timeout: 5 * time.Second,
+		},
+	}
 }

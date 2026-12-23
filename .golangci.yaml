@@ -114,6 +114,11 @@ linters:
       - gosec
       - tagliatelle
       path: _test\.go
+    # Connection structs use kebab-case json names (base-url, client-id), the names of the
+    # connection parameters and secrets; keep them in a connection.go file of their package.
+    - linters:
+      - tagliatelle
+      path: internal/source/.+/connection\.go$
     paths:
     - third_party$
     - builtin$

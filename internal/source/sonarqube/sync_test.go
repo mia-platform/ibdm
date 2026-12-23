@@ -103,7 +103,7 @@ func TestStartSyncProcessAllProjects(t *testing.T) {
 	assert.Equal(t, "develop", analysis["branch"])
 	assert.Equal(t, true, analysis["isMainBranch"])
 	assert.Equal(t, "2026-09-15T08:00:00Z", analysis["analysedAt"])
-	assert.Equal(t, s.config.URL, analysis["serverUrl"])
+	assert.Equal(t, s.api.URL, analysis["serverUrl"])
 
 	derived := data[0].Values["derived"].(map[string]any)
 	assert.Equal(t, "https://github.com/org/first/blob/"+testRevision+"/src/main/java/App.java#L42", derived["scmUrl"],
@@ -136,7 +136,7 @@ func TestStartSyncProcessConfiguredProjects(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	s.config.ProjectKeys = []string{"known", "unknown"}
+	s.api.ProjectKeys = []string{"known", "unknown"}
 	s.scm.provider = providerNone
 
 	results := make(chan source.Data, 10)
@@ -308,8 +308,8 @@ func TestStartSyncProcessReportsTimedOutProject(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	s.config.HTTPTimeout = 50 * time.Millisecond
-	s.client = newClient(s.config)
+	s.api.HTTPTimeout = 50 * time.Millisecond
+	s.client = newClient(s.api)
 	s.scm.provider = providerNone
 
 	results := make(chan source.Data, 10)

@@ -8,43 +8,32 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestNewConsoleService(t *testing.T) {
-	t.Run("fails when CONSOLE_ENDPOINT is missing", func(t *testing.T) {
-		t.Setenv("CONSOLE_ENDPOINT", "")
-		svc, err := NewConsoleService()
-		require.Error(t, err)
-		require.Nil(t, svc)
-	})
+	t.Parallel()
 
-	t.Run("fails when credentials are incomplete", func(t *testing.T) {
-		t.Setenv("CONSOLE_ENDPOINT", "http://example.com")
-		t.Setenv("CONSOLE_CLIENT_ID", "foo")
-		t.Setenv("CONSOLE_CLIENT_SECRET", "") // Missing secret
-		svc, err := NewConsoleService()
-		require.Error(t, err)
-		require.Nil(t, svc)
-		require.Contains(t, err.Error(), errMissingClientSecret.Error())
-	})
+	settings := Settings{
+		Endpoint:     "https://console.example.com/api",
+		AuthEndpoint: "https://console.example.com/api/m2m/oauth/token",
+		ClientID:     "my-client",
+		ClientSecret: "my-client-secret",
+	}
+	svc := NewConsoleService(settings)
+	require.NotNil(t, svc)
+	require.Equal(t, settings, svc.settings)
+}
 
-	t.Run("succeeds with valid config", func(t *testing.T) {
-		t.Setenv("CONSOLE_ENDPOINT", "http://example.com")
-		svc, err := NewConsoleService()
-		require.NoError(t, err)
-		require.NotNil(t, svc)
-		require.Equal(t, "http://example.com", svc.ConsoleEndpoint)
-	})
+func TestDefaultAuthEndpoint(t *testing.T) {
+	t.Parallel()
 
-	t.Run("infers AuthEndpoint from ConsoleEndpoint", func(t *testing.T) {
-		t.Setenv("CONSOLE_ENDPOINT", "http://example.com/api/v1")
-		svc, err := NewConsoleService()
-		require.NoError(t, err)
-		require.Equal(t, "http://example.com/api/v1/m2m/oauth/token", svc.AuthEndpoint)
-	})
+	require.Equal(t, "https://console.example.com/api/m2m/oauth/token", DefaultAuthEndpoint("https://console.example.com/api"))
 }
 
 func TestDoRequest(t *testing.T) {
@@ -104,11 +93,7 @@ func TestDoRequest(t *testing.T) {
 			}))
 			defer server.Close()
 
-			svc := &ConsoleService{
-				config: config{
-					ConsoleEndpoint: server.URL,
-				},
-			}
+			svc := NewConsoleService(Settings{Endpoint: server.URL})
 
 			_, err := svc.GetConfiguration(t.Context(), "project-id", "resource-id")
 
@@ -127,14 +112,14 @@ func TestDoRequest(t *testing.T) {
 }
 
 func TestDoRequest_ContextCanceled(t *testing.T) {
-	t.Setenv("CONSOLE_ENDPOINT", "http://example.com")
-	svc, err := NewConsoleService()
-	require.NoError(t, err)
+	t.Parallel()
+
+	svc := NewConsoleService(Settings{Endpoint: "http://example.com"})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err = svc.GetConfiguration(ctx, "project-id", "resource-id")
+	_, err := svc.GetConfiguration(ctx, "project-id", "resource-id")
 	require.NoError(t, err)
 }
 
@@ -200,12 +185,91 @@ func TestAPIGroupRouting(t *testing.T) {
 			}))
 			defer server.Close()
 
-			svc := &ConsoleService{
-				config: config{ConsoleEndpoint: server.URL},
-			}
+			svc := NewConsoleService(Settings{Endpoint: server.URL})
 
 			_ = test.call(svc, t.Context())
 			require.Equal(t, test.expectedPath, capturedPath)
+		})
+	}
+}
+
+func TestClientCredentials(t *testing.T) {
+	t.Parallel()
+
+	var tokenRequests, apiRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/m2m/oauth/token":
+			tokenRequests.Add(1)
+			clientID, clientSecret, ok := r.BasicAuth()
+			assert.True(t, ok, "the client credentials are sent with basic authentication")
+			assert.Equal(t, "my-client", clientID)
+			assert.Equal(t, "my-client-secret", clientSecret)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token": "my-access-token", "token_type": "Bearer", "expires_in": 3600}`))
+		case "/api/backend/projects/":
+			apiRequests.Add(1)
+			assert.Equal(t, "Bearer my-access-token", r.Header.Get("Authorization"))
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	endpoint := server.URL + "/api"
+	svc := NewConsoleService(Settings{
+		Endpoint:     endpoint,
+		AuthEndpoint: DefaultAuthEndpoint(endpoint),
+		ClientID:     "my-client",
+		ClientSecret: "my-client-secret",
+	})
+
+	projects, err := svc.GetProjects(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, projects)
+	assert.Equal(t, int32(1), tokenRequests.Load())
+	assert.Equal(t, int32(1), apiRequests.Load())
+}
+
+func TestClientTimeout(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		settings Settings
+		// oauth2 is set when the transport adds the access tokens of the client credentials flow.
+		oauth2 bool
+	}{
+		"none": {
+			settings: Settings{Endpoint: "https://console.example.com/api", HTTPTimeout: 15 * time.Second},
+		},
+		"client credentials": {
+			settings: Settings{
+				Endpoint:     "https://console.example.com/api",
+				AuthEndpoint: "https://console.example.com/api/m2m/oauth/token",
+				ClientID:     "my-client",
+				ClientSecret: "my-client-secret",
+				HTTPTimeout:  15 * time.Second,
+			},
+			oauth2: true,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			client := NewConsoleService(tc.settings).getClient(t.Context())
+			assert.Equal(t, 15*time.Second, client.Timeout)
+
+			if tc.oauth2 {
+				// An http.Client that times out calls the CancelRequest method of a transport it
+				// does not know, which oauth2.Transport implements only to log a deprecation
+				// warning.
+				_, canceler := client.Transport.(interface{ CancelRequest(*http.Request) })
+				assert.False(t, canceler, "the transport has no CancelRequest method")
+			}
 		})
 	}
 }

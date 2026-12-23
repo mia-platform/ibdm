@@ -40,8 +40,8 @@ func TestWebhookWorkStopsWhenContextIsDone(t *testing.T) {
 		}))
 	}))
 	s := &Source{
-		webhookConfig: webhookConfig{WebhookPath: "/sysdig/webhook", BaseURL: vc.baseURL, BearerToken: vc.bearerToken},
-		vulnClient:    vc,
+		webhook:    webhookSettings{WebhookPath: "/sysdig/webhook", VulnerabilityURL: vc.baseURL, VulnerabilityToken: vc.bearerToken},
+		vulnClient: vc,
 	}
 
 	buffer := new(bytes.Buffer)

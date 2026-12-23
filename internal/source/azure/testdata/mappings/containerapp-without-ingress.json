@@ -1,0 +1,12 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.App/containerApps/my-worker",
+  "name": "my-worker",
+  "type": "microsoft.app/containerapps",
+  "location": "westeurope",
+  "properties": {
+    "provisioningState": "Succeeded",
+    "runningStatus": "Stopped",
+    "configuration": {"activeRevisionsMode": "Single"},
+    "template": {"scale": {"minReplicas": 0, "maxReplicas": 1}}
+  }
+}

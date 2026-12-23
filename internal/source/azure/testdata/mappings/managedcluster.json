@@ -1,0 +1,24 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.ContainerService/managedClusters/my-cluster",
+  "name": "my-cluster",
+  "type": "microsoft.containerservice/managedclusters",
+  "location": "westeurope",
+  "sku": {"name": "Base", "tier": "Standard"},
+  "properties": {
+    "provisioningState": "Succeeded",
+    "currentKubernetesVersion": "1.31",
+    "supportPlan": "KubernetesOfficial",
+    "publicNetworkAccess": "Enabled",
+    "disableLocalAccounts": true,
+    "dnsPrefix": "my-cluster-dns",
+    "fqdn": "my-cluster-dns.hcp.westeurope.example.com",
+    "enableRBAC": true,
+    "networkProfile": {
+      "networkPlugin": "Azure",
+      "outboundType": "LoadBalancer",
+      "podCidrs": ["10.244.0.0/16"],
+      "serviceCidrs": ["10.0.0.0/16"]
+    }
+  },
+  "tags": {"team": "my-team"}
+}

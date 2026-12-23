@@ -31,7 +31,7 @@ func TestGetWebhookReturnsValidWebhook(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookPath: "/nexus/webhook",
 		},
 	}
@@ -47,7 +47,7 @@ func TestWebhookHandlerMissingSignatureWhenSecretConfigured(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookSecret: "mysecret",
 			WebhookPath:   "/nexus/webhook",
 		},
@@ -67,7 +67,7 @@ func TestWebhookHandlerInvalidSignature(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookSecret: "mysecret",
 			WebhookPath:   "/nexus/webhook",
 		},
@@ -87,7 +87,7 @@ func TestWebhookHandlerSignaturePresentButNoSecretConfigured(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookPath: "/nexus/webhook",
 		},
 	}
@@ -99,8 +99,7 @@ func TestWebhookHandlerSignaturePresentButNoSecretConfigured(t *testing.T) {
 	headers.Set(nexusSignatureHeader, "anysignature")
 	err = webhook.Handler(t.Context(), headers, []byte(`{}`))
 	require.ErrorIs(t, err, ErrNexusSource)
-	assert.Contains(t, err.Error(), nexusSignatureHeader)
-	assert.Contains(t, err.Error(), "NEXUS_WEBHOOK_SECRET")
+	assert.EqualError(t, err, "nexus source: received X-Nexus-Webhook-Signature but /source/webhook/secret is not configured")
 }
 
 func TestWebhookHandlerNoSecretNoSignatureAccepted(t *testing.T) {
@@ -125,8 +124,8 @@ func TestWebhookHandlerNoSecretNoSignatureAccepted(t *testing.T) {
 	require.NoError(t, err)
 
 	s := &Source{
-		config: config{URLHost: u.Host},
-		webhookConfig: webhookConfig{
+		api: apiSettings{URLHost: u.Host},
+		webhook: webhookSettings{
 			WebhookPath: "/nexus/webhook",
 		},
 		client: &client{
@@ -182,8 +181,8 @@ func TestWebhookHandlerValidSignatureKnownEventCreated(t *testing.T) {
 	require.NoError(t, err)
 
 	s := &Source{
-		config: config{URLHost: u.Host},
-		webhookConfig: webhookConfig{
+		api: apiSettings{URLHost: u.Host},
+		webhook: webhookSettings{
 			WebhookSecret: secret,
 			WebhookPath:   "/nexus/webhook",
 		},
@@ -244,8 +243,8 @@ func TestWebhookHandlerValidSignatureKnownEventUpdated(t *testing.T) {
 	require.NoError(t, err)
 
 	s := &Source{
-		config: config{URLHost: u.Host},
-		webhookConfig: webhookConfig{
+		api: apiSettings{URLHost: u.Host},
+		webhook: webhookSettings{
 			WebhookSecret: secret,
 			WebhookPath:   "/nexus/webhook",
 		},
@@ -289,8 +288,8 @@ func TestWebhookHandlerValidSignatureKnownEventDeleted(t *testing.T) {
 	signature := computeNexusSignature(body, secret)
 
 	s := &Source{
-		config: config{URLHost: "nexus.example.com"},
-		webhookConfig: webhookConfig{
+		api: apiSettings{URLHost: "nexus.example.com"},
+		webhook: webhookSettings{
 			WebhookSecret: secret,
 			WebhookPath:   "/nexus/webhook",
 		},
@@ -326,7 +325,7 @@ func TestWebhookHandlerUnknownEventType(t *testing.T) {
 	t.Parallel()
 
 	s := &Source{
-		webhookConfig: webhookConfig{
+		webhook: webhookSettings{
 			WebhookPath: "/nexus/webhook",
 		},
 	}
@@ -346,8 +345,8 @@ func TestWebhookHandlerUnknownEventType(t *testing.T) {
 
 func TestWebhookHandlerProcessorError(t *testing.T) {
 	s := &Source{
-		config: config{URLHost: "nexus.example.com"},
-		webhookConfig: webhookConfig{
+		api: apiSettings{URLHost: "nexus.example.com"},
+		webhook: webhookSettings{
 			WebhookPath: "/nexus/webhook",
 		},
 		client: &client{},

@@ -24,10 +24,10 @@ mappings:
     resourceName: "{{ .customResource.name }}"
     resourceKind: |-
       {{ $meta := (get "meta" .customResource (object)) -}}
-      {{- get "kind" $meta "" }}
+      {{- get "kind" $meta "" | quote }}
     resourceApiVersion: |-
       {{ $meta := (get "meta" .customResource (object)) -}}
-      {{- get "apiVersion" $meta "" }}
+      {{- get "apiVersion" $meta "" | quote }}
     sourceMarketplaceItem: "{{ get \"sourceMarketplaceItem\" .customResource (object) | toJSON }}"
     configuration: "{{ get \"spec\" .customResource (object) | toJSON }}"
   extra:

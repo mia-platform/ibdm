@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:gcp",
+  "title": "Google Cloud source",
+  "description": "The assets of a Google Cloud organization, folder or project: listed through the Cloud Asset API by a sync, and read from the Pub/Sub subscription of a Cloud Asset feed in run mode.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "gcp"
+    },
+    "connection": {
+      "description": "The identity ibdm reads Google Cloud as, for both the Cloud Asset API and Pub/Sub. Each authentication method takes its own parameters and secrets. When omitted, ibdm authenticates with Application Default Credentials, as with the default method.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: default uses Application Default Credentials; service-account-key uses the service-account-key secret; external-account uses workload identity federation through the config-file parameter; impersonation impersonates the target-service-account parameter, with the service-account-key secret as base identity when given, or else with Application Default Credentials.",
+          "enum": [
+            "default",
+            "service-account-key",
+            "external-account",
+            "impersonation"
+          ],
+          "default": "default"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "config-file": {
+              "description": "The absolute path of the external account configuration file of workload identity federation, whose type is external_account. Required by the external-account method, not allowed by the others.",
+              "type": "string",
+              "minLength": 1
+            },
+            "target-service-account": {
+              "description": "The email address of the service account to impersonate. Required by the impersonation method, not allowed by the others.",
+              "type": "string",
+              "minLength": 1
+            },
+            "delegates": {
+              "description": "The email addresses of the service accounts of the delegation chain, from the base identity to the target service account. Only for the impersonation method.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "scopes": {
+              "description": "The OAuth 2.0 scopes of the impersonated credentials. When omitted, https://www.googleapis.com/auth/cloud-platform. Only for the impersonation method.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "service-account-key": {
+              "description": "The content of the JSON key of a service account, whose type is service_account, not its path. Required by the service-account-key method, optional base identity of the impersonation method, not allowed by the others.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "default"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "config-file": false,
+                  "target-service-account": false,
+                  "delegates": false,
+                  "scopes": false
+                }
+              },
+              "secrets": {
+                "properties": {
+                  "service-account-key": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "service-account-key"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "config-file": false,
+                  "target-service-account": false,
+                  "delegates": false,
+                  "scopes": false
+                }
+              },
+              "secrets": {
+                "required": [
+                  "service-account-key"
+                ]
+              }
+            },
+            "required": [
+              "secrets"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "external-account"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "target-service-account": false,
+                  "delegates": false,
+                  "scopes": false
+                },
+                "required": [
+                  "config-file"
+                ]
+              },
+              "secrets": {
+                "properties": {
+                  "service-account-key": false
+                }
+              }
+            },
+            "required": [
+              "parameters"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "authMethod": {
+                "const": "impersonation"
+              }
+            },
+            "required": [
+              "authMethod"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "config-file": false
+                },
+                "required": [
+                  "target-service-account"
+                ]
+              }
+            },
+            "required": [
+              "parameters"
+            ]
+          }
+        }
+      ]
+    },
+    "syncParent": {
+      "description": "The organization, folder or project whose assets a sync lists: organizations/{number}, folders/{number}, projects/{id} or projects/{number}. Required in sync mode.",
+      "type": "string",
+      "minLength": 1
+    },
+    "pubsub": {
+      "description": "The Pub/Sub subscription run mode reads the asset changes from, fed by a Cloud Asset feed.",
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "The identifier of the project of the subscription. Required in run mode.",
+          "type": "string",
+          "minLength": 1
+        },
+        "subscription": {
+          "description": "The identifier of the subscription, without its project. Required in run mode.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type"
+  ],
+  "additionalProperties": false
+}

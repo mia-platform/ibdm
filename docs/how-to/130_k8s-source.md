@@ -11,25 +11,27 @@ deletes any Kubernetes object.
 One IBDM instance monitors one cluster. To monitor several clusters, run one instance per cluster, each with its own
 connection settings.
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configuration](#configuration). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
 ### Sync
 
 ```bash
-ibdm sync k8s --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 Performs a one-off synchronisation: lists every resource of the selected types and exits. Use it for an initial
-load, for scheduled runs, or for trying a mapping with `--local-output`.
+load, for scheduled runs, or for trying a mapping with the [`stdout` destination](./020_destinations.md#standard-output).
 
 ### Run (Watch)
 
 ```bash
-ibdm run k8s --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 Starts a long-running process that watches the cluster. It first sends everything that already exists, like a sync, and
@@ -38,7 +40,7 @@ then sends every creation, change and deletion as it happens. See [Sync and Watc
 ## Internal Mappings and Their Dependencies
 
 `ibdm mappings list k8s` prints the internal mappings of this integration. Select them with
-`--include-internal-mappings`, as described in
+`mappings.include`, as described in
 [Internal and External Mappings](./015_internal-and-external-mappings.md).
 
 | Internal mapping | Sync | Run (watch) | Its relationships point at |
@@ -64,46 +66,155 @@ relationships without error.
 
 The four `…-relationships` mappings write the generic relationship item type,
 `mia-platform.eu/v1` `relationships`, like the relationships of the other mappings: selecting
-several of them needs no `--allow-shared-item-types`.
+several of them needs no `mappings.allowSharedItemTypes`.
 
 ## Configuration
 
-All configuration is read from environment variables. The source supports two **mutually exclusive** ways of
-connecting; exactly one must be configured.
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
-### Token Mode (Recommended)
+The source connects to the cluster with one of three authentication methods, selected by
+`connection.authMethod`. The connection is used in both sync and run modes.
 
-IBDM connects to the API server with a ServiceAccount bearer token. Set `K8S_API_SERVER` and `K8S_BEARER_TOKEN`, and
-preferably `K8S_CA_CERT` so that the API server certificate is verified.
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `k8s`. |
+| `connection.authMethod` | string | | always | `service-account-token`, `kubeconfig` or `in-cluster`. |
+| `connection.parameters.cluster-name` | string | host of the API server | no | Name given to the `cluster` item. For every method. |
+| `connection.parameters.api-server` | URL | | with `service-account-token` | URL of the API server, for example `https://203.0.113.10`. Must be an `http` or `https` URL without user information, query or fragment. It is used as written, and is part of the identifier of every item: see [Cluster Identity](#cluster-identity-and-the-console-link). |
+| `connection.parameters.insecure-skip-verify` | boolean | `false` | no | Skips the verification of the API server certificate. For local tests only. `service-account-token` only, and not together with `ca-cert`. |
+| `connection.parameters.context` | string | current context | no | Context of the kubeconfig to use. `kubeconfig` only. |
+| `connection.secrets.bearer-token` | secret | | with `service-account-token` | ServiceAccount token used to authenticate. |
+| `connection.secrets.ca-cert` | secret | system trust store | no | The PEM certificate, or bundle of certificates, of the certificate authority of the API server, as text: not base64. Usually a file reference to a mounted `ca.crt`. `service-account-token` only. |
+| `connection.secrets.kubeconfig` | secret | | with `kubeconfig` | The content of a kubeconfig, not its path: usually a file reference. |
 
-### Kubeconfig Mode
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. `ca-cert` is not secret, but it is written as a secret so that it can be read
+from a mounted file. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
 
-IBDM loads the connection from a kubeconfig file. Set `K8S_KUBECONFIG_PATH`, and optionally
-`K8S_KUBECONFIG_CONTEXT` to pick a context other than the current one. Authentication plugins configured in the
-kubeconfig (`exec` plugins, for example the ones used for OIDC or cloud providers) are run by IBDM, so their binary must
-be available where IBDM runs and they must work without asking for input: IBDM never prompts, so a login that needs a
-browser has to be completed (and its token cached) beforehand. The legacy `auth-provider` entries (such as `oidc`) are no longer supported by the Kubernetes
-client library and must be replaced by an `exec` plugin.
+A field of another method is an error. Every request to the API server has a timeout of 30 seconds,
+and lists are read in pages of 500 objects.
+
+### Service Account Token (Recommended)
+
+IBDM connects to `api-server` with a ServiceAccount bearer token, and preferably verifies the API
+server certificate with `ca-cert`. See [Preparing the Cluster](#preparing-the-cluster) for how to
+create the ServiceAccount and read its token and certificate authority.
+
+```json
+"connection": {
+  "authMethod": "service-account-token",
+  "parameters": {
+    "api-server": "https://k8s.example.com:6443",
+    "cluster-name": "production"
+  },
+  "secrets": {
+    "bearer-token": {"type": "env", "key": "K8S_BEARER_TOKEN"},
+    "ca-cert": {"type": "file", "path": "/etc/ibdm/secrets/ca.crt"}
+  }
+}
+```
+
+The recommended form of `ca-cert` is a reference to the `ca.crt` file of the cluster, mounted in
+the container. `ca-cert` can also be the PEM text itself, written as a JSON string with its line
+breaks as `\n`, such as `"ca-cert": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"`;
+run mode then logs the warning of a secret written as a value.
+
+### In-Cluster
+
+When IBDM runs in a pod of the cluster it reads, `in-cluster` connects as the ServiceAccount of its
+pod: it uses the address of the API server that Kubernetes sets in the environment of the pod, and
+the token and certificate authority it mounts into it. It takes no parameter other than
+`cluster-name`, and no secret:
+
+```json
+"connection": {
+  "authMethod": "in-cluster",
+  "parameters": {
+    "cluster-name": "production"
+  }
+}
+```
+
+Give the pod the ServiceAccount of [Preparing the Cluster](#preparing-the-cluster) with
+`serviceAccountName: ibdm-k8s-reader`, and do not disable the mount of its token. Outside a pod,
+`ibdm run` and `ibdm sync` fail to start with `in-cluster configuration not available`;
+`ibdm config validate` does not check it. The address Kubernetes sets is the in-cluster address of the
+API server, which rarely matches the one registered in the Console: see
+[Cluster Identity](#cluster-identity-and-the-console-link).
+
+IBDM reads the mounted token again as the kubelet renews it, so `ibdm run` keeps working when it
+rotates.
+
+### Kubeconfig
+
+IBDM loads the connection from the content of a kubeconfig, usually a file mounted in the container
+and referenced with `{"type": "file"}`. `context` picks a context other than the current one.
+
+```json
+"connection": {
+  "authMethod": "kubeconfig",
+  "parameters": {
+    "context": "production"
+  },
+  "secrets": {
+    "kubeconfig": {"type": "file", "path": "/etc/ibdm/secrets/kubeconfig"}
+  }
+}
+```
+
+A kubeconfig whose users run a command (`exec`) or an authentication plugin (`auth-provider`) is
+refused, in any of its users and not only the one of the selected context: IBDM never runs a command
+to get its credentials. This excludes the kubeconfig files that cloud providers and OIDC logins generate,
+such as the ones of EKS, GKE and AKS. Use `service-account-token` for those clusters, with a
+ServiceAccount created as described in [Preparing the Cluster](#preparing-the-cluster), or a
+kubeconfig whose user holds a token or a client certificate. Relative file paths inside the
+kubeconfig, such as a `certificate-authority` file, are resolved against the working directory of
+IBDM.
 
 Kubeconfig mode uses the credentials of whoever created the kubeconfig, so it is better suited to trying the source
 than to production.
 
-Setting variables of both modes is a configuration error.
+### Example
 
-### Environment Variables
+A document for a cluster reached with a ServiceAccount token. The token and the certificate
+authority are files mounted in the container.
 
-| Env Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `K8S_API_SERVER` | Token mode | _(empty)_ | URL of the API server, for example `https://203.0.113.10`. Must be an `http` or `https` URL. |
-| `K8S_BEARER_TOKEN` | Token mode | _(empty)_ | ServiceAccount token used to authenticate. |
-| `K8S_CA_CERT` | No | _(empty)_ | Base64 encoded PEM bundle of the certificate authority of the API server. |
-| `K8S_INSECURE_SKIP_VERIFY` | No | `false` | Skips the verification of the API server certificate. For local tests only. |
-| `K8S_CLUSTER_NAME` | No | host of the API server | Name given to the `cluster` item. |
-| `K8S_KUBECONFIG_PATH` | Kubeconfig mode | _(empty)_ | Path of the kubeconfig file. |
-| `K8S_KUBECONFIG_CONTEXT` | No | current context | Context of the kubeconfig to use. Requires `K8S_KUBECONFIG_PATH`. |
-
-`K8S_CA_CERT` and `K8S_INSECURE_SKIP_VERIFY` are mutually exclusive. Every request to the API server has a timeout of
-30 seconds, and lists are read in pages of 500 objects.
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "k8s",
+    "connection": {
+      "authMethod": "service-account-token",
+      "parameters": {
+        "api-server": "https://k8s.example.com:6443",
+        "cluster-name": "production"
+      },
+      "secrets": {
+        "bearer-token": {"type": "file", "path": "/etc/ibdm/secrets/k8s-token"},
+        "ca-cert": {"type": "file", "path": "/etc/ibdm/secrets/ca.crt"}
+      }
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-k8s",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
 
 ## Preparing the Cluster
 
@@ -190,22 +301,26 @@ Kubernetes fills the Secret with the token and the certificate authority of the 
 address, with:
 
 ```bash
-# K8S_BEARER_TOKEN
+# connection.secrets.bearer-token
 kubectl -n default get secret ibdm-k8s-reader-token -o jsonpath='{.data.token}' | base64 -d
 
-# K8S_CA_CERT (already base64 encoded)
-kubectl -n default get secret ibdm-k8s-reader-token -o jsonpath='{.data.ca\.crt}'
+# connection.secrets.ca-cert, as a PEM file
+kubectl -n default get secret ibdm-k8s-reader-token -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
 
-# K8S_API_SERVER
+# connection.parameters.api-server
 kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
 ```
 
-Store the token in a secret manager or in a Kubernetes Secret of the cluster where IBDM runs, and inject it as an
-environment variable. Never keep it in a file of a repository.
+Store the token in a secret manager or in a Kubernetes Secret of the cluster where IBDM runs, and give it to IBDM as an
+environment variable or a mounted file, referenced from `connection.secrets.bearer-token`. Never keep it in a file of a
+repository. Mount `ca.crt` next to it and reference it from `connection.secrets.ca-cert`.
+
+> [!NOTE]
+> To write `ca-cert` in the document instead, `jq -Rs . ca.crt` prints the PEM text as a JSON string ready to paste.
 
 The token is read once, when IBDM starts. This is enough for a token that does not expire.
 
-**Rotating the token**: create a second Secret, update `K8S_BEARER_TOKEN` and restart IBDM, then delete the old Secret.
+**Rotating the token**: create a second Secret, update the token IBDM reads and restart IBDM, then delete the old Secret.
 
 **Revoking the token**: delete the Secret. The token stops working immediately.
 
@@ -216,8 +331,8 @@ The token is read once, when IBDM starts. This is enough for a token that does n
 
 ## Supported Data Types
 
-A type is only synchronised when a mapping for it is selected: an internal mapping with
-`--include-internal-mappings`, or your own mapping passed with `--mapping-file`. `ibdm mappings show k8s <name>` prints
+A type is only synchronised when a mapping for it is selected: an internal mapping listed in
+`mappings.include`, or your own mapping listed in `mappings.files`. `ibdm mappings show k8s <name>` prints
 an internal mapping, as a starting point for your own.
 
 | Internal mapping | Type | Item kind | Sync | Run |
@@ -274,11 +389,12 @@ synchronised too.
 
 ## Cluster Identity and the Console Link
 
-The items of a cluster get their identifiers from the address configured in `K8S_API_SERVER`, without the `https://`
-prefix. In particular, the `cluster` item also creates a `dependency` relationship from the Mia-Platform Console
+The items of a cluster get their identifiers from the address of the API server, without the `https://` prefix: the
+`api-server` parameter with `service-account-token`, the `server` of the selected cluster with `kubeconfig`, and the
+address Kubernetes sets in the pod with `in-cluster`. In particular, the `cluster` item also creates a `dependency` relationship from the Mia-Platform Console
 `Cluster` item to the Kubernetes one, computing the identifier of the Console item from the same address.
 
-For that relationship to point to a real item, `K8S_API_SERVER` must be **exactly** the connection URL registered for the
+For that relationship to point to a real item, that address must be **exactly** the connection URL registered for the
 cluster in the Console, without `https://`. A different spelling, such as a host name instead of an IP address, or an
 address with a port (`…:443`) when the Console has none, produces a different identifier: the synchronisation still
 works, but the link points to nothing.
@@ -298,7 +414,7 @@ keep the Catalog aligned with deletions.
 
 ### Run
 
-`ibdm run k8s` keeps one watch open for every requested type, and the first thing it sends is the full set of existing
+`ibdm run` keeps one watch open for every requested type, and the first thing it sends is the full set of existing
 objects. After that:
 
 - Creating or changing an object sends an update, deleting it sends a deletion of the item and of its relationships.
@@ -322,19 +438,20 @@ There is no periodic full resync: the watches are the only source of changes.
   selector gets no link. Selectors that depend on labels set at runtime on the pods are not matched.
 - Nodes are part of the `cluster` item and do not have an item of their own.
 - Init containers carry only their name and image, without resources.
-- The cluster name is the host of the API server unless `K8S_CLUSTER_NAME` is set.
+- The cluster name is the host of the API server unless `connection.parameters.cluster-name` is set.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 | --- | --- |
-| `the server has asked for the client to provide credentials` | The token is wrong, expired, or belongs to another cluster. Check it with `curl -sk -H "Authorization: Bearer $K8S_BEARER_TOKEN" "$K8S_API_SERVER/api/v1/namespaces"`. |
+| `the server has asked for the client to provide credentials` | The token is wrong, expired, or belongs to another cluster. Check it with `curl -sk -H "Authorization: Bearer $TOKEN" "$API_SERVER/api/v1/namespaces"`, with the token and the `api-server` of the document. |
 | `forbidden` errors for some types | The ServiceAccount lacks the rule for that resource. Add it to the ClusterRole. |
 | `informer did not sync in time` | The cluster cannot be reached or is slow. It keeps retrying, so check the network between IBDM and the API server. |
 | Nothing is printed for a type | No mapping for that type is selected (check the resolved-set log line at start), or its custom resource is not installed. |
-| The Console link points to nothing | `K8S_API_SERVER` differs from the URL registered in the Console. See [Cluster Identity](#cluster-identity-and-the-console-link). |
-| TLS errors | Set `K8S_CA_CERT`, or use `K8S_INSECURE_SKIP_VERIFY=true` for tests only. |
-| The cluster uses OIDC and token mode fails | The address may be an authentication proxy that rejects ServiceAccount tokens. Use the address of the API server itself, or kubeconfig mode with an `exec` plugin. |
+| The Console link points to nothing | The address of the API server differs from the URL registered in the Console. See [Cluster Identity](#cluster-identity-and-the-console-link). |
+| TLS errors | Set `ca-cert`, or use `"insecure-skip-verify": true` for tests only. |
+| The cluster uses OIDC and token mode fails | The address may be an authentication proxy that rejects ServiceAccount tokens. Use the address of the API server itself. |
 
-To see what IBDM would send without needing Catalog credentials, add `--local-output`, and use `--log-level=TRACE` for
+To see what IBDM would send without needing Catalog credentials, use the
+[`stdout` destination](./020_destinations.md#standard-output), and set `"log": {"level": "trace"}` in the document for
 detailed logs.

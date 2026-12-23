@@ -1,0 +1,17 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/my-rg/providers/Microsoft.KeyVault/vaults/my-vault",
+  "name": "my-vault",
+  "type": "microsoft.keyvault/vaults",
+  "location": "westeurope",
+  "properties": {
+    "enableRbacAuthorization": true,
+    "enableSoftDelete": true,
+    "enabledForDeployment": false,
+    "enabledForDiskEncryption": true,
+    "provisioningState": "Succeeded",
+    "publicNetworkAccess": "Enabled",
+    "tenantId": "00000000-0000-0000-0000-000000000002",
+    "vaultUri": "https://my-vault.vault.azure.net/"
+  },
+  "tags": {"team": "my-team"}
+}

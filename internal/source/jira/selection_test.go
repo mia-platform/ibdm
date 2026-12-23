@@ -97,7 +97,7 @@ func TestSyncSelectedFields(t *testing.T) {
 	t.Run("from the configuration", func(t *testing.T) {
 		t.Parallel()
 
-		result := runSync(t, selectionRoutes(), typesOf(issueType), func(s *settings) {
+		result := runSync(t, selectionRoutes(), typesOf(issueType), func(s *sourceSettings) {
 			s.issues.fields = []string{"summary", "Assignee", "customfield_10010"}
 		})
 		require.NoError(t, result.err)
@@ -181,7 +181,7 @@ func TestSyncSelectedFieldsAddToTheConfiguration(t *testing.T) {
 	for name, extra := range builtIn[issueType] {
 		types[issueType][name] = extra
 	}
-	result := runSync(t, routes, types, func(s *settings) {
+	result := runSync(t, routes, types, func(s *sourceSettings) {
 		s.issues.fields = []string{"Story Points"}
 	})
 	require.NoError(t, result.err)
@@ -211,7 +211,7 @@ func TestSyncInvalidConfiguredFieldInvalidatesEveryIssueMapping(t *testing.T) {
 	result := runSync(t, syncRoutes(), map[string]source.MappingExtras{issueType: {
 		"declaring": {"fields": []any{"summary"}},
 		"plain":     {},
-	}}, func(s *settings) {
+	}}, func(s *sourceSettings) {
 		s.issues.fields = []string{"customfield_99999"}
 	})
 

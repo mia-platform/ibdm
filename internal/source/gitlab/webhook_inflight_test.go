@@ -39,8 +39,8 @@ func TestWebhookWorkStopsWhenContextIsDone(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	s := &Source{
-		c:             newTestGitLabClient(t, srv),
-		webhookConfig: webhookConfig{WebhookPath: "/gitlab/webhook", WebhookToken: "my-token"},
+		c:       newTestGitLabClient(t, srv),
+		webhook: webhookSettings{WebhookPath: "/gitlab/webhook", WebhookToken: "my-token"},
 	}
 
 	buffer := new(bytes.Buffer)

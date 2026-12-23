@@ -31,7 +31,7 @@ func TestJiraSyncSelectedFields(t *testing.T) {
 	catalog := newFakeCatalog(t)
 
 	mapping := filepath.Join("testdata", "mappings", "jira", "fields")
-	run := runIBDM(t, jiraEnv(upstream, catalog), "sync", "jira", "--include-internal-mappings=issues", "--mapping-file", mapping)
+	run := runIBDM(t, jiraConfig(upstream, catalog).withMappings(include("issues").withFiles(t, mapping)), "sync")
 	require.Equal(t, 0, run.exitCode, "stderr:\n%s", run.stderr)
 	assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
 

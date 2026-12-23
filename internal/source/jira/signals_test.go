@@ -176,8 +176,8 @@ func builtInSecurityMetrics() []any {
 }
 
 // withSLADays sets the service level thresholds of the settings.
-func withSLADays(slaDays map[string]int) func(*settings) {
-	return func(s *settings) { s.slaDays = slaDays }
+func withSLADays(slaDays map[string]int) func(*sourceSettings) {
+	return func(s *sourceSettings) { s.slaDays = slaDays }
 }
 
 // zeroPriorities returns the groups of every default priority, at zero, with overrides.
@@ -198,7 +198,7 @@ func TestSignalsAggregations(t *testing.T) {
 	testCases := map[string]struct {
 		metric   map[string]any
 		routes   map[string][]fakeResponse
-		options  []func(*settings)
+		options  []func(*sourceSettings)
 		expected any
 	}{
 		"count": {
@@ -267,7 +267,7 @@ func TestSignalsAggregations(t *testing.T) {
 				testItem{id: 10003, priority: "High", created: "2026-01-05T10:00:00.000+0000"},
 				testItem{id: 10004, priority: "Medium", created: "2025-12-01T10:00:00.000+0000"},
 			),
-			options: []func(*settings){withSLADays(map[string]int{"Highest": 2, "High": 7})},
+			options: []func(*sourceSettings){withSLADays(map[string]int{"Highest": 2, "High": 7})},
 			expected: map[string]any{"total": 2, "groups": map[string]any{
 				"Highest": 1, "High": 1, "Medium": nil, "Low": nil, "Lowest": nil,
 			}},
@@ -321,7 +321,7 @@ func TestSignalsAggregations(t *testing.T) {
 			t.Parallel()
 
 			routes := signalsRoutes(tc.routes)
-			options := append([]func(*settings){withProjects(testProjectKey)}, tc.options...)
+			options := append([]func(*sourceSettings){withProjects(testProjectKey)}, tc.options...)
 			result := runSync(t, routes, aggregateMapping(tc.metric), options...)
 			require.NoError(t, result.err)
 

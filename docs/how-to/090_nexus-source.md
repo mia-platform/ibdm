@@ -4,16 +4,18 @@ The Sonatype Nexus Repository Manager Integration of `ibdm` connects to
 [Nexus Repository Manager](https://help.sonatype.com/en/automation.html#rest-api) via its REST API.
 It supports both pull-based sync and real-time webhook events.
 
-## Commands
+## Running the Integration
 
-The commands below use every internal mapping shipped for the integration. To choose which of
-them run, or to add your own mappings, see
-[Internal and External Mappings](./015_internal-and-external-mappings.md).
+Write a [configuration document](../reference/30_configuration.md) with the `source` block described
+in [Configuration](#configuration). The [example](#example) selects every internal mapping shipped
+for the integration; to choose which of them run, or to add your own mappings, see
+[Internal and External Mappings](./015_internal-and-external-mappings.md). To run `ibdm` in a
+container, see [Container Image](./010_installation.md#container-image).
 
 ### Sync
 
 ```sh
-ibdm sync nexus --include-internal-mappings=all
+ibdm sync --config config.json
 ```
 
 Performs a one-off synchronisation: fetches all configured data from the Nexus REST API and exits.
@@ -22,12 +24,12 @@ A failure while reading one repository is logged and does not stop the other rep
 failures are reported when the sync ends, and `ibdm sync` exits with a non-zero code. Components are
 read page by page, so a failed page ends that repository: the images of the pages read before it
 are still written. A failure while listing the repositories, or while reading the one set in
-`NEXUS_SPECIFIC_REPOSITORY`, stops the sync at once.
+`specificRepository`, stops the sync at once.
 
 ### Run (Webhook Listener)
 
 ```sh
-ibdm run nexus --include-internal-mappings=all
+ibdm run --config config.json
 ```
 
 Starts a long-running HTTP server that listens for inbound Nexus webhook events and streams
@@ -35,20 +37,70 @@ component changes to the Mia-Platform Catalog in real time.
 
 ## Configuration
 
-All configuration is read from environment variables.
+The `source` block of the configuration document configures the integration. The fields below are
+relative to `source`; the `mappings`, `destination`, `server` and `log` blocks are described in the
+[Configuration Document reference](../reference/30_configuration.md). If you configured an earlier
+version with environment variables, see [Upgrading to v1.0.0](./005_upgrading-to-v1.0.0.md).
 
-### Environment Variables
+| Field | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `type` | string | | always | `nexus`. |
+| `connection.authMethod` | string | | always | `user-token`: a Nexus [user token](https://help.sonatype.com/en/user-tokens.html), sent as HTTP Basic Auth. |
+| `connection.parameters.url` | URL | | always | The root of the Nexus instance, such as `https://nexus.example.com` or `http://nexus.example.com:8081`, with its context path when Nexus is served under one, such as `https://nexus.example.com/nexus`. The REST API is reached under `/service/rest` below it, and the items carry its host, port and context path. A URL that ends in `/service/rest`, or goes below it, is an error. |
+| `connection.secrets.token-name` | secret | | always | The name code of the user token, sent as the HTTP Basic Auth username. |
+| `connection.secrets.token-passcode` | secret | | always | The passcode of the user token, sent as the HTTP Basic Auth password. |
+| `httpTimeout` | duration | `30s` | no | The timeout of every request to the Nexus REST API, such as `30s` or `1m`. Must be positive. |
+| `specificRepository` | string | every repository | no | The only repository the sync reads. Cannot be empty. |
+| `webhook.path` | string | `/nexus/webhook` | no | The HTTP path on which the webhook listener accepts inbound events. Must start with `/`. |
+| `webhook.secret` | secret | | no | The HMAC-SHA1 secret for webhook signature validation: see [Signature Validation](#signature-validation). |
 
-| Env Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `NEXUS_URL_SCHEMA` | Yes | _(empty)_ | URL scheme of the Nexus instance (e.g. `https`). |
-| `NEXUS_URL_HOST` | Yes | _(empty)_ | Hostname (and optional port) of the Nexus instance (e.g. `nexus.example.com`). No scheme, no trailing slash. |
-| `NEXUS_TOKEN_NAME` | Yes | _(empty)_ | Nexus user token name — first part of a [user token](https://help.sonatype.com/en/user-tokens.html) pair. Sent as the HTTP Basic Auth username. |
-| `NEXUS_TOKEN_PASSCODE` | Yes | _(empty)_ | Nexus user token passcode — second part of the token pair. Sent as the HTTP Basic Auth password. |
-| `NEXUS_HTTP_TIMEOUT` | No | `30s` | Timeout for HTTP requests, parsed as a Go `time.Duration`. |
-| `NEXUS_SPECIFIC_REPOSITORY` | No | _(empty)_ | Restrict sync to this single repository name. When not set, all repositories are iterated. |
-| `NEXUS_WEBHOOK_SECRET` | No | _(empty)_ | HMAC-SHA1 secret for webhook signature validation. When set, every inbound request must carry a valid `X-Nexus-Webhook-Signature` header. When empty, unsigned requests are accepted and signed requests are rejected. |
-| `NEXUS_WEBHOOK_PATH` | No | `/nexus/webhook` | HTTP path on which the webhook listener accepts inbound events. |
+A secret is a reference to an environment variable, `{"type": "env", "key": "<variable>"}`, or to a
+file, `{"type": "file", "path": "<absolute path>"}`. It can also be the value itself, which run mode
+logs as a warning. The `connection` block also accepts `id`, `name`, `title`, `description` and
+`template`, which `ibdm` ignores.
+
+The connection is used in both sync and run modes.
+
+### Example
+
+A document that syncs the Docker images of every repository and, in run mode, checks the signature
+of every webhook delivery:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "type": "nexus",
+    "connection": {
+      "authMethod": "user-token",
+      "parameters": {
+        "url": "https://nexus.example.com"
+      },
+      "secrets": {
+        "token-name": {"type": "env", "key": "NEXUS_TOKEN_NAME"},
+        "token-passcode": {"type": "env", "key": "NEXUS_TOKEN_PASSCODE"}
+      }
+    },
+    "webhook": {
+      "secret": {"type": "env", "key": "NEXUS_WEBHOOK_SECRET"}
+    }
+  },
+  "mappings": {
+    "include": ["all"]
+  },
+  "destination": {
+    "type": "catalog",
+    "endpoint": "https://catalog.example.com/api/publish",
+    "auth": {
+      "method": "clientCredentials",
+      "clientId": "ibdm-nexus",
+      "clientSecret": {"type": "env", "key": "CATALOG_CLIENT_SECRET"}
+    }
+  }
+}
+```
+
+To sync a single repository, add `"specificRepository": "docker-hosted"` to the `source` block.
 
 ## Supported Data Types
 
@@ -70,8 +122,8 @@ components are skipped.
 ## Authentication
 
 The source authenticates using a [Nexus user token](https://help.sonatype.com/en/user-tokens.html)
-pair via HTTP Basic Auth. `NEXUS_TOKEN_NAME` is sent as the username and `NEXUS_TOKEN_PASSCODE`
-as the password.
+pair via HTTP Basic Auth. `connection.secrets.token-name` is sent as the username and
+`connection.secrets.token-passcode` as the password.
 
 To create a user token, navigate to your Nexus user profile and select **User Token** in the
 left-hand menu. Click **Access user token** and copy the token name code and the token pass code.
@@ -94,11 +146,11 @@ webhook payload (RFC 3339 format). Events with a missing or unparsable timestamp
 
 ### Signature Validation
 
-When `NEXUS_WEBHOOK_SECRET` is set, each inbound request is validated against the
+When `webhook.secret` is set, each inbound request is validated against the
 `X-Nexus-Webhook-Signature` header using HMAC-SHA1. Requests with a missing or invalid signature
 are rejected with an HTTP error.
 
-When `NEXUS_WEBHOOK_SECRET` is not set, requests without a signature are accepted, and requests
+When `webhook.secret` is not set, requests without a signature are accepted, and requests
 that carry one are rejected, because `ibdm` has no secret to verify them with. Without a secret the
 webhook endpoint is unauthenticated: set one whenever the webhook path is reachable from outside a
 trusted network.
@@ -112,17 +164,16 @@ in the Nexus administration UI.
 
 - `dockerimages` — maps Docker image assets to Catalog items.
 
-Select it with `--include-internal-mappings`:
+Select it with `mappings.include`:
 
-```sh
-ibdm sync nexus --include-internal-mappings=dockerimages
+```json
+"mappings": {
+  "include": ["dockerimages"]
+}
 ```
 
-For local development and debugging, add the `--local-output` flag to send results to stdout:
-
-```sh
-ibdm sync nexus --include-internal-mappings=all --local-output
-```
+For local development and debugging, write the results to the standard output with the `stdout`
+destination: see [Standard Output](./020_destinations.md#standard-output).
 
 The sync and the webhook both produce `dockerimages`, and only from Docker format components: the
 webhook upserts the images of a created or updated component, and deletes them when the component

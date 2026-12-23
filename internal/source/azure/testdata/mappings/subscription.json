@@ -1,0 +1,10 @@
+{
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001",
+  "name": "My Subscription",
+  "type": "microsoft.resources/subscriptions",
+  "tenantId": "00000000-0000-0000-0000-000000000002",
+  "subscriptionId": "00000000-0000-0000-0000-000000000001",
+  "displayName": "My Subscription",
+  "properties": {"state": "Enabled", "subscriptionPolicies": {"quotaId": "MSDN_2014-09-01", "spendingLimit": "Off"}},
+  "tags": {"environment": "production"}
+}

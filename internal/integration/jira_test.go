@@ -8,11 +8,11 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -139,19 +139,26 @@ func jiraReplacements(t *testing.T, items []map[string]any, upstream *fakeUpstre
 	return replacements
 }
 
-// jiraEnv points the Jira source at upstream, with one request in flight so that the requests
+// jiraConfig points the Jira source at upstream, with one request in flight so that the requests
 // follow the fixed order of the source, and the Catalog destination at catalog.
-func jiraEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["JIRA_URL"] = upstream.baseURL()
-	env["JIRA_EMAIL"] = jiraEmail
-	env["JIRA_TOKEN"] = jiraToken
-	env["JIRA_PROJECT_KEYS"] = "PROJ,OPS"
-	env["JIRA_SLA_DAYS"] = `{"Highest": 2, "High": 7}`
-	env["JIRA_MAX_CONCURRENCY"] = "1"
-	env["JIRA_WEBHOOK_SECRET"] = jiraSecret
-	env["JIRA_WEBHOOK_RECOMPUTE_DELAY"] = "5s"
-	return env
+func jiraConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("jira", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "api-token",
+		"parameters": map[string]any{"base-url": upstream.baseURL()},
+		"secrets": map[string]any{
+			"email": doc.envSecret("JIRA_EMAIL", jiraEmail),
+			"token": doc.envSecret("JIRA_TOKEN", jiraToken),
+		},
+	}
+	doc.Source["projectKeys"] = []string{"PROJ", "OPS"}
+	doc.Source["slaDays"] = map[string]any{"Highest": 2, "High": 7}
+	doc.Source["maxConcurrency"] = 1
+	doc.Source["webhook"] = map[string]any{
+		"secret":         doc.envSecret("JIRA_WEBHOOK_SECRET", jiraSecret),
+		"recomputeDelay": "5s",
+	}
+	return doc
 }
 
 // jiraRoutes returns overrides followed by the fixture routes, so that an override answers first.
@@ -239,22 +246,22 @@ func assertNoJiraLeak(t *testing.T, items []map[string]any, stderr string) {
 	assert.NotContains(t, stderr, jiraSecret, "the webhook secret reached the logs")
 }
 
-// TestJiraSync covers ibdm sync jira, and the dependency claims of the "Internal Mappings and
-// Their Dependencies" section of docs/how-to/150_jira-source.md.
+// TestJiraSync covers ibdm sync with a Jira document, and the dependency claims of the "Internal
+// Mappings and Their Dependencies" section of docs/how-to/150_jira-source.md.
 func TestJiraSync(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args             []string
-		env              map[string]string
+		mappings         mappingsBlock
+		source           map[string]any
 		overrides        func(t *testing.T) []route
 		expectedExitCode int
 		golden           string
 		check            func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"all internal mappings": {
-			args:   []string{"--include-internal-mappings=all"},
-			golden: "jira/all",
+			mappings: includeAll(),
+			golden:   "jira/all",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
@@ -266,7 +273,7 @@ func TestJiraSync(t *testing.T) {
 					jiraLabel(jiraQualitySignalsFamily):  2,
 					jiraLabel(jiraSecuritySignalsFamily): 2,
 					jiraRelationsLabel:                   10,
-				}, countItems(items), "one part-of relationship per component, work item and signals item; no hours without JIRA_HOURS_ENABLED")
+				}, countItems(items), "one part-of relationship per component, work item and signals item; no hours without hours.enabled")
 				assertRelationshipsResolve(t, items)
 				assert.Zero(t, upstream.calls(http.MethodGet, jiraWorklogPath), "no worklog is read")
 
@@ -289,8 +296,8 @@ func TestJiraSync(t *testing.T) {
 			},
 		},
 		"projects alone read no work item": {
-			args:   []string{"--include-internal-mappings=projects"},
-			golden: "jira/projects-only",
+			mappings: include("projects"),
+			golden:   "jira/projects-only",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
@@ -304,8 +311,8 @@ func TestJiraSync(t *testing.T) {
 			},
 		},
 		"issues alone relate to projects the run does not write": {
-			args:   []string{"--include-internal-mappings=issues"},
-			golden: "jira/issues-only",
+			mappings: include("issues"),
+			golden:   "jira/issues-only",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
@@ -316,10 +323,10 @@ func TestJiraSync(t *testing.T) {
 				assert.Zero(t, upstream.calls(http.MethodGet, "/rest/api/2/project/PROJ/component"), "no component is read")
 			},
 		},
-		"every visible project is read with JIRA_PROJECT_KEYS=*": {
-			args:   []string{"--include-internal-mappings=all"},
-			env:    map[string]string{"JIRA_PROJECT_KEYS": "*"},
-			golden: "jira/all-projects",
+		"every visible project is read with projectKeys [\"*\"]": {
+			mappings: includeAll(),
+			source:   map[string]any{"projectKeys": []string{"*"}},
+			golden:   "jira/all-projects",
 			check: func(t *testing.T, run result, items []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
@@ -338,7 +345,7 @@ func TestJiraSync(t *testing.T) {
 			},
 		},
 		"a failing part is logged, the others are written, and the sync fails at the end": {
-			args: []string{"--include-internal-mappings=all"},
+			mappings: includeAll(),
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{jiraRoute(t, "/rest/api/2/project/OPS/component", nil, http.StatusInternalServerError, nil, "error-server.json")}
@@ -361,8 +368,8 @@ func TestJiraSync(t *testing.T) {
 			},
 		},
 		"a refused query is never echoed, and nothing the built-in mappings leave out reaches the Catalog or the logs": {
-			args: []string{"--include-internal-mappings=all"},
-			env:  map[string]string{"JIRA_ISSUES_JQL": `labels = "LEAK-jql"`},
+			mappings: includeAll(),
+			source:   map[string]any{"issues": map[string]any{"jql": `labels = "LEAK-jql"`}},
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{jiraParseRoute(t, `"labels = \"LEAK-jql\""`, "parse-invalid-query.json")}
@@ -383,8 +390,8 @@ func TestJiraSync(t *testing.T) {
 			},
 		},
 		"a Retry-After longer than the maximum wait stops the sync": {
-			args: []string{"--include-internal-mappings=issues"},
-			env:  map[string]string{"JIRA_RETRY_MAX_ATTEMPTS": "1", "JIRA_RETRY_MAX_WAIT": "60s"},
+			mappings: include("issues"),
+			source:   map[string]any{"retry": map[string]any{"maxAttempts": 1, "maxWait": "60s"}},
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{jiraRoute(t, jiraSearchPath, map[string]string{"jql": "project = 10000 AND (issuetype = Story)"},
@@ -400,7 +407,7 @@ func TestJiraSync(t *testing.T) {
 			},
 		},
 		"the oldest open critical bug carries its age": {
-			args: []string{"--include-internal-mappings=qualitysignals"},
+			mappings: include("qualitysignals"),
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{jiraSearchRoute(
@@ -432,12 +439,10 @@ func TestJiraSync(t *testing.T) {
 			}
 			upstream := newFakeUpstream(t, jiraRoutes(t, overrides...))
 			catalog := newFakeCatalog(t)
-			env := jiraEnv(upstream, catalog)
-			for key, value := range test.env {
-				env[key] = value
-			}
+			doc := jiraConfig(upstream, catalog).withMappings(test.mappings)
+			maps.Copy(doc.Source, test.source)
 
-			run := runIBDM(t, env, append([]string{"sync", "jira"}, test.args...)...)
+			run := runIBDM(t, doc, "sync")
 			require.Equal(t, test.expectedExitCode, run.exitCode, "stderr:\n%s", run.stderr)
 
 			items := catalog.received()
@@ -523,8 +528,9 @@ func jiraWorklogRoute(id string, worklogs map[time.Time]int) route {
 	return route{Method: http.MethodGet, Path: "/rest/api/2/issue/" + id + "/worklog", body: []byte(body)}
 }
 
-// TestJiraSyncHours covers the hours of ibdm sync jira. The open months depend on the current
-// date, so the searches are built by the test and the items are checked without a golden file.
+// TestJiraSyncHours covers the hours of ibdm sync with a Jira document. The open months depend on
+// the current date, so the searches are built by the test and the items are checked without a
+// golden file.
 func TestJiraSyncHours(t *testing.T) {
 	t.Parallel()
 
@@ -547,13 +553,15 @@ func TestJiraSyncHours(t *testing.T) {
 
 	upstream := newFakeUpstream(t, jiraRoutes(t, overrides...))
 	catalog := newFakeCatalog(t)
-	env := jiraEnv(upstream, catalog)
-	env["JIRA_HOURS_ENABLED"] = "true"
-	env["JIRA_HOURS_TIME_ZONE"] = "UTC"
-	env["JIRA_HOURS_CLOSE_DAY"] = strconv.Itoa(closeDay)
-	env["JIRA_HOURS_CATEGORIES"] = `{"training": "labels = training"}`
+	doc := jiraConfig(upstream, catalog).withMappings(include("projects", "worklogtotals"))
+	doc.Source["hours"] = map[string]any{
+		"enabled":    true,
+		"timeZone":   "UTC",
+		"closeDay":   closeDay,
+		"categories": map[string]any{"training": "labels = training"},
+	}
 
-	run := runIBDM(t, env, "sync", "jira", "--include-internal-mappings=projects,worklogtotals")
+	run := runIBDM(t, doc, "sync")
 	require.Equal(t, 0, run.exitCode, "stderr:\n%s", run.stderr)
 	assert.Zero(t, countLogsAtLevel(run.logs, levelError), "stderr:\n%s", run.stderr)
 
@@ -588,13 +596,13 @@ func TestJiraSyncHours(t *testing.T) {
 	}
 }
 
-// TestJiraWebhook covers ibdm run jira end to end, and the webhook claims of the dependency
-// section of docs/how-to/150_jira-source.md.
+// TestJiraWebhook covers ibdm run with a Jira document end to end, and the webhook claims of the
+// dependency section of docs/how-to/150_jira-source.md.
 func TestJiraWebhook(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args          []string
+		mappings      mappingsBlock
 		overrides     func(t *testing.T) []route
 		payload       string
 		secret        string
@@ -609,7 +617,7 @@ func TestJiraWebhook(t *testing.T) {
 		check   func(t *testing.T, items []map[string]any, proc *process)
 	}{
 		"a signed work item update writes the work item": {
-			args:          []string{"--include-internal-mappings=projects,issues"},
+			mappings:      include("projects", "issues"),
 			payload:       "issue-updated.json",
 			expectedCode:  http.StatusOK,
 			expectedItems: 2,
@@ -624,7 +632,7 @@ func TestJiraWebhook(t *testing.T) {
 			},
 		},
 		"a work item update recomputes the signals of its project after the delay": {
-			args:          []string{"--include-internal-mappings=issues,qualitysignals"},
+			mappings:      include("issues", "qualitysignals"),
 			payload:       "issue-updated.json",
 			expectedCode:  http.StatusOK,
 			expectedItems: 4,
@@ -643,7 +651,7 @@ func TestJiraWebhook(t *testing.T) {
 			},
 		},
 		"a deleted work item is deleted": {
-			args:          []string{"--include-internal-mappings=issues"},
+			mappings:      include("issues"),
 			payload:       "issue-deleted.json",
 			expectedCode:  http.StatusOK,
 			expectedItems: 2,
@@ -660,7 +668,7 @@ func TestJiraWebhook(t *testing.T) {
 			},
 		},
 		"a deleted project deletes its project and signals items": {
-			args:          []string{"--include-internal-mappings=projects,components,qualitysignals,securitysignals"},
+			mappings:      include("projects", "components", "qualitysignals", "securitysignals"),
 			payload:       "project-deleted.json",
 			expectedCode:  http.StatusOK,
 			expectedItems: 5,
@@ -681,7 +689,7 @@ func TestJiraWebhook(t *testing.T) {
 			},
 		},
 		"an archived project is written with its status, and nothing is deleted": {
-			args: []string{"--include-internal-mappings=projects,components,issues,qualitysignals,securitysignals"},
+			mappings: include("projects", "components", "issues", "qualitysignals", "securitysignals"),
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{jiraRoute(t, "/rest/api/2/project/search", map[string]string{"keys": "OPS"}, http.StatusOK, nil, "projects-ops-archived.json")}
@@ -699,7 +707,7 @@ func TestJiraWebhook(t *testing.T) {
 			},
 		},
 		"a project moved to the recycle bin is written as deleted, and nothing is deleted": {
-			args: []string{"--include-internal-mappings=projects,components,issues,qualitysignals,securitysignals"},
+			mappings: include("projects", "components", "issues", "qualitysignals", "securitysignals"),
 			overrides: func(t *testing.T) []route {
 				t.Helper()
 				return []route{jiraRoute(t, "/rest/api/2/project/search", map[string]string{"keys": "OPS"}, http.StatusOK, nil, "projects-ops-deleted.json")}
@@ -717,18 +725,18 @@ func TestJiraWebhook(t *testing.T) {
 			},
 		},
 		"an event of a project outside the configured ones is ignored": {
-			args:         []string{"--include-internal-mappings=all"},
+			mappings:     includeAll(),
 			payload:      "issue-updated-other-project.json",
 			expectedCode: http.StatusOK,
 		},
 		"a badly signed delivery is refused": {
-			args:         []string{"--include-internal-mappings=all"},
+			mappings:     includeAll(),
 			payload:      "issue-updated.json",
 			secret:       "not-the-webhook-secret",
 			expectedCode: http.StatusInternalServerError,
 		},
 		"an unsigned delivery is refused": {
-			args:         []string{"--include-internal-mappings=all"},
+			mappings:     includeAll(),
 			payload:      "issue-updated.json",
 			unsigned:     true,
 			expectedCode: http.StatusInternalServerError,
@@ -745,7 +753,7 @@ func TestJiraWebhook(t *testing.T) {
 			}
 			upstream := newFakeUpstream(t, jiraRoutes(t, overrides...))
 			catalog := newFakeCatalog(t)
-			proc := startIBDM(t, jiraEnv(upstream, catalog), append([]string{"run", "jira"}, test.args...)...)
+			proc := startIBDM(t, jiraConfig(upstream, catalog).withMappings(test.mappings))
 			startRequests := len(upstream.received())
 
 			secret := test.secret

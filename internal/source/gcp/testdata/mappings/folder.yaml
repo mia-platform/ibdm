@@ -1,0 +1,16 @@
+assetType: cloudresourcemanager.googleapis.com/Folder
+name: //cloudresourcemanager.googleapis.com/folders/123456789012
+resource:
+  data:
+    createTime: '2024-05-02T10:00:00.000Z'
+    displayName: Platform
+    labels:
+      owner: platform
+    lifecycleState: ACTIVE
+    name: folders/123456789012
+    parent: organizations/987654321098
+  discoveryName: Folder
+  location: global
+  parent: //cloudresourcemanager.googleapis.com/organizations/987654321098
+  version: v1
+updateTime: '2026-07-03T19:00:00Z'

@@ -30,14 +30,19 @@ const (
 	sysdigNexusGroup = "nexus.mia-platform.eu"
 )
 
-// sysdigEnv points both Sysdig APIs at upstream, and the Catalog destination at catalog.
-func sysdigEnv(upstream *fakeUpstream, catalog *fakeCatalog) map[string]string {
-	env := catalog.env()
-	env["SYSDIG_URL"] = upstream.baseURL()
-	env["SYSDIG_API_TOKEN"] = "test-token"
-	env["SYSDIG_BASE_URL"] = upstream.baseURL()
-	env["SYSDIG_BEARER_TOKEN"] = "test-bearer-token"
-	return env
+// sysdigConfig points both Sysdig APIs at upstream, each with its own token, and the Catalog
+// destination at catalog.
+func sysdigConfig(upstream *fakeUpstream, catalog *fakeCatalog) *configDocument {
+	doc := newDocument("sysdig", catalog)
+	doc.Source["connection"] = map[string]any{
+		"authMethod": "api-token",
+		"parameters": map[string]any{"url": upstream.baseURL(), "vulnerability-url": upstream.baseURL()},
+		"secrets": map[string]any{
+			"api-token":           doc.envSecret("SYSDIG_API_TOKEN", "test-token"),
+			"vulnerability-token": doc.envSecret("SYSDIG_BEARER_TOKEN", "test-bearer-token"),
+		},
+	}
+	return doc
 }
 
 // sysdigRoutes returns overrides followed by the routes of dir, so that an override answers first.
@@ -65,14 +70,14 @@ func TestSysdigSync(t *testing.T) {
 	testCases := map[string]struct {
 		upstreamDir      string
 		overrides        []route
-		pageSize         string
+		pageSize         int
 		expectedExitCode int
 		golden           string
 		check            func(t *testing.T, result result, upstream *fakeUpstream, items []map[string]any)
 	}{
 		"every vulnerability over two pages, until the empty page": {
 			upstreamDir: sysdigPagedUpstreamDir,
-			pageSize:    "2",
+			pageSize:    2,
 			golden:      "sysdig/sync-all",
 			check: func(t *testing.T, result result, upstream *fakeUpstream, items []map[string]any) {
 				t.Helper()
@@ -110,7 +115,7 @@ func TestSysdigSync(t *testing.T) {
 		"a failing page is logged, the pages before it are written, and the sync fails at the end": {
 			upstreamDir:      sysdigPagedUpstreamDir,
 			overrides:        []route{sysdigQueryRoute(t, "LIMIT 2 OFFSET 2;", http.StatusInternalServerError, "failing/error.json")},
-			pageSize:         "2",
+			pageSize:         2,
 			expectedExitCode: 1,
 			golden:           "sysdig/page-failure",
 			check: func(t *testing.T, result result, upstream *fakeUpstream, items []map[string]any) {
@@ -134,11 +139,11 @@ func TestSysdigSync(t *testing.T) {
 			upstream := newFakeUpstream(t, sysdigRoutes(t, test.upstreamDir, test.overrides...), "Authorization")
 			catalog := newFakeCatalog(t)
 
-			env := sysdigEnv(upstream, catalog)
-			if test.pageSize != "" {
-				env["SYSDIG_PAGE_SIZE"] = test.pageSize
+			doc := sysdigConfig(upstream, catalog).withMappings(includeAll())
+			if test.pageSize != 0 {
+				doc.Source["pageSize"] = test.pageSize
 			}
-			result := runIBDM(t, env, "sync", "sysdig", "--include-internal-mappings=all")
+			result := runIBDM(t, doc, "sync")
 			require.Equal(t, test.expectedExitCode, result.exitCode, "stderr:\n%s", result.stderr)
 
 			test.check(t, result, upstream, catalog.received())
@@ -153,14 +158,14 @@ func TestSysdigWebhook(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		args          []string
+		mappings      mappingsBlock
 		payload       string
 		expectedItems int
 		golden        string
 		check         func(t *testing.T, items []map[string]any, upstream *fakeUpstream)
 	}{
 		"a failed Docker image scan writes one item per vulnerability, documentsCurrentBehaviour": {
-			args:          []string{"--include-internal-mappings=all"},
+			mappings:      includeAll(),
 			payload:       "pipeline-failure-failed.json",
 			expectedItems: 3 + 3,
 			golden:        "sysdig/webhook-failed-image",
@@ -176,20 +181,21 @@ func TestSysdigWebhook(t *testing.T) {
 				assert.Equal(t, 1, upstream.calls(http.MethodGet, sysdigResultsPath+"res-failed-0001"))
 				assert.Zero(t, upstream.calls(http.MethodPost, sysdigSysQLPath), "the webhook does not query SysQL")
 
-				// The webhook result carries the exploit and package data under other names than the
-				// mapping reads (hasExploit, packageName, packageVersion): those fields stay empty.
+				// The mapping reads the exploit flag of the webhook result as hasExploit; the package
+				// data comes under other names than the mapping reads (packageName, packageVersion):
+				// those fields stay empty.
 				critical := itemsOf(items, sysdigAPIVersion, "vulnerabilities")
 				for _, item := range critical {
 					spec, _ := item["data"].(map[string]any)
 					if spec["name"] == "CVE-2026-0001" {
-						assert.Empty(t, spec["hasExploit"], "the source sent exploitable: true")
+						assert.Equal(t, true, spec["hasExploit"], "the source sent exploitable: true")
 						assert.Empty(t, spec["packageName"], "the source result names the package openssl")
 					}
 				}
 			},
 		},
 		"an external mapping on the vulnerability type fans out": {
-			args:          []string{"--include-internal-mappings=all", "-f", filepath.Join(sysdigMappingsDir, "fanout")},
+			mappings:      includeAll().withFiles(t, filepath.Join(sysdigMappingsDir, "fanout")),
 			payload:       "pipeline-failure-failed.json",
 			expectedItems: 3 + 3 + 3,
 			golden:        "sysdig/webhook-fanout",
@@ -201,24 +207,24 @@ func TestSysdigWebhook(t *testing.T) {
 			},
 		},
 		"a passed scan writes nothing": {
-			args:    []string{"--include-internal-mappings=all"},
-			payload: "pipeline-failure-passed.json",
+			mappings: includeAll(),
+			payload:  "pipeline-failure-passed.json",
 			check: func(t *testing.T, _ []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, 1, upstream.calls(http.MethodGet, sysdigResultsPath+"res-passed-0002"), "the result is read, then dropped")
 			},
 		},
 		"a failed scan that is not a Docker image writes nothing": {
-			args:    []string{"--include-internal-mappings=all"},
-			payload: "pipeline-failure-host.json",
+			mappings: includeAll(),
+			payload:  "pipeline-failure-host.json",
 			check: func(t *testing.T, _ []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Equal(t, 1, upstream.calls(http.MethodGet, sysdigResultsPath+"res-host-0003"))
 			},
 		},
 		"an unknown event is ignored without any fetch": {
-			args:    []string{"--include-internal-mappings=all"},
-			payload: "unknown-event.json",
+			mappings: includeAll(),
+			payload:  "unknown-event.json",
 			check: func(t *testing.T, _ []map[string]any, upstream *fakeUpstream) {
 				t.Helper()
 				assert.Empty(t, upstream.received())
@@ -232,7 +238,7 @@ func TestSysdigWebhook(t *testing.T) {
 
 			upstream := newFakeUpstream(t, loadRoutes(t, sysdigUpstreamDir), "Authorization")
 			catalog := newFakeCatalog(t)
-			proc := startIBDM(t, sysdigEnv(upstream, catalog), append([]string{"run", "sysdig"}, test.args...)...)
+			proc := startIBDM(t, sysdigConfig(upstream, catalog).withMappings(test.mappings))
 
 			// No signature header: Sysdig notifications are not signed.
 			body := webhookPayload(t, "sysdig", test.payload)

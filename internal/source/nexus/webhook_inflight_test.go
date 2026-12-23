@@ -28,9 +28,9 @@ func TestWebhookWorkStopsWhenContextIsDone(t *testing.T) {
 		// A deleted component is emitted from the payload alone, without calling the API.
 		body := []byte(`{"timestamp":"2025-03-01T12:00:00Z","action":"DELETED","repositoryName":"docker-hosted","component":{"id":"08909bf0","componentId":"comp-del-id","format":"docker","name":"my-image","group":"","version":"1.0.0"}}`)
 		s := &Source{
-			config:        config{URLHost: "nexus.example.com"},
-			webhookConfig: webhookConfig{WebhookSecret: secret, WebhookPath: "/nexus/webhook"},
-			client:        &client{},
+			api:     apiSettings{URLHost: "nexus.example.com"},
+			webhook: webhookSettings{WebhookSecret: secret, WebhookPath: "/nexus/webhook"},
+			client:  &client{},
 		}
 
 		buffer := new(bytes.Buffer)

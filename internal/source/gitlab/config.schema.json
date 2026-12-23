@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ibdm:config:v1:source:gitlab",
+  "title": "GitLab source",
+  "description": "The projects, pipelines and access tokens of a GitLab instance, read through the REST API, and its pipeline and push events, received through a webhook.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "gitlab"
+    },
+    "connection": {
+      "description": "The GitLab instance and the credentials ibdm reads it with.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The identifier of the connection in a connection registry. Ignored.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the connection. Ignored.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The display name of the connection. Ignored.",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of the connection. Ignored.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template the connection was created from. Ignored.",
+          "type": "string"
+        },
+        "authMethod": {
+          "description": "The authentication method: a personal, project or group access token.",
+          "enum": [
+            "pat"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "base-url": {
+              "description": "The URL of the GitLab instance, such as \"https://gitlab.com\" or \"https://gitlab.example.com\". The REST API is reached under \"/api/v4\" on its scheme and host.",
+              "$ref": "urn:ibdm:config:v1#/$defs/httpUrl",
+              "default": "https://gitlab.com"
+            }
+          },
+          "additionalProperties": false
+        },
+        "secrets": {
+          "type": "object",
+          "properties": {
+            "token": {
+              "description": "The access token.",
+              "$ref": "urn:ibdm:config:v1#/$defs/secret"
+            }
+          },
+          "required": [
+            "token"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "authMethod",
+        "secrets"
+      ],
+      "additionalProperties": false
+    },
+    "webhook": {
+      "description": "The webhook GitLab calls in run mode.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The path the webhook is served on.",
+          "type": "string",
+          "pattern": "^/",
+          "default": "/gitlab/webhook"
+        },
+        "token": {
+          "description": "The secret token of the webhook, which GitLab sends with every delivery. Required in run mode.",
+          "$ref": "urn:ibdm:config:v1#/$defs/secret"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "connection"
+  ],
+  "additionalProperties": false
+}

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/mia-platform/ibdm/internal/settings"
 	"github.com/mia-platform/ibdm/internal/urlpath"
 )
 
@@ -32,11 +33,12 @@ type client struct {
 	httpClient *http.Client
 }
 
-// newClient creates a client from the given config.
-func newClient(cfg config) (*client, error) {
+// newClient creates a client for the instance at the scheme and host of cfg; the host may end
+// with the context path of the instance.
+func newClient(cfg apiSettings) (*client, error) {
 	u, err := url.Parse(cfg.URLSchema + "://" + cfg.URLHost)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid NEXUS_URL_SCHEMA or NEXUS_URL_HOST: %w", ErrInvalidEnvVariable, err)
+		return nil, fieldError(settings.ErrInvalidSetting, urlPath, msgInvalidURL)
 	}
 
 	return &client{
