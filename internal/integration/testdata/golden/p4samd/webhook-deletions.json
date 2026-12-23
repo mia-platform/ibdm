@@ -1,0 +1,51 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "itemFamily": "controlmeasures",
+      "name": "controlmeasure-00000031-0000-4000-8000-000000000000",
+      "operation": "delete",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "itemFamily": "requirements",
+      "name": "requirement-00000013-0000-4000-8000-000000000000",
+      "operation": "delete",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "itemFamily": "risks",
+      "name": "risk-00000021-0000-4000-8000-000000000000",
+      "operation": "delete",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/projects",
+      "query": "page=1&page_size=100"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/control-measures",
+      "query": "riskId=00000021-0000-4000-8000-000000000000&versionId=000000b1-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/traceability-links",
+      "query": "direction=both&itemId=00000031-0000-4000-8000-000000000000&itemType=control_measure"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/token",
+      "body": "client_id=test-client&client_secret=test-secret&grant_type=client_credentials"
+    }
+  ]
+}

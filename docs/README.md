@@ -18,6 +18,7 @@
 - [How to Configure the Kubernetes Integration](./how-to/130_k8s-source.md)
 - [How to Configure the Jenkins Integration](./how-to/140_jenkins-source.md)
 - [How to Configure the Jira Integration](./how-to/150_jira-source.md)
+- [How to Configure the Mia-Care P4SaMD Integration](./how-to/160_p4samd-source.md)
 
 ## Explanations
 

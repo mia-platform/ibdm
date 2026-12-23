@@ -1,0 +1,45 @@
+{
+  "data": {
+    "id": "000000a1-0000-4000-8000-000000000000",
+    "name": "cardio-monitor",
+    "display_name": "Cardio Monitor",
+    "description": "REGULATED-TEXT must never leave P4SaMD",
+    "type": "standard",
+    "status": "ACTIVE",
+    "classification": "Class B",
+    "target_market_region": "EU",
+    "regulatory_frameworks": [
+      "IEC 62304",
+      "ISO 14971"
+    ],
+    "is_pinned": false,
+    "active_version": {
+      "id": "000000b1-0000-4000-8000-000000000000",
+      "name": "Workspace 2.0",
+      "type": "workspace",
+      "status": "DRAFT"
+    },
+    "latest_version": {
+      "id": "000000b1-0000-4000-8000-000000000000",
+      "name": "Workspace 2.0",
+      "type": "workspace",
+      "status": "DRAFT"
+    },
+    "compliance_status": "AT_RISK",
+    "product_progression": {
+      "score": 42
+    },
+    "intended_use": "REGULATED-TEXT must never leave P4SaMD",
+    "vulnerability_severity_threshold": "high",
+    "membership": {
+      "role": "viewer"
+    },
+    "sidebar_sections": [],
+    "created_at": "2026-09-01T08:00:00Z",
+    "creator_id": "REGULATED-TEXT must never leave P4SaMD",
+    "creator_name": "REGULATED-TEXT must never leave P4SaMD",
+    "updated_at": "2026-11-15T10:30:00Z",
+    "updater_id": "REGULATED-TEXT must never leave P4SaMD",
+    "updater_name": "REGULATED-TEXT must never leave P4SaMD"
+  }
+}

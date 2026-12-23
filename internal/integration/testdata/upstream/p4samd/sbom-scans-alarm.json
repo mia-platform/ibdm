@@ -1,0 +1,107 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "00000072-0000-4000-8000-000000000000",
+        "softwareItemId": "00000052-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "sourceType": "trivy",
+        "status": "failed",
+        "format": "cyclonedx",
+        "gitRef": "main",
+        "gitCommit": "0123456789abcdef0123456789abcdef01234567",
+        "componentCount": null,
+        "triggerSource": "manual",
+        "error": "REGULATED-TEXT must never leave P4SaMD",
+        "errorCode": null,
+        "startedAt": "2026-09-01T08:00:00Z",
+        "completedAt": "2026-11-15T10:30:00Z",
+        "createdAt": "2026-09-01T08:00:00Z",
+        "notices": [
+          {
+            "message": "REGULATED-TEXT must never leave P4SaMD"
+          }
+        ]
+      }
+    ],
+    "total": 2,
+    "page": 1,
+    "pageSize": 1,
+    "refs": [
+      {
+        "gitRef": "main",
+        "latest": {
+          "id": "00000072-0000-4000-8000-000000000000",
+          "softwareItemId": "00000052-0000-4000-8000-000000000000",
+          "versionId": "000000b1-0000-4000-8000-000000000000",
+          "sourceType": "trivy",
+          "status": "failed",
+          "format": "cyclonedx",
+          "gitRef": "main",
+          "gitCommit": "0123456789abcdef0123456789abcdef01234567",
+          "componentCount": null,
+          "triggerSource": "manual",
+          "error": "REGULATED-TEXT must never leave P4SaMD",
+          "errorCode": null,
+          "startedAt": "2026-09-01T08:00:00Z",
+          "completedAt": "2026-11-15T10:30:00Z",
+          "createdAt": "2026-09-01T08:00:00Z",
+          "notices": [
+            {
+              "message": "REGULATED-TEXT must never leave P4SaMD"
+            }
+          ]
+        },
+        "latestCompleted": {
+          "id": "00000071-0000-4000-8000-000000000000",
+          "softwareItemId": "00000052-0000-4000-8000-000000000000",
+          "versionId": "000000b1-0000-4000-8000-000000000000",
+          "sourceType": "trivy",
+          "status": "completed",
+          "format": "cyclonedx",
+          "gitRef": "main",
+          "gitCommit": "0123456789abcdef0123456789abcdef01234567",
+          "componentCount": 128,
+          "triggerSource": "manual",
+          "error": null,
+          "errorCode": null,
+          "startedAt": "2026-09-01T08:00:00Z",
+          "completedAt": "2026-11-15T10:30:00Z",
+          "createdAt": "2026-09-01T08:00:00Z",
+          "notices": [
+            {
+              "message": "REGULATED-TEXT must never leave P4SaMD"
+            }
+          ]
+        }
+      },
+      {
+        "gitRef": "next",
+        "latest": {
+          "id": "00000072-0000-4000-8000-000000000000",
+          "softwareItemId": "00000052-0000-4000-8000-000000000000",
+          "versionId": "000000b1-0000-4000-8000-000000000000",
+          "sourceType": "trivy",
+          "status": "failed",
+          "format": "cyclonedx",
+          "gitRef": "main",
+          "gitCommit": "0123456789abcdef0123456789abcdef01234567",
+          "componentCount": null,
+          "triggerSource": "manual",
+          "error": "REGULATED-TEXT must never leave P4SaMD",
+          "errorCode": null,
+          "startedAt": "2026-09-01T08:00:00Z",
+          "completedAt": "2026-11-15T10:30:00Z",
+          "createdAt": "2026-09-01T08:00:00Z",
+          "notices": [
+            {
+              "message": "REGULATED-TEXT must never leave P4SaMD"
+            }
+          ]
+        },
+        "latestCompleted": null
+      }
+    ],
+    "hasAnyScan": true
+  }
+}

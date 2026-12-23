@@ -1,0 +1,86 @@
+# Fake P4SaMD REST API for one service account that reads two products: Cardio Monitor, with an
+# active version, and Glucose Tracker, without one. The token endpoint checks the client credentials
+# in the form body, and every other route the token it answers. Every field the source must not
+# forward holds the marker REGULATED-TEXT. The trace links hold inverse forms, duplicates, links the
+# requirement tree already states, an unknown type and ends that are not synced.
+routes:
+  - method: POST
+    path: /oauth/token
+    bodyContains: "client_id=test-client&client_secret=test-secret&grant_type=client_credentials"
+    body: token.json
+  - method: GET
+    path: /api/v1/projects
+    query: {page: "1"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: projects.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: project-cardio.json
+  - method: GET
+    path: /api/v1/projects/000000a2-0000-4000-8000-000000000000
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: project-glucose.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/requirements
+    query: {versionId: "000000b1-0000-4000-8000-000000000000", viewMode: "flat", page: "1"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: requirements.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/risks
+    query: {versionId: "000000b1-0000-4000-8000-000000000000", page: "1"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: risks.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/risks/00000021-0000-4000-8000-000000000000
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: risk-0001.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/control-measures
+    query: {versionId: "000000b1-0000-4000-8000-000000000000"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: control-measures.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/test-cases
+    query: {versionId: "000000b1-0000-4000-8000-000000000000", page: "1"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: test-cases.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/software-items
+    query: {format: "flat"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: software-items.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/security/vulnerabilities
+    query: {versionId: "000000b1-0000-4000-8000-000000000000", status: "all", page: "1"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: vulnerabilities.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/software-items/00000051-0000-4000-8000-000000000000/sbom/scans
+    query: {versionId: "000000b1-0000-4000-8000-000000000000"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: sbom-scans-empty.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/software-items/00000052-0000-4000-8000-000000000000/sbom/scans
+    query: {versionId: "000000b1-0000-4000-8000-000000000000"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: sbom-scans-alarm.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/software-items/00000052-0000-4000-8000-000000000000/design-files
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: design-files-alarm.json
+  - method: GET
+    path: /api/v1/document-generations
+    query: {projectId: "000000a1-0000-4000-8000-000000000000", page: "1"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: document-generations.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/traceability-links/export
+    query: {versionId: "000000b1-0000-4000-8000-000000000000", cursor: "cursor-2"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: links-2.json
+  - method: GET
+    path: /api/v1/projects/000000a1-0000-4000-8000-000000000000/traceability-links/export
+    query: {versionId: "000000b1-0000-4000-8000-000000000000"}
+    requestHeaders: {Authorization: "Bearer test-token"}
+    body: links-1.json

@@ -1,0 +1,37 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "00000081-0000-4000-8000-000000000000",
+        "projectId": "000000a1-0000-4000-8000-000000000000",
+        "templateId": "000000e1-0000-4000-8000-000000000000",
+        "templateRevision": 3,
+        "templateName": "Risk Management Report",
+        "systemVersionId": "000000b1-0000-4000-8000-000000000000",
+        "versionName": "x",
+        "format": "docx",
+        "name": "risk-report-2.0.docx",
+        "byteSize": 1234567,
+        "creatorId": "REGULATED-TEXT must never leave P4SaMD",
+        "createdAt": "2026-11-15T10:30:00Z"
+      },
+      {
+        "id": "00000080-0000-4000-8000-000000000000",
+        "projectId": "000000a1-0000-4000-8000-000000000000",
+        "templateId": "000000e1-0000-4000-8000-000000000000",
+        "templateRevision": 3,
+        "templateName": "Risk Management Report",
+        "systemVersionId": "000000b0-0000-4000-8000-000000000000",
+        "versionName": "x",
+        "format": "docx",
+        "name": "risk-report-1.0.docx",
+        "byteSize": 1234567,
+        "creatorId": "REGULATED-TEXT must never leave P4SaMD",
+        "createdAt": "2026-11-15T10:30:00Z"
+      }
+    ],
+    "total": 2,
+    "page": 1,
+    "page_size": 100
+  }
+}

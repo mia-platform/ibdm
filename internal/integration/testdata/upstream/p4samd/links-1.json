@@ -1,0 +1,80 @@
+{
+  "data": {
+    "versionId": "000000b1-0000-4000-8000-000000000000",
+    "items": [
+      {
+        "id": "00001001-0000-4000-8000-000000000000",
+        "itemId": "00000012-0000-4000-8000-000000000000",
+        "itemType": "requirement",
+        "targetId": "00000011-0000-4000-8000-000000000000",
+        "targetType": "requirement",
+        "linkType": "satisfies",
+        "origin": "parent"
+      },
+      {
+        "id": "00001002-0000-4000-8000-000000000000",
+        "itemId": "00000012-0000-4000-8000-000000000000",
+        "itemType": "requirement",
+        "targetId": "00000013-0000-4000-8000-000000000000",
+        "targetType": "requirement",
+        "linkType": "satisfied_by",
+        "origin": "link"
+      },
+      {
+        "id": "00001003-0000-4000-8000-000000000000",
+        "itemId": "00000041-0000-4000-8000-000000000000",
+        "itemType": "test",
+        "targetId": "00000013-0000-4000-8000-000000000000",
+        "targetType": "requirement",
+        "linkType": "verifies",
+        "origin": "link"
+      },
+      {
+        "id": "00001004-0000-4000-8000-000000000000",
+        "itemId": "00000013-0000-4000-8000-000000000000",
+        "itemType": "requirement",
+        "targetId": "00000041-0000-4000-8000-000000000000",
+        "targetType": "test",
+        "linkType": "verified_by",
+        "origin": "link"
+      },
+      {
+        "id": "00001005-0000-4000-8000-000000000000",
+        "itemId": "00000052-0000-4000-8000-000000000000",
+        "itemType": "software_item",
+        "targetId": "00000013-0000-4000-8000-000000000000",
+        "targetType": "requirement",
+        "linkType": "implements",
+        "origin": "link"
+      },
+      {
+        "id": "00001006-0000-4000-8000-000000000000",
+        "itemId": "00000031-0000-4000-8000-000000000000",
+        "itemType": "control_measure",
+        "targetId": "00000013-0000-4000-8000-000000000000",
+        "targetType": "requirement",
+        "linkType": "specified_by",
+        "origin": "link"
+      },
+      {
+        "id": "00001007-0000-4000-8000-000000000000",
+        "itemId": "00000031-0000-4000-8000-000000000000",
+        "itemType": "control_measure",
+        "targetId": "00000021-0000-4000-8000-000000000000",
+        "targetType": "risk",
+        "linkType": "mitigates",
+        "origin": "link"
+      },
+      {
+        "id": "00001008-0000-4000-8000-000000000000",
+        "itemId": "00000061-0000-4000-8000-000000000000",
+        "itemType": "vulnerability_finding",
+        "targetId": "00000021-0000-4000-8000-000000000000",
+        "targetType": "risk",
+        "linkType": "causes",
+        "origin": "link"
+      }
+    ],
+    "nextCursor": "cursor-2"
+  }
+}

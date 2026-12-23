@@ -26,6 +26,7 @@ import (
 	"github.com/mia-platform/ibdm/internal/source/jira"
 	"github.com/mia-platform/ibdm/internal/source/k8s"
 	"github.com/mia-platform/ibdm/internal/source/nexus"
+	"github.com/mia-platform/ibdm/internal/source/p4samd"
 	"github.com/mia-platform/ibdm/internal/source/sonarqube"
 	"github.com/mia-platform/ibdm/internal/source/sysdig"
 )
@@ -53,6 +54,8 @@ const (
 	k8sDescription         = "Kubernetes integration"
 	nexusSource            = "nexus"
 	nexusDescription       = "Sonatype Nexus Repository Manager integration"
+	p4samdSource           = "p4samd"
+	p4samdDescription      = "Mia-Care P4SaMD integration"
 	sonarqubeSource        = "sonarqube"
 	sonarqubeDescription   = "SonarQube integration"
 	sysdigSource           = "sysdig"
@@ -75,6 +78,7 @@ var (
 		jiraSource:        jiraDescription,
 		k8sSource:         k8sDescription,
 		nexusSource:       nexusDescription,
+		p4samdSource:      p4samdDescription,
 		sonarqubeSource:   sonarqubeDescription,
 		sysdigSource:      sysdigDescription,
 	}
@@ -91,6 +95,7 @@ var (
 		jiraSource:        jiraDescription,
 		k8sSource:         k8sDescription,
 		nexusSource:       nexusDescription,
+		p4samdSource:      p4samdDescription,
 		sonarqubeSource:   sonarqubeDescription,
 		sysdigSource:      sysdigDescription,
 	}
@@ -155,6 +160,8 @@ func sourceFromIntegrationName(integrationName string) (any, error) {
 		return k8s.NewSource()
 	case nexusSource:
 		return nexus.NewSource()
+	case p4samdSource:
+		return p4samd.NewSource()
 	case sonarqubeSource:
 		return sonarqube.NewSource()
 	case sysdigSource:

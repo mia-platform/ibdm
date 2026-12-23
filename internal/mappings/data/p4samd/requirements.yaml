@@ -1,0 +1,39 @@
+apiVersion: p4samd.mia-care.io/v1
+itemFamily: requirements
+type: requirement
+syncable: true
+mappings:
+  identifier: 'requirement-{{ .requirement.id }}'
+  metadata:
+    title: '{{ .requirement.displayId | toJSON }}'
+    links: '{{ list (object "title" "Open in P4SaMD" "url" .url) | toJSON }}'
+  spec:
+    p4samdId: '{{ .requirement.id | toJSON }}'
+    displayId: '{{ .requirement.displayId | toJSON }}'
+    title: '{{ .requirement.title | toJSON }}'
+    status: '{{ .requirement.status | toJSON }}'
+    url: '{{ .url | toJSON }}'
+    productRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-{{ .product.id }}'
+    versionId: '{{ .version.id | toJSON }}'
+    versionName: '{{ .version.name | toJSON }}'
+    externalKey: '{{ .requirement.externalKey | toJSON }}'
+    level: '{{ .requirement.reqLevel | toJSON }}'
+    requirementType: '{{ .requirement.reqType | toJSON }}'
+    priority: '{{ .requirement.priority | toJSON }}'
+    qualityScore: '{{ .requirement.qualityScore | toJSON }}'
+    labels: '{{ .requirement.labels | toJSON }}'
+    releaseVersions: '{{ .requirement.releaseVersions | toJSON }}'
+    createdTime: '{{ .requirement.createdAt | toJSON }}'
+    updatedTime: '{{ .requirement.updatedAt | toJSON }}'
+  extra:
+    - apiVersion: mia-platform.eu/v1
+      itemFamily: relationships
+      deletePolicy: "none"
+      createIf: '{{ if .container }}true{{ else }}false{{ end }}'
+      identifier: |-
+        {{ $src := printf "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-%s" .requirement.id -}}
+        {{- $type := "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu" -}}
+        {{- printf "%s-%s" $src $type | sha256sum }}
+      sourceRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-{{ .requirement.id }}'
+      targetRef: 'urn:mia-platform-catalog:p4samd.mia-care.io:v1:{{ .container.kind }}:{{ lower .container.kind }}-{{ .container.id }}'
+      typeRef: "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"

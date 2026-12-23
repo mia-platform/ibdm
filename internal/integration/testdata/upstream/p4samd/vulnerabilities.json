@@ -1,0 +1,76 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "00000061-0000-4000-8000-000000000000",
+        "softwareItemId": "00000052-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "gitRef": "main",
+        "source": "scan",
+        "advisoryId": "CVE-2026-0001",
+        "aliases": [
+          "GHSA-xxxx-yyyy-zzzz"
+        ],
+        "severity": "high",
+        "cvssScore": 7.5,
+        "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+        "summary": "REGULATED-TEXT must never leave P4SaMD",
+        "details": "REGULATED-TEXT must never leave P4SaMD",
+        "referenceUrls": [
+          "REGULATED-TEXT must never leave P4SaMD"
+        ],
+        "componentCoordinate": "pkg:generic/openssl@3.0.1",
+        "componentName": "openssl",
+        "componentVersion": "3.0.1",
+        "packageManager": "generic",
+        "depth": "direct",
+        "fixedVersion": "3.0.7",
+        "firstDetectedAt": "2026-09-01T08:00:00Z",
+        "lastDetectedAt": "2026-11-15T10:30:00Z",
+        "resolvedAt": null,
+        "status": "to_evaluate",
+        "rationale": "REGULATED-TEXT must never leave P4SaMD",
+        "reportReference": "REGULATED-TEXT must never leave P4SaMD",
+        "softwareItemName": "Alarm Service",
+        "monitored": true
+      },
+      {
+        "id": "00000062-0000-4000-8000-000000000000",
+        "softwareItemId": "00000052-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "gitRef": "main",
+        "source": "manual",
+        "advisoryId": null,
+        "aliases": [],
+        "severity": "low",
+        "cvssScore": null,
+        "cvssVector": null,
+        "summary": "REGULATED-TEXT must never leave P4SaMD",
+        "details": "REGULATED-TEXT must never leave P4SaMD",
+        "referenceUrls": [
+          "REGULATED-TEXT must never leave P4SaMD"
+        ],
+        "componentCoordinate": null,
+        "componentName": null,
+        "componentVersion": null,
+        "packageManager": null,
+        "depth": null,
+        "fixedVersion": null,
+        "firstDetectedAt": "2026-09-01T08:00:00Z",
+        "lastDetectedAt": "2026-11-15T10:30:00Z",
+        "resolvedAt": null,
+        "status": "accepted",
+        "rationale": "REGULATED-TEXT must never leave P4SaMD",
+        "reportReference": "REGULATED-TEXT must never leave P4SaMD",
+        "softwareItemName": "Alarm Service",
+        "monitored": true
+      }
+    ],
+    "total": 2,
+    "page": 1,
+    "pageSize": 100,
+    "counts": {},
+    "softwareItems": [],
+    "versionId": "000000b1-0000-4000-8000-000000000000"
+  }
+}

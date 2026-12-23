@@ -1,0 +1,174 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-00000012-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "4f0b468e940d89c7dc60d88d2b25bfdef601630e22aeba724c5e625ec1feeb58",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-00000013-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "8de151f87bb48218cb95bec79d536b119f6205596cac82e997d7e50ba17e56a6",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-00000011-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "ae7748d053bb23b1a0d3e7d2e7f07686a67f0475680530f4a0fd66eaeb52f2fe",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "data": {
+        "createdTime": "2026-09-01T08:00:00Z",
+        "displayId": "REQ-0001",
+        "externalKey": null,
+        "labels": [],
+        "level": "Users",
+        "p4samdId": "00000011-0000-4000-8000-000000000000",
+        "priority": "High",
+        "productRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "qualityScore": "High",
+        "releaseVersions": [
+          "1.0"
+        ],
+        "requirementType": "Functional",
+        "status": "Approved",
+        "title": "The clinician is alerted to an arrhythmia",
+        "updatedTime": "2026-11-15T10:30:00Z",
+        "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/requirements/00000011-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "versionName": "Workspace 2.0"
+      },
+      "itemFamily": "requirements",
+      "metadata": {
+        "links": [
+          {
+            "title": "Open in P4SaMD",
+            "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/requirements/00000011-0000-4000-8000-000000000000"
+          }
+        ],
+        "title": "REQ-0001"
+      },
+      "name": "requirement-00000011-0000-4000-8000-000000000000",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "data": {
+        "createdTime": "2026-09-01T08:00:00Z",
+        "displayId": "REQ-0002",
+        "externalKey": null,
+        "labels": [],
+        "level": "System",
+        "p4samdId": "00000012-0000-4000-8000-000000000000",
+        "priority": "High",
+        "productRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "qualityScore": "High",
+        "releaseVersions": [],
+        "requirementType": "Functional",
+        "status": "Approved",
+        "title": "The system raises an alarm within 5 seconds",
+        "updatedTime": "2026-11-15T10:30:00Z",
+        "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/requirements/00000012-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "versionName": "Workspace 2.0"
+      },
+      "itemFamily": "requirements",
+      "metadata": {
+        "links": [
+          {
+            "title": "Open in P4SaMD",
+            "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/requirements/00000012-0000-4000-8000-000000000000"
+          }
+        ],
+        "title": "REQ-0002"
+      },
+      "name": "requirement-00000012-0000-4000-8000-000000000000",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "data": {
+        "createdTime": "2026-09-01T08:00:00Z",
+        "displayId": "REQ-0003",
+        "externalKey": null,
+        "labels": [
+          "alarms"
+        ],
+        "level": "Software",
+        "p4samdId": "00000013-0000-4000-8000-000000000000",
+        "priority": "High",
+        "productRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "qualityScore": "High",
+        "releaseVersions": [],
+        "requirementType": "Functional",
+        "status": "Approved",
+        "title": "The alarm service classifies: \"critical\" & #urgent",
+        "updatedTime": "2026-11-15T10:30:00Z",
+        "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/requirements/00000013-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "versionName": "Workspace 2.0"
+      },
+      "itemFamily": "requirements",
+      "metadata": {
+        "links": [
+          {
+            "title": "Open in P4SaMD",
+            "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/requirements/00000013-0000-4000-8000-000000000000"
+          }
+        ],
+        "title": "REQ-0003"
+      },
+      "name": "requirement-00000013-0000-4000-8000-000000000000",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/projects",
+      "query": "page=1&page_size=100"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/requirements",
+      "query": "order=asc&page=1&pageSize=100&sort=display_id&versionId=000000b1-0000-4000-8000-000000000000&viewMode=flat"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a2-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/token",
+      "body": "client_id=test-client&client_secret=test-secret&grant_type=client_credentials"
+    }
+  ]
+}
