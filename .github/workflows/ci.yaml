@@ -3,12 +3,14 @@ on:
   push:
     branches:
     - main
+    - "v*/main"
     tags:
     - "*"
 
   pull_request:
     branches:
     - main
+    - "v*/main"
     paths-ignore:
     - "**/*.md"
     - docs/**
@@ -128,7 +130,7 @@ jobs:
           docker.io/miaplatform/ibdm
           nexus.mia-platform.eu/catalog/ibdm
         tags: |
-          type=raw,value=latest,enable={{is_default_branch}},priority=990
+          type=raw,value=latest,enable=${{ github.ref == 'refs/heads/v1/main' }},priority=990
           type=semver,pattern=v{{version}},priority=1000
           type=semver,pattern={{version}},priority=999
           type=semver,pattern={{major}}.{{minor}},priority=100
