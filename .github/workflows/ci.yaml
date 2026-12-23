@@ -3,12 +3,14 @@ on:
   push:
     branches:
     - main
+    - "v*/main"
     tags:
     - "*"
 
   pull_request:
     branches:
     - main
+    - "v*/main"
     paths-ignore:
     - "**/*.md"
     - docs/**
@@ -107,7 +109,7 @@ jobs:
         username: ${{ secrets.NEXUS_USER }}
         password: ${{ secrets.NEXUS_TOKEN }}
     - name: Login to GCP
-      uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
       if: github.ref_type == 'tag'
       with:
         project_id: ${{ secrets.MIA_PLATFORM_KMS_GCP_PROJECT }}
@@ -128,7 +130,7 @@ jobs:
           docker.io/miaplatform/ibdm
           nexus.mia-platform.eu/catalog/ibdm
         tags: |
-          type=raw,value=latest,enable={{is_default_branch}},priority=990
+          type=raw,value=latest,enable=${{ github.ref == 'refs/heads/v1/main' }},priority=990
           type=semver,pattern=v{{version}},priority=1000
           type=semver,pattern={{version}},priority=999
           type=semver,pattern={{major}}.{{minor}},priority=100
@@ -199,7 +201,7 @@ jobs:
         COSIGN_PRIVATE_KEY: ${{ secrets.MIA_PLATFORM_KEY_KMS }}
     - name: Create GitHub Release
       if: github.ref_type == 'tag'
-      uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+      uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
       with:
         preserve_order: true
         generate_release_notes: true
