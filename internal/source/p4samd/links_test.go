@@ -100,6 +100,10 @@ func TestResolveLinks(t *testing.T) {
 				relationship(child, "related_to", "association", risk),
 			},
 		},
+		"only a related_to link says that a finding affects a SOUP": {
+			stored:   []traceabilityLink{link("software_item", "soup", "implements", "vulnerability_finding", "finding")},
+			expected: []traceLink{relationship(soup, "implements", "implementation", found)},
+		},
 		"a finding affects a SOUP, whichever end stores the link": {
 			stored: []traceabilityLink{
 				link("vulnerability_finding", "finding", "related_to", "software_item", "soup"),

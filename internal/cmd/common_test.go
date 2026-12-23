@@ -43,6 +43,7 @@ func TestCompletion(t *testing.T) {
 				jiraSource + "\t" + jiraDescription,
 				k8sSource + "\t" + k8sDescription,
 				nexusSource + "\t" + nexusDescription,
+				p4samdSource + "\t" + p4samdDescription,
 				sonarqubeSource + "\t" + sonarqubeDescription,
 				sysdigSource + "\t" + sysdigDescription,
 			},

@@ -29,14 +29,7 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 	}
 	defer s.syncLock.Unlock()
 
-	types := make(map[string]struct{}, len(typesToSync))
-	for dataType := range typesToSync {
-		if _, known := dataTypes[dataType]; !known {
-			log.Debug("skipping unknown data type", "type", dataType)
-			continue
-		}
-		types[dataType] = struct{}{}
-	}
+	types := knownTypes(log, typesToSync)
 	if len(types) == 0 {
 		log.Debug("no known types requested, nothing to do")
 		return nil
@@ -65,7 +58,7 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 			client:    s.client,
 			testScope: s.config.TestScope,
 			types:     types,
-			results:   results,
+			emitData:  sendTo(results),
 			product:   productContext{publicURL: s.config.PublicURL},
 			inventory: newInventory(),
 			listed:    listed,
@@ -85,13 +78,29 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 	return nil
 }
 
+// knownTypes returns the requested data types that the source emits.
+func knownTypes(log logger.Logger, requested map[string]source.MappingExtras) map[string]struct{} {
+	types := make(map[string]struct{}, len(requested))
+	for dataType := range requested {
+		if _, known := dataTypes[dataType]; !known {
+			log.Debug("skipping unknown data type", "type", dataType)
+			continue
+		}
+		types[dataType] = struct{}{}
+	}
+	return types
+}
+
 // productSync syncs one product. It reads everything the requested types need before emitting
 // anything, because a relationship is emitted only when both its ends were read.
 type productSync struct {
 	client    *client
 	testScope string
 	types     map[string]struct{}
-	results   chan<- source.Data
+	// emitData passes on what the sync emits.
+	emitData emitFunc
+	// testLinksOnly leaves out the trace links that do not have a test case at one end.
+	testLinksOnly bool
 	// listed reports that P4SaMD returned the product, rather than the configuration naming it.
 	listed bool
 
@@ -258,7 +267,7 @@ func (p *productSync) readDetails(ctx context.Context) {
 	if p.wants(riskType) {
 		p.risks = readEach(ctx, p, "a risk", p.risks, func(listed risk) ([]risk, error) {
 			detail, err := p.client.getRisk(ctx, projectID, listed.ID)
-			return []risk{detail}, err
+			return []risk{detail.item}, err
 		})
 	}
 	if p.wants(sbomType) {

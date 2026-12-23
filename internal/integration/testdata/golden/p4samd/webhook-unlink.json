@@ -1,0 +1,32 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "itemFamily": "relationships",
+      "name": "576436dddc3f0e1027bdf23c0cb896523dbcf92c120decba3ed1f1edf33e837f",
+      "operation": "delete",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/projects",
+      "query": "page=1&page_size=100"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/traceability-links",
+      "query": "direction=both&itemId=00000013-0000-4000-8000-000000000000&itemType=requirement"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/token",
+      "body": "client_id=test-client&client_secret=test-secret&grant_type=client_credentials"
+    }
+  ]
+}

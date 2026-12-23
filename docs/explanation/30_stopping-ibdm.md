@@ -74,3 +74,7 @@ signal arrives while a webhook source is still being set up, before the server s
   hours of a project a while after its changes: the recomputes not started yet when the signal
   arrives are dropped, and those values stay as they were until the next change in the project or
   the next sync. See [Stopping](../how-to/150_jira-source.md#stopping) in the Jira guide.
+- **Large operations, for Mia-Care P4SaMD.** The P4SaMD source reads many items again after an
+  operation on many of them: the reading still running when the signal arrives is dropped, with a
+  warning, and the next sync writes those items. The changes of single items are written. See
+  [Webhook Events](../how-to/160_p4samd-source.md#webhook-events) in the P4SaMD guide.

@@ -23,6 +23,25 @@ const (
 	parentLinkOrigin = "parent"
 )
 
+// versioned is an item read by id, with the version it belongs to. The version is kept apart from
+// the item because it is not forwarded.
+type versioned[T any] struct {
+	item      T
+	versionID string
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (v *versioned[T]) UnmarshalJSON(data []byte) error {
+	var version struct {
+		VersionID string `json:"versionId"`
+	}
+	if err := json.Unmarshal(data, &version); err != nil {
+		return err
+	}
+	v.versionID = version.VersionID
+	return json.Unmarshal(data, &v.item)
+}
+
 // stringList is a list of strings that is never null in the values.
 type stringList []string
 

@@ -6,12 +6,14 @@ package p4samd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -122,7 +124,10 @@ func (f *fakeP4SaMD) handle(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, r.Method+" "+r.URL.Path)
 	f.mu.Unlock()
 
-	if override, found := f.overrides[r.URL.Path]; found {
+	f.mu.Lock()
+	override, found := f.overrides[r.URL.Path]
+	f.mu.Unlock()
+	if found {
 		override(w, r)
 		return
 	}
@@ -133,10 +138,78 @@ func (f *fakeP4SaMD) handle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if f.serveDerived(w, r) {
+		return
+	}
+
 	f.mu.Lock()
 	f.missed = append(f.missed, r.Method+" "+r.URL.String())
 	f.mu.Unlock()
 	http.NotFound(w, r)
+}
+
+// override replaces the answer to path while the fake runs.
+func (f *fakeP4SaMD) override(path string, handler http.HandlerFunc) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.overrides == nil {
+		f.overrides = make(map[string]http.HandlerFunc)
+	}
+	f.overrides[path] = handler
+}
+
+// serveDerived answers, from the fixtures of the lists, the reads of one item and of its trace
+// links, which only the webhook does. It reports whether r is one of them.
+func (f *fakeP4SaMD) serveDerived(w http.ResponseWriter, r *http.Request) bool {
+	rows := func(files ...string) []map[string]any {
+		items := make([]map[string]any, 0, len(files))
+		for _, file := range files {
+			var list struct {
+				Data struct {
+					Items []map[string]any `json:"items"`
+				} `json:"data"`
+			}
+			content, err := os.ReadFile(filepath.Join(fixturesDir, file))
+			if err != nil || json.Unmarshal(content, &list) != nil {
+				panic("unreadable fixture " + file)
+			}
+			items = append(items, list.Data.Items...)
+		}
+		return items
+	}
+	write := func(data any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}
+
+	path, inProduct := strings.CutPrefix(r.URL.Path, cardioPath+"/")
+	if !inProduct {
+		return false
+	}
+	if path == "traceability-links" {
+		itemType, id := r.URL.Query().Get("itemType"), r.URL.Query().Get("itemId")
+		links := slices.DeleteFunc(rows("links-1.json", "links-2.json"), func(link map[string]any) bool {
+			return (link["itemType"] != itemType || link["itemId"] != id) && (link["targetType"] != itemType || link["targetId"] != id)
+		})
+		write(map[string]any{"items": links, "total": len(links)})
+		return true
+	}
+
+	list, id, _ := strings.Cut(path, "/")
+	file, known := map[string]string{"requirements": "requirements.json", "test-cases": "test-cases.json", "software-items": "software-items.json", "risks": ""}[list]
+	if !known || id == "" || strings.Contains(id, "/") {
+		return false
+	}
+	if file != "" {
+		for _, row := range rows(file) {
+			if row["id"] == id {
+				write(row)
+				return true
+			}
+		}
+	}
+	answer(http.StatusNotFound, `{"error":{"code":"not_found"}}`)(w, r)
+	return true
 }
 
 // calls counts the requests received for path.
@@ -267,4 +340,13 @@ func runSync(t *testing.T, s *Source, types map[string]source.MappingExtras) syn
 	result.err = <-done
 	result.logs = logs.String()
 	return result
+}
+
+// openFixture opens a P4SaMD response.
+func openFixture(t *testing.T, name string) io.Reader {
+	t.Helper()
+
+	content, err := os.ReadFile(filepath.Join(fixturesDir, name))
+	require.NoError(t, err)
+	return bytes.NewReader(content)
 }

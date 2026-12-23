@@ -1,0 +1,248 @@
+{
+  "catalogItems": [
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Risk:risk-00000021-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "130afea5268275b256e36159a9abe54327e9dcb4a3643b6798297b3d24d55db3",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:SoftwareItem:softwareitem-00000052-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:SoftwareItem:softwareitem-00000051-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "6d3649be5d189cad7456bfccbb91dd6007047aa1e942647efbff6a45bb441d83",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "itemFamily": "relationships",
+      "name": "70a4cce04c6025d96349dfba0f3ce56d6d2d9b1174418df8f0fdf11929b991b3",
+      "operation": "delete",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:SoftwareItem:softwareitem-00000052-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:VulnerabilityFinding:vulnerabilityfinding-00000061-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:association.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "7ec699f0df3210bcce13a060633f66d593ab278993dcc83d0685f93796ea8df0",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-00000013-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:part-of.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "8de151f87bb48218cb95bec79d536b119f6205596cac82e997d7e50ba17e56a6",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "itemFamily": "relationships",
+      "name": "cd122e253ded87efbee7e1392fd1a8b5004d803c842f5a7c0870adce24fd12a6",
+      "operation": "delete",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "mia-platform.eu/v1",
+      "data": {
+        "sourceRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-00000013-0000-4000-8000-000000000000",
+        "targetRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Requirement:requirement-00000012-0000-4000-8000-000000000000",
+        "typeRef": "urn:mia-platform-catalog:mia-platform.eu:v1:RelationshipType:satisfaction.mia-platform.eu"
+      },
+      "itemFamily": "relationships",
+      "name": "fe88ca76a9d55668aa9bd83fcb421135b9befc1981a379140d86a8d8febca6a3",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "data": {
+        "createdTime": "2026-09-01T08:00:00Z",
+        "displayId": "REQ-0003",
+        "externalKey": null,
+        "labels": [
+          "alarms"
+        ],
+        "level": "Software",
+        "p4samdId": "00000013-0000-4000-8000-000000000000",
+        "priority": "High",
+        "productRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "qualityScore": "High",
+        "releaseVersions": [],
+        "requirementType": "Functional",
+        "status": "Approved",
+        "title": "The alarm service classifies: \"critical\" & #urgent",
+        "updatedTime": "2026-11-15T10:30:00Z",
+        "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/requirements/00000013-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "versionName": "Workspace 2.0"
+      },
+      "itemFamily": "requirements",
+      "metadata": {
+        "links": [
+          {
+            "title": "Open in P4SaMD",
+            "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/requirements/00000013-0000-4000-8000-000000000000"
+          }
+        ],
+        "title": "REQ-0003"
+      },
+      "name": "requirement-00000013-0000-4000-8000-000000000000",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "data": {
+        "createdTime": "2026-09-01T08:00:00Z",
+        "displayId": "RISK-0001",
+        "harmCategory": "Patient",
+        "initialProbability": "P3",
+        "initialRiskLevel": "Unacceptable",
+        "initialSeverity": "S4",
+        "p4samdId": "00000021-0000-4000-8000-000000000000",
+        "productRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "releaseVersions": [],
+        "residualProbability": "P1",
+        "residualRiskLevel": "Tolerable",
+        "residualSeverity": "S4",
+        "status": "Under Control",
+        "title": "Missed alarm",
+        "updatedTime": "2026-11-15T10:30:00Z",
+        "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/risk-analysis/00000021-0000-4000-8000-000000000000",
+        "versionId": "000000b1-0000-4000-8000-000000000000",
+        "versionName": "Workspace 2.0"
+      },
+      "itemFamily": "risks",
+      "metadata": {
+        "links": [
+          {
+            "title": "Open in P4SaMD",
+            "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/risk-analysis/00000021-0000-4000-8000-000000000000"
+          }
+        ],
+        "title": "RISK-0001"
+      },
+      "name": "risk-00000021-0000-4000-8000-000000000000",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    },
+    {
+      "apiVersion": "p4samd.mia-care.io/v1",
+      "data": {
+        "createdTime": "2026-09-01T08:00:00Z",
+        "designFileCount": 1,
+        "gitRepositoryUrl": "https://git.example.com/cardio/alarm.git",
+        "invalidFields": [],
+        "itemType": "software_unit",
+        "license": null,
+        "manufacturer": null,
+        "missingFields": [
+          "performanceRequirements"
+        ],
+        "p4samdId": "00000052-0000-4000-8000-000000000000",
+        "productRef": "urn:mia-platform-catalog:p4samd.mia-care.io:v1:Product:product-000000a1-0000-4000-8000-000000000000",
+        "safetyClass": "class_b",
+        "securityClassification": null,
+        "status": "APPROVED",
+        "tags": [
+          "backend"
+        ],
+        "title": "Alarm Service",
+        "updatedTime": "2026-11-15T10:30:00Z",
+        "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/system-design/00000052-0000-4000-8000-000000000000",
+        "version": null,
+        "versionId": null
+      },
+      "itemFamily": "softwareitems",
+      "metadata": {
+        "links": [
+          {
+            "title": "Open in P4SaMD",
+            "url": "https://p4samd.example.com/products/000000a1-0000-4000-8000-000000000000/system-design/00000052-0000-4000-8000-000000000000"
+          }
+        ],
+        "title": "Alarm Service"
+      },
+      "name": "softwareitem-00000052-0000-4000-8000-000000000000",
+      "operation": "upsert",
+      "operationTime": "<time>"
+    }
+  ],
+  "upstreamRequests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/projects",
+      "query": "page=1&page_size=100"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/requirements/00000012-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/requirements/00000013-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/risks/00000021-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/security/vulnerabilities",
+      "query": "page=1&pageSize=100&status=all&versionId=000000b1-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/software-items/00000051-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/software-items/00000052-0000-4000-8000-000000000000"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/traceability-links",
+      "query": "direction=both&itemId=00000013-0000-4000-8000-000000000000&itemType=requirement"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/traceability-links",
+      "query": "direction=both&itemId=00000052-0000-4000-8000-000000000000&itemType=software_item"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/000000a1-0000-4000-8000-000000000000/traceability-links",
+      "query": "direction=both&itemId=00000061-0000-4000-8000-000000000000&itemType=vulnerability_finding"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/token",
+      "body": "client_id=test-client&client_secret=test-secret&grant_type=client_credentials"
+    }
+  ]
+}
