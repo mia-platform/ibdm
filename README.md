@@ -19,6 +19,22 @@ values to use them more easily.
 If yu are here to know how to use `ibdm` in your system go to the
 [`ibdm User Documentation`](./docs/README.md).
 
+## Release Lines and Images
+
+`ibdm` has two release lines:
+
+| Line | Branch | Configured by | Moving image tag |
+| --- | --- | --- | --- |
+| 1.x | `v1/main` | a JSON configuration document | `latest` |
+| 0.x | [`main`](https://github.com/mia-platform/ibdm/tree/main) | environment variables and flags | `stable` |
+
+Images are published to `ghcr.io/mia-platform/ibdm` and `docker.io/miaplatform/ibdm`. The moving tags
+follow the tip of their branch, so they can include changes not yet released. To run a release,
+pin its tag, such as `1.0.0`, `1.0` or `0.21`.
+
+To move a setup from 0.x to 1.x, follow
+[How to Upgrade to v1.0.0](./docs/how-to/005_upgrading-to-v1.0.0.md).
+
 ## Development Setup
 
 If you want to contribute or develop `ibdm` you need the following programs installed on your
