@@ -41,7 +41,8 @@ the destination.
 With an event-stream source, the source stops receiving events, and the events it has already
 received are sent to the destination. The server that answers the health routes stops too.
 
-In both cases `ibdm run` exits with status `0` once everything is sent.
+In both cases `ibdm run` exits with status `0` once everything is sent. It does so too when the
+signal arrives while a webhook source is still being set up, before the server starts.
 
 ## Exit Statuses
 

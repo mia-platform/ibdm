@@ -5,6 +5,8 @@ package pipeline
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"testing"
@@ -115,6 +117,15 @@ type syncSourceFunc func(ctx context.Context, results chan<- source.Data) error
 
 func (f syncSourceFunc) StartSyncProcess(ctx context.Context, _ map[string]source.MappingExtras, results chan<- source.Data) error {
 	return f(ctx, results)
+}
+
+var _ source.WebhookSource = webhookSetupFunc(nil)
+
+// webhookSetupFunc is a webhook source whose setup fails with the error of the function.
+type webhookSetupFunc func(ctx context.Context) error
+
+func (f webhookSetupFunc) GetWebhook(ctx context.Context, _ map[string]source.MappingExtras, _ chan<- source.Data) (source.Webhook, error) {
+	return source.Webhook{}, f(ctx)
 }
 
 // sendAll sends items on results in order, giving up when ctx is done.
@@ -394,6 +405,64 @@ func TestSyncDeadlineWithASourceIgnoringCancellation(t *testing.T) {
 	err = receive(t, result)
 	require.ErrorIs(t, err, ErrShutdownDeadline)
 	require.ErrorIs(t, err, ErrInterrupted, "a source still reading at the deadline was interrupted")
+}
+
+func TestWebhookSetupFailure(t *testing.T) {
+	t.Parallel()
+
+	errSource := errors.New("fake source")
+	wrappedCancellation := fmt.Errorf("%w: the webhook was not set up: %w", errSource, context.Canceled)
+
+	testCases := map[string]struct {
+		cancelled   bool
+		setupErr    error
+		expectedErr error
+	}{
+		"interrupted by the cancellation is a normal stop": {
+			cancelled: true,
+			setupErr:  wrappedCancellation,
+		},
+		"a real failure is returned even when the pipeline is cancelled": {
+			cancelled:   true,
+			setupErr:    assert.AnError,
+			expectedErr: assert.AnError,
+		},
+		"a cancellation the pipeline did not ask for is returned": {
+			setupErr:    wrappedCancellation,
+			expectedErr: errSource,
+		},
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			intake, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			webhookSource := webhookSetupFunc(func(ctx context.Context) error {
+				if test.cancelled {
+					cancel()
+					<-ctx.Done()
+				}
+				return test.setupErr
+			})
+			pipeline, err := New(t.Context(), webhookSource, testMappers(t, nil), fakedestination.NewFakeDestination(t))
+			require.NoError(t, err)
+			srv := newTrackingServer()
+			pipeline.serverCreator = srv.creator
+
+			result := make(chan error, 1)
+			go func() { result <- pipeline.Start(intake) }()
+
+			require.ErrorIs(t, receive(t, result), test.expectedErr)
+			assert.Nil(t, srv.handler, "no route is registered")
+			select {
+			case <-srv.started:
+				assert.Fail(t, "the server was started")
+			default:
+			}
+		})
+	}
 }
 
 func TestWebhookDrainsTrackedWork(t *testing.T) {
