@@ -52,3 +52,34 @@ updates:
   commit-message:
     include: scope
     prefix: build
+
+# keep up to date the github actions of v1/main
+- package-ecosystem: github-actions
+  directory: /
+  target-branch: v1/main
+  schedule:
+    interval: monthly
+    timezone: Europe/Rome
+  ignore:
+  - dependency-name: anchore/sbom-action
+  - dependency-name: sigstore/cosign-installer
+  groups:
+    minor-actions-dependencies:
+      update-types:
+      - minor
+      - patch
+  commit-message:
+    include: scope
+    prefix: ci
+
+# keep up to date the base docker image of v1/main
+- package-ecosystem: docker
+  directory: /
+  target-branch: v1/main
+  schedule:
+    interval: daily
+    time: "07:00"
+    timezone: Europe/Rome
+  commit-message:
+    include: scope
+    prefix: build
