@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -47,6 +48,35 @@ func TestSyncInterruptedBySIGTERM(t *testing.T) {
 	assert.Equal(t, 1, countLogs(proc.logs(), levelInfo, "signal received"), "stderr:\n%s", stderr)
 	assert.Equal(t, 1, countLogs(proc.logs(), levelInfo, "shutting down"), "stderr:\n%s", stderr)
 	assert.Contains(t, stderr, "interrupted")
+}
+
+// TestSyncInterruptedKeepsEarlierErrors stops a sync of P4SaMD while it reads the second product,
+// after a list of the first one failed: the last line printed reports both the interruption and
+// that failure, and what was read of the first product reaches the Catalog.
+func TestSyncInterruptedKeepsEarlierErrors(t *testing.T) {
+	t.Parallel()
+
+	secondProduct := newGate(t)
+	upstream := newFakeUpstream(t, slices.Insert(loadRoutes(t, p4samdUpstreamDir), 0,
+		p4samdRoute(t, http.MethodGet, p4samdProductPath+"/requirements", http.StatusInternalServerError, "error-server.json"),
+		route{Method: http.MethodGet, Path: "/api/v1/projects/000000a2-0000-4000-8000-000000000000", gate: secondProduct},
+	))
+	catalog := newFakeCatalog(t)
+	proc := launchIBDM(t, p4samdEnv(upstream, catalog), "sync", "p4samd", "--include-internal-mappings=all")
+
+	secondProduct.waitArrived(t, commandTimeout)
+	proc.signal(t, syscall.SIGTERM)
+
+	status := proc.wait(t, commandTimeout)
+	stderr := proc.stderr.String()
+	require.Equal(t, exitStatus{code: 128 + int(syscall.SIGTERM)}, status, "stderr:\n%s", stderr)
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	lastLine := lines[len(lines)-1]
+	assert.Contains(t, lastLine, "interrupted")
+	assert.Contains(t, lastLine, "syncing the requirements")
+	assert.NotContains(t, lastLine, "context canceled", "the cancellation is not one of the failures")
+	assert.Len(t, itemsOf(catalog.received(), p4samdAPIVersion, "products"), 1)
+	assert.Len(t, itemsOf(catalog.received(), p4samdAPIVersion, "risks"), 1)
 }
 
 // TestWebhookDrainsOnSIGTERM stops ibdm run github while the item of a delivery waits for the

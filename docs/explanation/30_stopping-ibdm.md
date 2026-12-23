@@ -22,7 +22,9 @@ data not sent yet is lost.
 ## `ibdm sync`
 
 When the signal arrives while the source is still reading, the sync is interrupted: the source
-stops reading, and the items it has already read are mapped and sent to the destination.
+stops reading, and the items it has already handed over are mapped and sent to the destination.
+The Mia-Care P4SaMD source reads a whole product before it hands over its items, so part of what it
+has read can be dropped: see [What Can Still Be Lost](#what-can-still-be-lost).
 The command prints `interrupted`, followed by the errors of the source if any, and exits with
 status `128` plus the signal number: `143` for `SIGTERM`, `130` for `SIGINT`.
 Running the sync again reads everything from the start.
@@ -62,8 +64,10 @@ signal arrives while a webhook source is still being set up, before the server s
   its items are sent: when the grace period ends first, those items are not written, and the
   source system does not send the delivery again because it was answered. The next sync writes
   them.
-- **Data read by a sync.** An interrupted sync sends what it has read, but not what it had not
-  read yet; the next sync writes it.
+- **Data not handed over by a sync.** An interrupted sync sends what the source has handed over, but
+  not what it had not read yet; the next sync writes it. The Mia-Care P4SaMD source reads a whole
+  product before it hands over its items, and stops handing them over at the signal: what it has
+  read of the current product and not handed over yet is dropped, and the next sync writes it.
 - **Events already handed over, for Pub/Sub and Event Hubs.** The Google Cloud Platform source does
   not acknowledge a Pub/Sub message it has not handed over to be sent, and the Microsoft Azure
   source does not checkpoint an Event Hubs event it has not handed over: both are delivered again to

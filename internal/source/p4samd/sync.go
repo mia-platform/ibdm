@@ -20,7 +20,9 @@ import (
 //
 // A failure does not stop the sync: what could not be read is logged, the rest is emitted, and the
 // failures are returned together, wrapped in [ErrP4SaMDSource], when every product has been read.
-// Failing to list the products stops the sync at once. A cancelled sync stops and returns nil.
+// Failing to list the products stops the sync at once. A cancelled sync stops and returns, in the
+// same way, the failures met before the cancellation, or nil when there are none: the cancellation
+// itself is not a failure.
 func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]source.MappingExtras, results chan<- source.Data) error {
 	log := logger.FromContext(ctx).WithName(loggerName)
 	if !s.syncLock.TryLock() {
@@ -64,11 +66,11 @@ func (s *Source) StartSyncProcess(ctx context.Context, typesToSync map[string]so
 			listed:    listed,
 		}
 		run.sync(ctx, id)
-		if ctx.Err() != nil {
-			return handleErr(ctx.Err())
-		}
 		for _, err := range run.errs {
 			errs = append(errs, fmt.Errorf("product %s: %w", id, err))
+		}
+		if ctx.Err() != nil {
+			break
 		}
 	}
 

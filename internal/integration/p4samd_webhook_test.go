@@ -274,3 +274,27 @@ func TestP4SaMDWebhookStop(t *testing.T) {
 	require.Equal(t, exitStatus{code: 0}, status, "stderr:\n%s", proc.stderr.String())
 	assert.Equal(t, map[string]int{p4samdLabel("risks"): 1, p4samdRelationsLabel: 1}, countItems(catalog.received()))
 }
+
+// TestP4SaMDWebhookStopDuringSetup stops ibdm run p4samd while it still lists the products, before
+// the server starts: ibdm exits 0.
+func TestP4SaMDWebhookStopDuringSetup(t *testing.T) {
+	t.Parallel()
+
+	products := newGate(t)
+	heldProducts := route{Method: http.MethodGet, Path: "/api/v1/projects", gate: products}
+	upstream := newFakeUpstream(t, slices.Insert(loadRoutes(t, p4samdUpstreamDir), 0, heldProducts))
+	catalog := newFakeCatalog(t)
+	env := p4samdEnv(upstream, catalog)
+	env["P4SAMD_WEBHOOK_SECRET"] = "whsec_" + base64.StdEncoding.EncodeToString([]byte(p4samdWebhookKey))
+	proc := launchIBDM(t, env, "run", "p4samd", "--include-internal-mappings=all")
+
+	products.waitArrived(t, commandTimeout)
+	proc.signal(t, syscall.SIGTERM)
+
+	status := proc.wait(t, commandTimeout)
+	stderr := proc.stderr.String()
+	require.Equal(t, exitStatus{code: 0}, status, "stderr:\n%s", stderr)
+	assert.Equal(t, 1, countLogs(proc.logs(), levelDebug, "webhook setup interrupted"), "stderr:\n%s", stderr)
+	assert.Zero(t, countLogsAtLevel(proc.logs(), levelError), "stderr:\n%s", stderr)
+	assert.Empty(t, catalog.received())
+}

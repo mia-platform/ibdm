@@ -389,6 +389,33 @@ func TestSyncStops(t *testing.T) {
 		require.NoError(t, s.StartSyncProcess(ctx, allTypes(), make(chan source.Data)))
 	})
 
+	for name, test := range map[string]struct {
+		cancelledBy  string
+		glucoseCalls int
+	}{
+		"keeping the errors of the products already read": {cancelledBy: projectsPath + "/" + glucoseID, glucoseCalls: 1},
+		"keeping the errors of the product being read":    {cancelledBy: cardioPath + "/risks/" + riskID},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fake := newFakeP4SaMD(t, map[string]http.HandlerFunc{
+				cardioPath + "/requirements": serverError,
+				test.cancelledBy:             func(http.ResponseWriter, *http.Request) { cancel() },
+			})
+			// The buffer holds the only risk, which belongs to the first product.
+			results := make(chan source.Data, 1)
+			err := newTestSource(testConfig(fake.server.URL)).StartSyncProcess(ctx, typesNamed(requirementType, riskType), results)
+			require.ErrorIs(t, err, ErrP4SaMDSource)
+			require.ErrorContains(t, err, "product "+cardioID+": syncing the requirements")
+			require.NotErrorIs(t, err, context.Canceled)
+			assert.NotContains(t, err.Error(), glucoseID)
+			assert.Equal(t, test.glucoseCalls, fake.calls(projectsPath+"/"+glucoseID))
+		})
+	}
+
 	t.Run("when another sync runs", func(t *testing.T) {
 		t.Parallel()
 
