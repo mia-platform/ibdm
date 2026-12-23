@@ -4,11 +4,13 @@ on:
   push:
     branches:
     - main
+    - "v*/main"
     tags:
     - "*"
   pull_request:
     branches:
     - main
+    - "v*/main"
     paths-ignore:
     - "**/*.md"
     - docs/**
