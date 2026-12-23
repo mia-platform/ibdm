@@ -16,7 +16,7 @@ values to use them more easily.
 
 ## EndUser Documentation
 
-If yu are here to know how to use `ibdm` in your system go to the
+If you are here to know how to use `ibdm` in your system go to the
 [`ibdm User Documentation`](./docs/README.md).
 
 ## Release Lines and Images
